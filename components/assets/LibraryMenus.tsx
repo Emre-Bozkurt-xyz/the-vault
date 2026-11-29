@@ -47,6 +47,8 @@ export type LibraryMenuActions = {
   view: (asset: AssetLibraryItem) => void;
   share: (target: { kind: "asset" | "folder"; id: string; name: string }) => void;
   download: (asset: AssetLibraryItem) => void;
+  /** Several files, one by one (folders in a selection are skipped). */
+  downloadMany: (assetIds: string[]) => void;
   copyLink: (asset: AssetLibraryItem) => void;
   copyEmbed: (asset: AssetLibraryItem) => void;
   renameAsset: (asset: AssetLibraryItem) => void;
@@ -132,7 +134,7 @@ export function AssetMenuItems({
           <Share2 /> Share…
         </DropdownMenuItem>
         <DropdownMenuItem onClick={() => actions.download(asset)}>
-          <Download /> Download
+          <Download /> Download <DropdownMenuShortcut>D</DropdownMenuShortcut>
         </DropdownMenuItem>
         <DropdownMenuItem onClick={() => actions.copyEmbed(asset)}>
           <Code2 /> Copy embed
@@ -243,6 +245,12 @@ export function SelectionMenuItems({
     <>
       <DropdownMenuGroup>
         <DropdownMenuLabel>{count} items selected</DropdownMenuLabel>
+        {assetIds.length > 0 ? (
+          <DropdownMenuItem onClick={() => actions.downloadMany(assetIds)}>
+            <Download /> Download {assetIds.length === 1 ? "1 file" : `${assetIds.length} files`}
+            <DropdownMenuShortcut>D</DropdownMenuShortcut>
+          </DropdownMenuItem>
+        ) : null}
         <DropdownMenuItem onClick={() => actions.move({ assetIds, folderIds })}>
           <FolderInput /> Move to…
         </DropdownMenuItem>

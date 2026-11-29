@@ -273,7 +273,11 @@ and render on first request if the upload-time render has not happened.
   folder name, item count and owner display name; the masonry grid (or a
   single item); the same viewer; subfolders navigable *inside* the shared
   subtree only (`/s/<token>?f=<id>`); "Download" per item and "Download all"
-  (streamed zip) when downloads are allowed.
+  (streamed zip) when downloads are allowed. Since 2026-11-29 also: selection
+  (tick circles, long-press, Select) with a bar that downloads the selection
+  file by file or as one zip (`POST` with `ids`, files directly in the folder
+  only, ≤1,000), per-subfolder zips, and a Download button on single-file
+  links. Zip failures redirect back to the page with `?zip=busy|large|gone`.
 - Content and rendition requests on that page carry `?s=<token>`;
   authorization: link active and unexpired → target not trashed → asset
   `ready` → asset is the target or inside its subtree. Same 404 for every

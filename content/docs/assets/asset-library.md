@@ -98,8 +98,10 @@ Restoring it brings back exactly what was in it.
 - **Select** like a file manager: click one, Ctrl/⌘-click to add or remove,
   Shift-click for a range, Ctrl/⌘+A for everything here, Esc to clear. The
   round tick on each card also adds it, which is handy on a touchscreen. With
-  several selected, a bar at the bottom offers **Move to…** and **Move to
-  Bin**; dragging any selected item moves them all.
+  several selected, a bar at the bottom offers **Download**, **Move to…** and
+  **Move to Bin**; dragging any selected item moves them all. Download saves
+  each file separately (press `D` for the same); your browser may ask once to
+  allow multiple downloads.
 - **View full screen** with a double-click, Enter, or **View**. Use ←/→ (or
   swipe) to step through the folder, `i` for details, `d` to download, and `z`
   or a double-click to zoom to the original's full size. Esc or Back closes it.
@@ -120,9 +122,12 @@ creates a link anyone can open, without an account. They see a plain page with
 only what you shared: for a folder, its photos, videos and subfolders, which
 they can browse and view full screen; things you add later appear too.
 
-- **Allow downloads** (on by default) lets visitors download originals and use
-  **Download all** for a zip of the folder. Turned off, they see display-size
-  copies only — without the camera's location data — and videos still play.
+- **Allow downloads** (on by default) lets visitors download originals: one
+  file at a time, a selection (tick files, or long-press one on a phone, then
+  **Download** for separate files or **Download as one .zip**), a subfolder as
+  a zip, or **Download all** for a zip of the whole folder. Turned off, the
+  page is marked *View only*: visitors see display-size copies only — without
+  the camera's location data — and videos still play.
 - **Expiry** turns the link off after 1, 7 or 30 days.
 - **New link** replaces the URL; the old one stops working at once.
   **Turn off** stops it entirely.

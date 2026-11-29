@@ -1,6 +1,6 @@
 import "server-only";
 
-import { and, asc, eq, gt, isNull, or, sql } from "drizzle-orm";
+import { and, asc, eq, gt, inArray, isNull, or, sql } from "drizzle-orm";
 
 import { db } from "@/db";
 import { assetFolders, assetShareLinks, assets, users } from "@/db/schema";
@@ -528,4 +528,49 @@ export async function listSharedSubtreeFiles(share: ResolvedShare, folderId: str
     sizeBytes: Number(row.size_bytes),
     path: row.path,
   }));
+}
+
+/** Most files a "Download selected as .zip" request may name. */
+export const MAX_SELECTED_ZIP_FILES = 1000;
+
+/**
+ * Chosen files of one shared folder, for "Download selected as .zip": only
+ * live files directly in `folderId` (the folder the visitor is looking at),
+ * so a forged id from anywhere else is silently left out. Entries are shaped
+ * like `listSharedSubtreeFiles`'s (top level, empty path).
+ */
+export async function listSharedFilesByIds(share: ResolvedShare, folderId: string, ids: readonly string[]) {
+  const wanted = [...new Set(ids)].filter((id) => uuid.test(id)).slice(0, MAX_SELECTED_ZIP_FILES);
+  if (wanted.length === 0 || !(await isFolderInShare(share, folderId))) return null;
+
+  const rows = await db
+    .select({
+      id: assets.id,
+      displayName: assets.displayName,
+      storageKey: assets.storageKey,
+      sizeBytes: assets.sizeBytes,
+    })
+    .from(assets)
+    .where(
+      and(
+        eq(assets.folderId, folderId),
+        eq(assets.ownerId, share.link.ownerId),
+        eq(assets.status, "ready"),
+        isNull(assets.deletedAt),
+        inArray(assets.id, wanted),
+      ),
+    )
+    .orderBy(asc(assets.displayName), asc(assets.id));
+  return rows.map((row) => ({ ...row, sizeBytes: Number(row.sizeBytes), path: "" }));
+}
+
+/** A folder's name for its zip, once `isFolderInShare` has vouched for it. */
+export async function sharedFolderName(share: ResolvedShare, folderId: string) {
+  if (share.folder && folderId === share.folder.id) return share.folder.name;
+  const [row] = await db
+    .select({ name: assetFolders.name })
+    .from(assetFolders)
+    .where(and(eq(assetFolders.id, folderId), eq(assetFolders.ownerId, share.link.ownerId)))
+    .limit(1);
+  return row?.name ?? "folder";
 }

@@ -300,8 +300,11 @@ describe.skipIf(!databaseUrl)("asset share links (database)", () => {
     const zip = (token: string) =>
       GET(new Request(`http://vault.test/s/${token}/zip`), { params: Promise.resolve({ token }) });
 
+    // Failures go back to the page (a plain link started them), never a bare error.
     const viewOnly = await share({ folderId: event.id }, false);
-    expect((await zip(viewOnly.token)).status).toBe(404);
+    const refused = await zip(viewOnly.token);
+    expect(refused.status).toBe(303);
+    expect(refused.headers.get("location")).toBe(`/s/${viewOnly.token}`);
 
     await share({ folderId: event.id }, true);
     const response = await zip(viewOnly.token);
@@ -317,6 +320,48 @@ describe.skipIf(!databaseUrl)("asset share links (database)", () => {
     expect(text).toContain(`bytes of ${b}`);
     // Two local file headers, one per file.
     expect(text.split("PK\u0003\u0004").length - 1).toBe(2);
+  });
+
+  it("zips a selection: only chosen live files directly in that folder, named after it", async () => {
+    const event = await mkdir("Event");
+    const day = await mkdir("Day 1", event.id);
+    const a = await seed(day.id, { displayName: "a.pdf" });
+    const b = await seed(day.id, { displayName: "b.pdf" });
+    await seed(day.id, { displayName: "unchosen.pdf" });
+    const deeper = await seed(event.id, { displayName: "parent.pdf" });
+    const outside = await seed(null, { displayName: "outside.pdf" });
+    const { token } = await share({ folderId: event.id }, true);
+    const { POST } = await import("@/app/s/[token]/zip/route");
+    const post = (fields: [string, string][]) => {
+      const form = new FormData();
+      for (const [name, value] of fields) form.append(name, value);
+      return POST(new Request(`http://vault.test/s/${token}/zip`, { method: "POST", body: form }), {
+        params: Promise.resolve({ token }),
+      });
+    };
+
+    const response = await post([
+      ["f", day.id],
+      ["ids", a],
+      ["ids", b],
+      ["ids", deeper],
+      ["ids", outside],
+      ["ids", "not-a-uuid"],
+    ]);
+    expect(response.status).toBe(200);
+    expect(response.headers.get("content-disposition")).toContain("Day 1 (2 selected).zip");
+    const text = Buffer.from(await response.arrayBuffer()).toString("latin1");
+    expect(text).toContain("a.pdf");
+    expect(text).toContain("b.pdf");
+    expect(text).not.toContain("unchosen.pdf");
+    expect(text).not.toContain("parent.pdf");
+    expect(text).not.toContain("outside.pdf");
+    expect(text.split("PK\u0003\u0004").length - 1).toBe(2);
+
+    // Nothing usable chosen: back to the folder, saying so.
+    const empty = await post([["f", day.id], ["ids", outside]]);
+    expect(empty.status).toBe(303);
+    expect(empty.headers.get("location")).toBe(`/s/${token}?f=${day.id}&zip=gone`);
   });
 
   it("removes a folder's links when the folder is deleted for good", async () => {

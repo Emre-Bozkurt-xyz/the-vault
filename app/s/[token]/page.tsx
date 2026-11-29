@@ -6,6 +6,7 @@ import { notFound } from "next/navigation";
 import { SharedMediaGallery } from "@/components/share/SharedMediaGallery";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { buttonVariants } from "@/components/ui/button";
+import { parseZipNotice } from "@/lib/bulk-download";
 import { checkRateLimit } from "@/lib/rate-limit";
 import { cn } from "@/lib/utils";
 import {
@@ -17,7 +18,7 @@ import {
 
 type SharedPageProps = {
   params: Promise<{ token: string }>;
-  searchParams: Promise<{ f?: string | string[] }>;
+  searchParams: Promise<{ f?: string | string[]; zip?: string | string[] }>;
 };
 
 // Always rendered per request: a link can be turned off at any moment.
@@ -42,7 +43,9 @@ export async function generateMetadata({ params }: SharedPageProps): Promise<Met
  * forged, revoked, expired, binned — is the same 404.
  */
 export default async function SharedMediaPage({ params, searchParams }: SharedPageProps) {
-  const [{ token }, { f }] = await Promise.all([params, searchParams]);
+  const [{ token }, { f, zip }] = await Promise.all([params, searchParams]);
+  // Why the last zip didn't start: the zip route redirects back here with it.
+  const zipNotice = parseZipNotice(zip);
   const requestHeaders = await headers();
   const address =
     requestHeaders.get("cf-connecting-ip") ??
@@ -76,6 +79,8 @@ export default async function SharedMediaPage({ params, searchParams }: SharedPa
           assets={[asset]}
           allowDownload={share.link.allowDownload}
           zipHref={null}
+          zipAction={null}
+          folderId={null}
           singleItem
         />
       </SharedShell>
@@ -86,6 +91,7 @@ export default async function SharedMediaPage({ params, searchParams }: SharedPa
   const listing = await listSharedFolder(share, token, folderId);
   if (!listing) notFound();
   const here = listing.path.at(-1)!;
+  const zipHrefFor = (id: string) => (share.link.allowDownload ? `${base}/zip${id === share.folder!.id ? "" : `?f=${id}`}` : null);
 
   return (
     <SharedShell>
@@ -96,10 +102,13 @@ export default async function SharedMediaPage({ params, searchParams }: SharedPa
           name: crumb.name,
           href: index === 0 ? base : `${base}?f=${crumb.id}`,
         }))}
-        folders={listing.folders.map((folder) => ({ ...folder, href: `${base}?f=${folder.id}` }))}
+        folders={listing.folders.map((folder) => ({ ...folder, href: `${base}?f=${folder.id}`, zipHref: zipHrefFor(folder.id) }))}
         assets={listing.assets}
         allowDownload={share.link.allowDownload}
-        zipHref={`${base}/zip${folderId === share.folder.id ? "" : `?f=${folderId}`}`}
+        zipHref={zipHrefFor(folderId)}
+        zipAction={share.link.allowDownload ? `${base}/zip` : null}
+        folderId={folderId}
+        zipNotice={zipNotice}
       />
     </SharedShell>
   );
@@ -108,14 +117,17 @@ export default async function SharedMediaPage({ params, searchParams }: SharedPa
 function SharedShell({ children }: { children: React.ReactNode }) {
   return (
     <main className="min-h-screen bg-background text-foreground">
-      <div className="mx-auto w-full max-w-7xl px-3 py-6 sm:px-6 sm:py-10">
-        <header className="mb-8 flex items-center justify-between gap-3 border-b border-border/50 pb-4">
-          <Link href="/" className={cn(buttonVariants({ variant: "ghost", size: "sm" }))}>
+      <div className="mx-auto flex min-h-screen w-full max-w-7xl flex-col px-3 pb-6 pt-3 sm:px-6 sm:pb-10 sm:pt-6">
+        <header className="mb-5 flex items-center justify-between gap-3 border-b border-border/50 pb-3 sm:mb-8 sm:pb-4">
+          <Link href="/" className={cn(buttonVariants({ variant: "ghost", size: "sm" }), "-ml-2")}>
             Vault
           </Link>
           <ThemeToggle />
         </header>
-        {children}
+        <div className="flex-1">{children}</div>
+        <footer className="mt-12 text-center text-xs text-muted-foreground/80">
+          Shared with a private link: anyone who has it can view these files.
+        </footer>
       </div>
     </main>
   );

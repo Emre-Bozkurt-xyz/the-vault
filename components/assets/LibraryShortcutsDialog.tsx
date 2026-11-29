@@ -10,6 +10,7 @@ const SHORTCUTS: [string, string][] = [
   ["Space", "Preview the selected file"],
   ["Right-click, Shift + F10", "Actions for what's under the pointer"],
   ["I", "Show or hide details"],
+  ["D", "Download the selected files"],
   ["F2", "Rename"],
   ["Delete", "Move to Bin"],
   ["Ctrl / ⌘ + A", "Select everything here"],

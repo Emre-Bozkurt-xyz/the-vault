@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
-import { ChevronRight, Folder, Loader2, MoreHorizontal, MousePointerClick, X } from "lucide-react";
+import { ChevronRight, Download, Folder, Loader2, MoreHorizontal, MousePointerClick, X } from "lucide-react";
 
 import { AssetUsageList, useAssetUsage } from "@/components/assets/AssetUsage";
 
@@ -12,6 +12,7 @@ import { formatDay, formatDuration } from "@/components/assets/MediaItemViews";
 import { RenditionImage } from "@/components/assets/RenditionImage";
 import { assetTypeLabel } from "@/components/assets/asset-ui";
 import { TagAutocompleteInput } from "@/components/tag-autocomplete-input";
+import { buttonVariants } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
@@ -351,10 +352,13 @@ export function SelectionDetails({
   assets,
   folderCount,
   menu,
+  onDownload,
 }: {
   assets: AssetLibraryItem[];
   folderCount: number;
   menu: ReactNode;
+  /** Downloads the selected files one by one. */
+  onDownload?: () => void;
 }) {
   const bytes = assets.reduce((total, asset) => total + asset.sizeBytes, 0);
   const previews = assets.flatMap((asset) => (asset.thumbUrl ? [asset.thumbUrl] : [])).slice(0, 6);
@@ -383,6 +387,13 @@ export function SelectionDetails({
           assets.length > 0 ? ["Size", formatBytes(bytes)] : null,
         ]}
       />
+      {onDownload && assets.length > 0 ? (
+        <button type="button" onClick={onDownload} className={cn(buttonVariants({ variant: "outline", size: "sm" }), "w-full")}>
+          <Download data-icon="inline-start" />
+          Download {assets.length === 1 ? "1 file" : `${assets.length} files`}
+          {folderCount > 0 ? <span className="text-muted-foreground">(no folders)</span> : null}
+        </button>
+      ) : null}
       <Hint>Right-click the selection, or use “⋯”, to move or bin it.</Hint>
     </div>
   );

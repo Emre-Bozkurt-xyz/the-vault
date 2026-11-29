@@ -14,6 +14,7 @@ import { createPortal } from "react-dom";
 import { useSearchParams } from "next/navigation";
 import {
   CheckSquare,
+  Download,
   FolderInput,
   FolderOpen,
   FolderX,
@@ -68,6 +69,7 @@ import {
 } from "@/components/assets/folder-actions";
 import { collectDroppedFiles, filesFromDirectoryInput, uploadDroppedTree } from "@/components/assets/folder-drop";
 import { useAssetUploads } from "@/components/assets/useAssetUploads";
+import { useBulkDownload } from "@/components/assets/useBulkDownload";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
@@ -81,6 +83,7 @@ import {
   matchesContentSearchQuery,
   parseContentSearchQuery,
 } from "@/lib/content-search-query";
+import { fileCountLabel } from "@/lib/bulk-download";
 import { formatBytes } from "@/lib/format";
 import {
   EMPTY_SELECTION,
@@ -100,6 +103,7 @@ import {
   type MediaView,
 } from "@/lib/media-library";
 import { fetchAssetLibrary } from "@/lib/shared-request";
+import { showWorkspaceToast } from "@/lib/workspace-toast";
 import { cn } from "@/lib/utils";
 import { attachVideoPoster, requestServerPoster } from "@/lib/video-poster";
 import { setMediaLibraryViewAction } from "@/server/user-settings-actions";
@@ -288,6 +292,25 @@ export function AssetLibraryClient({
     onSettled: () => dispatchAssetsChanged(),
     autoDismissMs: 4000,
   });
+  // Several files downloaded one by one, with progress in the toast.
+  const bulkDownload = useBulkDownload(({ started, total, cancelled }) => {
+    showWorkspaceToast({
+      message: cancelled
+        ? `Stopped after ${fileCountLabel(started)} of ${total.toLocaleString()}.`
+        : `${fileCountLabel(started)} sent to your downloads.`,
+      durationMs: 3500,
+    });
+  });
+  const { active: bulkActive, done: bulkDone, total: bulkTotal } = bulkDownload.state;
+  const cancelBulkDownload = bulkDownload.cancel;
+  useEffect(() => {
+    if (!bulkActive) return;
+    showWorkspaceToast({
+      message: `Downloading ${bulkDone.toLocaleString()} of ${bulkTotal.toLocaleString()}… If your browser asks, allow multiple downloads.`,
+      action: { label: "Stop", run: cancelBulkDownload },
+      durationMs: 60_000,
+    });
+  }, [bulkActive, bulkDone, bulkTotal, cancelBulkDownload]);
 
   // Searching or filtering looks across every folder, like Drive; otherwise
   // the page shows one place: a folder's subfolders, then its files.
@@ -592,6 +615,11 @@ export function AssetLibraryClient({
     view: openViewer,
     share,
     download: downloadAsset,
+    downloadMany: (assetIds) => {
+      const files = assets.filter((asset) => assetIds.includes(asset.id));
+      if (files.length === 1) downloadAsset(files[0]);
+      else void bulkDownload.start(files);
+    },
     copyLink: (asset) => void copyWithToast(absoluteAssetUrl(asset.url), "Link"),
     copyEmbed: (asset) => void copyWithToast(asset.markdown, "Embed"),
     renameAsset: (asset) => setNameDialog({ mode: "rename-asset", asset }),
@@ -690,6 +718,9 @@ export function AssetLibraryClient({
       } else if (event.key.toLowerCase() === "i" && !event.shiftKey) {
         event.preventDefault();
         changeDetails(!detailsOpen);
+      } else if (event.key.toLowerCase() === "d" && !event.shiftKey && liveSelection.assetIds.length > 0) {
+        event.preventDefault();
+        actions.downloadMany(liveSelection.assetIds);
       } else if (event.key === "F2" && selectedCount === 1) {
         event.preventDefault();
         renameSelected();
@@ -1070,6 +1101,9 @@ export function AssetLibraryClient({
           <SelectionBar
             count={selectedCount}
             onMove={() => actions.move(liveSelection)}
+            onDownload={
+              liveSelection.assetIds.length > 0 ? () => actions.downloadMany(liveSelection.assetIds) : undefined
+            }
             onBin={() => void requestBin(liveSelection)}
             onSelectAll={actions.selectAll}
             onClear={clearSelection}
@@ -1256,6 +1290,7 @@ export function AssetLibraryClient({
         <SelectionDetails
           assets={assets.filter((asset) => selectedAssetIds.has(asset.id))}
           folderCount={liveSelection.folderIds.length}
+          onDownload={() => actions.downloadMany(liveSelection.assetIds)}
           menu={
             <SelectionMenuItems
               assetIds={liveSelection.assetIds}
@@ -1347,6 +1382,7 @@ export function AssetLibraryClient({
 function SelectionBar({
   count,
   onMove,
+  onDownload,
   onBin,
   onSelectAll,
   onClear,
@@ -1354,6 +1390,8 @@ function SelectionBar({
 }: {
   count: number;
   onMove: () => void;
+  /** Absent when only folders are selected: downloads are of files. */
+  onDownload?: () => void;
   onBin: () => void;
   onSelectAll: () => void;
   onClear: () => void;
@@ -1384,6 +1422,9 @@ function SelectionBar({
         <BarButton icon={CheckSquare} label="Select all" onClick={onSelectAll} />
       ) : (
         <>
+          {onDownload ? (
+            <BarButton icon={Download} label="Download" title="Download (D)" onClick={onDownload} />
+          ) : null}
           <BarButton icon={FolderInput} label="Move" title="Move to…" onClick={onMove} />
           <BarButton icon={Trash2} label="Bin" title="Move to Bin" onClick={onBin} destructive />
           <DropdownMenu>
