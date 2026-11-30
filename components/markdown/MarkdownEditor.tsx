@@ -27,7 +27,7 @@ import { html, htmlCompletionSource } from "@codemirror/lang-html";
 import { markdown as markdownLanguage } from "@codemirror/lang-markdown";
 import {
   EditorSelection,
-  type EditorState,
+  EditorState,
   Prec,
   StateField,
 } from "@codemirror/state";
@@ -44,6 +44,7 @@ import {
   WidgetType,
 } from "@codemirror/view";
 import { HocuspocusProvider } from "@hocuspocus/provider";
+import { collabTokenNeedsRefresh } from "@/lib/collab-token-expiry";
 import katex from "katex";
 import CodeMirror from "@uiw/react-codemirror";
 import {
@@ -82,10 +83,17 @@ import {
   getMarkdownLiveBlocks,
   liveRevealField,
   liveRevealPoints,
+  renderedInlineObjectsAt,
   type LiveAssetGroupSelection,
 } from "@/components/markdown/live-blocks";
 import { createLiveObjectToolsExtension } from "@/components/markdown/live-object-tools";
-import { knownImageSize, rememberImageSize } from "@/components/markdown/live-objects";
+import {
+  deletionAroundInlineObjects,
+  knownImageSize,
+  outsideEdgeOffset,
+  rememberImageSize,
+  stepAroundInlineObjects,
+} from "@/components/markdown/live-objects";
 import {
   MarkdownToolbar,
   type MarkdownFormat,
@@ -855,27 +863,90 @@ export function MarkdownEditor({
 
     let mounted = true;
     let initializedFromSync = false;
+    // What the local editor shows until the room syncs: anything typed into
+    // it before then is carried into the room below, not dropped when the
+    // collaborative editor replaces it.
+    const localBase = markdownValueRef.current;
     const ydoc = new Y.Doc();
     const ytext = ydoc.getText("markdown");
     const undoManager = new Y.UndoManager(ytext);
+
+    // Room tokens last four hours. A tab left open longer (or a laptop that
+    // slept) reconnects with a fresh one, asked for whenever the current one
+    // is near expiry, instead of being refused and staying disconnected
+    // until the page is reloaded.
+    let currentToken = collaboration.token;
+    let pendingToken: Promise<string> | null = null;
+    const fetchFreshToken = () => {
+      pendingToken ??= fetch(`/api/documents/${documentId}/collab-token`, {
+        method: "POST",
+        cache: "no-store",
+        headers: {
+          "Content-Type": "application/json",
+          ...(embedSessionToken ? { Authorization: `Bearer ${embedSessionToken}` } : {}),
+        },
+        body: JSON.stringify(embedSessionToken ? {} : { shareLinkId: shareLinkId ?? null }),
+      })
+        .then(async (response) =>
+          response.ok ? (((await response.json()) as { token?: string }).token ?? currentToken) : currentToken,
+        )
+        .catch(() => currentToken)
+        .then((token) => {
+          currentToken = token;
+          pendingToken = null;
+          return token;
+        });
+      return pendingToken;
+    };
+    // Refused anyway (revoked access, a clock skew, a token the server
+    // rotated): a few retries with a forced refresh, then give up, showing
+    // "disconnected" and the manual Save as before.
+    let authRetries = 0;
+    let authRetryTimer = 0;
+    let socketStatus = "connecting";
+
     const provider = new HocuspocusProvider({
       url: collaboration.url,
       name: documentId,
       document: ydoc,
-      token: collaboration.token,
+      token: async () => (collabTokenNeedsRefresh(currentToken) ? fetchFreshToken() : currentToken),
       onStatus: ({ status }) => {
+        socketStatus = status;
         if (mounted) {
           setCollabStatus(status);
         }
       },
+      onAuthenticated: () => {
+        authRetries = 0;
+      },
       onAuthenticationFailed: () => {
-        if (mounted) {
-          setCollabStatus("disconnected");
-          setCollabReady(false);
+        if (!mounted) {
+          return;
         }
+
+        if (authRetries < 3) {
+          authRetries += 1;
+          setCollabStatus("connecting");
+          window.clearTimeout(authRetryTimer);
+          authRetryTimer = window.setTimeout(() => {
+            void fetchFreshToken().then(() => {
+              if (!mounted) return;
+              provider.disconnect();
+              void provider.connect();
+            });
+          }, 1000 * 2 ** (authRetries - 1));
+          return;
+        }
+
+        setCollabStatus("disconnected");
+        setCollabReady(false);
       },
       onSynced: ({ state }) => {
         if (mounted && state) {
+          if (!initializedFromSync) {
+            carryLocalEdits(ydoc, ytext, localBase, markdownValueRef.current);
+          }
+
           const syncedMarkdown = ytext.toString();
           markdownValueRef.current = syncedMarkdown;
           setMarkdownValue(syncedMarkdown);
@@ -939,14 +1010,33 @@ export function MarkdownEditor({
     updatePresenceUsers();
     setCollabSession({ ydoc, ytext, undoManager, provider });
 
+    // Coming back to the tab, or back online: reconnect now rather than
+    // after the socket's backoff (up to 30 s, longer while the tab slept).
+    const reconnectSoon = () => {
+      const down = socketStatus === "disconnected" || (socketStatus === "connected" && !provider.isAuthenticated);
+
+      if (!mounted || document.visibilityState !== "visible" || !down) {
+        return;
+      }
+
+      authRetries = 0;
+      provider.disconnect();
+      void provider.connect();
+    };
+    document.addEventListener("visibilitychange", reconnectSoon);
+    window.addEventListener("online", reconnectSoon);
+
     return () => {
       mounted = false;
+      window.clearTimeout(authRetryTimer);
+      document.removeEventListener("visibilitychange", reconnectSoon);
+      window.removeEventListener("online", reconnectSoon);
       awareness?.off("change", updatePresenceUsers);
       setPresenceUsers([]);
       provider.destroy();
       ydoc.destroy();
     };
-  }, [collaboration, collaborationKey, documentId]);
+  }, [collaboration, collaborationKey, documentId, embedSessionToken, shareLinkId]);
 
   const saveDocument = useCallback(async () => {
     if (savingRef.current) {
@@ -1218,6 +1308,7 @@ export function MarkdownEditor({
       createBlockAnchorMarkerExtension(),
       anchorSurface.extension,
       boardFlashExtension(),
+      rememberEditorSelection(documentId),
       createLiveLinkOpenExtension({
         onOpen: (target, options) => void openLink(target, options),
         isUnresolved: isUnresolvedTitle,
@@ -1504,6 +1595,7 @@ export function MarkdownEditor({
             onConfigureAssetGroup: configureAssetGroup,
           }),
           Prec.high(keymap.of(liveCaretKeymap)),
+          liveCaretEdgeFilter,
           // Extensions' own Live-mode rendering (calc's inline values and
           // declaration rows), for the document's render set and the author's
           // enabled extensions. One that throws while building is left out
@@ -2333,6 +2425,7 @@ export function MarkdownEditor({
                   }}
                   onCreateEditor={(view) => {
                     viewRef.current = view;
+                    restoreEditorSelection(view, documentId);
                     anchorSurface.attach(view);
                     setViewEpoch((epoch) => epoch + 1);
                     setSelectedAssetEmbed(
@@ -3769,10 +3862,25 @@ function moveCaretVisibly(view: EditorView, forward: boolean) {
     return false;
   }
 
+  // Links, wiki links and inline images: their hidden syntax can be any
+  // length, so step around them by their shape, never into `](url)`.
+  const { lineFrom, objects } = renderedInlineObjectsAt(view.state, selection.head);
+  const around = stepAroundInlineObjects(objects, selection.head - lineFrom, forward);
+
+  if (around !== null) {
+    view.dispatch({
+      selection: EditorSelection.cursor(lineFrom + around, forward ? -1 : 1),
+      scrollIntoView: true,
+      userEvent: "select",
+    });
+    return true;
+  }
+
   const start = view.coordsAtPos(selection.head);
   let range = selection;
 
-  for (let step = 0; step < 4; step += 1) {
+  // Other hidden syntax (emphasis and heading marks, …) is a few characters.
+  for (let step = 0; step < 8; step += 1) {
     const next = view.moveByChar(range, forward);
 
     if (next.head === range.head) {
@@ -3809,10 +3917,153 @@ function moveCaretVisibly(view: EditorView, forward: boolean) {
   return true;
 }
 
+/**
+ * Backspace just after a rendered link takes its label's last character, and
+ * Delete just before one its first, so the hidden `)` or `[` is never what
+ * goes (which broke the link into raw source). An inline image goes whole.
+ */
+function deleteBesideInlineObject(view: EditorView, backward: boolean) {
+  const selection = view.state.selection.main;
+
+  if (!selection.empty || view.state.selection.ranges.length > 1) {
+    return false;
+  }
+
+  const { lineFrom, objects } = renderedInlineObjectsAt(view.state, selection.head);
+  const plan = deletionAroundInlineObjects(objects, selection.head - lineFrom, backward);
+
+  if (!plan) {
+    return false;
+  }
+
+  if (plan.kind === "from") {
+    // Stand on the outside edge; the ordinary deletion then takes the
+    // character beside the link.
+    view.dispatch({ selection: EditorSelection.cursor(lineFrom + plan.offset) });
+    return false;
+  }
+
+  view.dispatch({
+    changes: { from: lineFrom + plan.from, to: lineFrom + plan.to },
+    selection: EditorSelection.cursor(lineFrom + plan.from),
+    scrollIntoView: true,
+    userEvent: backward ? "delete.backward" : "delete.forward",
+  });
+  return true;
+}
+
+/**
+ * Text typed into the local editor in the moment before the collaboration
+ * room synced: applied to the room as one minimal edit, when the room still
+ * holds exactly what the local editor started from (otherwise someone else's
+ * edits are in between and a blind patch could land in the wrong place).
+ */
+function carryLocalEdits(ydoc: Y.Doc, ytext: Y.Text, base: string, local: string) {
+  if (local === base || ytext.toString() !== base) {
+    return;
+  }
+
+  let start = 0;
+  while (start < base.length && start < local.length && base[start] === local[start]) start += 1;
+  let baseEnd = base.length;
+  let localEnd = local.length;
+  while (baseEnd > start && localEnd > start && base[baseEnd - 1] === local[localEnd - 1]) {
+    baseEnd -= 1;
+    localEnd -= 1;
+  }
+
+  ydoc.transact(() => {
+    if (baseEnd > start) ytext.delete(start, baseEnd - start);
+    if (localEnd > start) ytext.insert(start, local.slice(start, localEnd));
+  });
+}
+
+/**
+ * Where the caret was in each document, for this browser tab's lifetime, so
+ * coming back to a document's tab puts it where it was left (the workspace
+ * restores the scroll position, `use-scroll-memory.ts`). The view is not
+ * focused or scrolled: only its selection is put back.
+ */
+const editorSelections = new Map<string, { anchor: number; head: number; focused: boolean; at: number }>();
+
+function rememberEditorSelection(documentId: string) {
+  return EditorView.updateListener.of((update) => {
+    if (!update.selectionSet && !update.docChanged && !update.focusChanged) return;
+    const { anchor, head } = update.state.selection.main;
+    editorSelections.delete(documentId);
+    editorSelections.set(documentId, { anchor, head, focused: update.view.hasFocus, at: Date.now() });
+    if (editorSelections.size > 200) {
+      const oldest = editorSelections.keys().next().value;
+      if (oldest !== undefined) editorSelections.delete(oldest);
+    }
+  });
+}
+
+function restoreEditorSelection(view: EditorView, documentId: string) {
+  const saved = editorSelections.get(documentId);
+  if (!saved) return;
+  const length = view.state.doc.length;
+  view.dispatch({
+    selection: EditorSelection.single(Math.min(saved.anchor, length), Math.min(saved.head, length)),
+  });
+  // A view replaced while it was being typed in (the local editor giving way
+  // to the collaborative one) hands its focus on; a tab revisited later
+  // doesn't grab focus (on a phone that would open the keyboard).
+  const active = document.activeElement;
+  if (saved.focused && Date.now() - saved.at < 3000 && (!active || active === document.body)) {
+    view.focus();
+  }
+}
+
 const liveCaretKeymap = [
   { key: "ArrowRight", run: (view: EditorView) => moveCaretVisibly(view, true) },
   { key: "ArrowLeft", run: (view: EditorView) => moveCaretVisibly(view, false) },
+  { key: "Backspace", run: (view: EditorView) => deleteBesideInlineObject(view, true) },
+  { key: "Delete", run: (view: EditorView) => deleteBesideInlineObject(view, false) },
 ];
+
+/**
+ * A caret put on a rendered link's edge by a click, Home/End or ↑/↓ moves to
+ * the edge's outside position (`outsideEdgeOffset`): typing beside a link
+ * writes plain text, and the hidden syntax is never where the caret stands.
+ */
+const liveCaretEdgeFilter = EditorState.transactionFilter.of((transaction) => {
+  if (transaction.docChanged || !transaction.selection || !transaction.isUserEvent("select")) {
+    return transaction;
+  }
+
+  const selection = transaction.selection.main;
+
+  if (!selection.empty || transaction.selection.ranges.length > 1) {
+    return transaction;
+  }
+
+  const state = transaction.state;
+  const line = state.doc.lineAt(selection.head);
+
+  // A click in the space after a line that ends in formatting lands before
+  // the hidden closing marks (`**bold|**`); put it at the end of the line, as
+  // a click past the end of any other line does.
+  if (
+    transaction.isUserEvent("select.pointer") &&
+    selection.head < line.to &&
+    /^(?:\*{1,3}|_{1,3}|~~|`|\$|==)$/.test(line.text.slice(selection.head - line.from))
+  ) {
+    return [transaction, { selection: EditorSelection.cursor(line.to), sequential: true }];
+  }
+
+  const { lineFrom, objects } = renderedInlineObjectsAt(state, selection.head);
+  const outside = outsideEdgeOffset(objects, selection.head - lineFrom);
+
+  if (outside === null) {
+    return transaction;
+  }
+
+  return [
+    transaction,
+    { selection: EditorSelection.cursor(lineFrom + outside), sequential: true },
+  ];
+});
 
 function createBlockAnchorMarkerExtension() {
   return ViewPlugin.fromClass(

@@ -124,6 +124,108 @@ export function isInLabel(object: InlineObject, offset: number) {
   return object.kind !== "image" && offset >= object.labelFrom && offset <= object.labelTo;
 }
 
+/*
+ * Caret rules around a rendered (unrevealed) object, as in Notion: the hidden
+ * syntax is never a place the caret can stand. A link's two visual edges are
+ * each two document positions (`from`/`labelFrom`, `labelTo`/`to`); the caret
+ * uses the *outside* one, so typing beside a link writes plain text and a
+ * keypress never lands inside `](url)`. Offsets are relative to the line.
+ */
+
+/**
+ * Where ← / → from `offset` should land, or null for ordinary motion. → past
+ * a label's last character lands after the link; → from before a link passes
+ * its first character. An image steps over as one unit.
+ */
+export function stepAroundInlineObjects(objects: readonly InlineObject[], offset: number, forward: boolean) {
+  for (const object of objects) {
+    const { from, to, labelFrom, labelTo } = object;
+
+    if (object.kind === "image") {
+      if (forward && offset >= from && offset < to) return to;
+      if (!forward && offset > from && offset <= to) return from;
+      continue;
+    }
+
+    if (forward) {
+      if (offset < from || offset >= to) continue;
+      if (offset < labelFrom) return labelFrom + 1 >= labelTo ? to : labelFrom + 1;
+      if (offset >= labelTo - 1) return to;
+      return null;
+    }
+
+    if (offset <= from || offset > to) continue;
+    if (offset > labelTo) return labelTo - 1 <= labelFrom ? from : labelTo - 1;
+    if (offset <= labelFrom + 1) return from;
+    return null;
+  }
+
+  return null;
+}
+
+/**
+ * A caret that lands on a link's edge from a click, Home/End or ↑/↓ moves to
+ * the outside position, so the next keystroke types beside the link instead
+ * of extending its label (or, inside the hidden syntax, breaking it).
+ */
+export function outsideEdgeOffset(objects: readonly InlineObject[], offset: number) {
+  for (const object of objects) {
+    if (object.kind === "image") {
+      if (offset > object.from && offset < object.to) return object.to;
+      continue;
+    }
+    if (offset >= object.labelTo && offset < object.to) return object.to;
+    if (offset > object.from && offset <= object.labelFrom) return object.from;
+  }
+
+  return null;
+}
+
+export type InlineDeletion =
+  | { kind: "delete"; from: number; to: number }
+  /** Delete as usual, from this outside edge (the char beside the object). */
+  | { kind: "from"; offset: number };
+
+/**
+ * What Backspace (`backward`) or Delete does at `offset` beside a rendered
+ * object, or null for the ordinary deletion. Backspace just after a link
+ * removes the label's last character (the whole link when it is the last one),
+ * never the hidden `)`; an image goes as one unit.
+ */
+export function deletionAroundInlineObjects(
+  objects: readonly InlineObject[],
+  offset: number,
+  backward: boolean,
+): InlineDeletion | null {
+  for (const object of objects) {
+    const { from, to, labelFrom, labelTo } = object;
+
+    if (object.kind === "image") {
+      if (backward ? offset > from && offset <= to : offset >= from && offset < to) {
+        return { kind: "delete", from, to };
+      }
+      continue;
+    }
+
+    const single = labelTo - labelFrom <= 1;
+
+    if (backward) {
+      if (offset > labelTo && offset <= to) {
+        return single ? { kind: "delete", from, to } : { kind: "delete", from: labelTo - 1, to: labelTo };
+      }
+      if (offset > from && offset <= labelFrom) return { kind: "from", offset: from };
+      continue;
+    }
+
+    if (offset >= from && offset < labelFrom) {
+      return single ? { kind: "delete", from, to } : { kind: "delete", from: labelFrom, to: labelFrom + 1 };
+    }
+    if (offset >= labelTo && offset < to) return { kind: "from", offset: to };
+  }
+
+  return null;
+}
+
 export type StandaloneImage =
   | { variant: "asset"; parsed: ParsedAssetEmbed }
   | {

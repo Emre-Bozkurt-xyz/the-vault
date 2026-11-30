@@ -733,6 +733,7 @@ Plan: `docs/26_MEDIA_LIBRARY_AND_FOLDERS_PLAN.md` (2026-11-23). Separate media f
 
 | Status | Task | Notes |
 |---|---|---|
+| [x] | Live mode bug pass from the Vault TODO | 2026-11-30, browser-verified with Playwright (desktop and touch): link caret/typing/Backspace rules, block handle `+`, slash ranking, blank-line paragraphs beside selected blocks, block click/double-click/tap, `| - |` tables, collab token refresh and reconnect, early typing kept across the collab swap, per-tab scroll and caret memory. Known gap: Shift+←/→ across a link reveals its source |
 | [x] | Rendered by default, source on intent | 2026-11-27, browser-verified with Playwright (layout stable across clicks, arrows, drag and scroll): whole-document image blocks with reserved size, reveal points (`liveRevealField`), object selection + toolbar, link toolbar, block keyboard semantics, heading/list styling kept while editing. Typecheck, 16 new tests, changed-file lint at baseline. Follow-ups: a constant ~10 px heightmap rounding gap remains near the top of a long test doc; possibly inline emphasis/math under the same rule, inline image chips, table cell editing without source |
 
 ---

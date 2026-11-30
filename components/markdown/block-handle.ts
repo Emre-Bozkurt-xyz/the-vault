@@ -1,6 +1,6 @@
-import { startCompletion } from "@codemirror/autocomplete";
+import { completionStatus } from "@codemirror/autocomplete";
 import type { Text } from "@codemirror/state";
-import { EditorView, ViewPlugin } from "@codemirror/view";
+import { EditorView, ViewPlugin, type ViewUpdate } from "@codemirror/view";
 
 import { findBlock, moveBlockWithSpacing, type MarkdownBlock } from "@/lib/markdown/blocks";
 
@@ -47,6 +47,11 @@ export function createBlockHandleExtension(onOpenMenu: (request: BlockMenuReques
       block: MarkdownBlock | null = null;
       hideTimer = 0;
       dragging: { block: MarkdownBlock; before: number | null; startY: number; moved: boolean } | null = null;
+      /**
+       * The `/` that `+` typed to open the slash menu, until the menu closes:
+       * dismissed without a pick, the lone `/` is taken back out.
+       */
+      pendingSlash: { pos: number; opened: boolean } | null = null;
 
       constructor(readonly view: EditorView) {
         this.handle = document.createElement("div");
@@ -64,13 +69,47 @@ export function createBlockHandleExtension(onOpenMenu: (request: BlockMenuReques
         view.dom.addEventListener("mousemove", this.onMove);
         view.dom.addEventListener("mouseleave", this.onLeave);
         this.handle.addEventListener("mouseenter", this.cancelHide);
+        // Pressing a handle button must not take focus from the text: the
+        // blur would update the editor and hide the handle under the click.
+        this.handle.addEventListener("mousedown", (event) => event.preventDefault());
         this.handle.querySelector(".vault-block-handle-add")!.addEventListener("click", this.onAdd);
         this.handle.querySelector(".vault-block-handle-grip")!.addEventListener("pointerdown", this.onGripDown as EventListener);
       }
 
-      update() {
+      update(update: ViewUpdate) {
+        this.trackSlash(update);
         // Text or layout changed: the handle is placed again on the next move.
-        if (!this.dragging) this.hide();
+        // A caret move or focus change leaves it where it is.
+        if (!this.dragging && (update.docChanged || update.geometryChanged || update.viewportChanged)) {
+          this.hide();
+        }
+      }
+
+      trackSlash(update: ViewUpdate) {
+        const pending = this.pendingSlash;
+        if (!pending) return;
+        if (update.docChanged) pending.pos = update.changes.mapPos(pending.pos, 1);
+        const status = completionStatus(update.state);
+        if (status !== null) {
+          pending.opened = true;
+          return;
+        }
+        if (!pending.opened) return;
+        this.pendingSlash = null;
+        const doc = update.state.doc;
+        if (pending.pos >= doc.length) return;
+        const line = doc.lineAt(pending.pos);
+        if (line.text !== "/" || line.from !== pending.pos) return;
+        // Not inside an update: dispatch once it has finished.
+        queueMicrotask(() => {
+          const current = this.view.state.doc;
+          if (line.to > current.length || current.sliceString(line.from, line.to) !== "/") return;
+          this.view.dispatch({
+            changes: { from: line.from, to: line.to },
+            selection: { anchor: line.from },
+            userEvent: "delete",
+          });
+        });
       }
 
       destroy() {
@@ -138,10 +177,14 @@ export function createBlockHandleExtension(onOpenMenu: (request: BlockMenuReques
           changes: { from: lastLine.to, insert },
           selection: { anchor: lastLine.to + insert.length },
           scrollIntoView: true,
-          userEvent: "input.block",
+          // As if typed: the `/` opens the slash menu the way typing it does.
+          // (An explicit `startCompletion` also woke the HTML tag source,
+          // whose list then took Enter.)
+          userEvent: listPrefix ? "input.block" : "input.type",
         });
+        // After the insert, so the position is already in the new document.
+        if (!listPrefix) this.pendingSlash = { pos: lastLine.to + insert.length - 1, opened: false };
         view.focus();
-        if (!listPrefix) startCompletion(view);
         this.hide();
       };
 

@@ -7,12 +7,17 @@ import {
   isBlockActive,
   isLiveSourceRevealed,
   liveRevealField,
+  paragraphBesideBlock,
   revealLiveSource,
   selectedLiveBlock,
 } from "@/components/markdown/live-blocks";
 import {
+  deletionAroundInlineObjects,
   findInlineObjectAt,
+  findInlineObjects,
   formatExternalImageSource,
+  outsideEdgeOffset,
+  stepAroundInlineObjects,
   isInsideHiddenSyntax,
   parseStandaloneImageLine,
 } from "@/components/markdown/live-objects";
@@ -184,5 +189,96 @@ describe("Live reveal: rendered by default, source on intent", () => {
     const state = editor(doc, imageTo);
     const next = apply(state, deleteBlockTransaction(state, getMarkdownLiveBlocks(state)[0]));
     expect(next.doc.toString()).toBe("Intro\nAfter");
+  });
+});
+
+describe("caret rules around rendered links", () => {
+  // "see [the docs](https://example.com) here": from 4, label 5..13, to 35.
+  const text = "see [the docs](https://example.com) here";
+  const objects = findInlineObjects(text);
+
+  it("→ never stops inside the hidden syntax", () => {
+    expect(stepAroundInlineObjects(objects, 4, true)).toBe(6); // passes "t"
+    expect(stepAroundInlineObjects(objects, 8, true)).toBeNull(); // ordinary, inside the label
+    expect(stepAroundInlineObjects(objects, 12, true)).toBe(35); // past "s": after the link
+    expect(stepAroundInlineObjects(objects, 13, true)).toBe(35);
+    expect(stepAroundInlineObjects(objects, 35, true)).toBeNull();
+  });
+
+  it("← mirrors it", () => {
+    expect(stepAroundInlineObjects(objects, 35, false)).toBe(12); // passes "s"
+    expect(stepAroundInlineObjects(objects, 13, false)).toBeNull();
+    expect(stepAroundInlineObjects(objects, 6, false)).toBe(4); // passes "t": before the link
+    expect(stepAroundInlineObjects(objects, 4, false)).toBeNull();
+  });
+
+  it("a one-character label steps over as a unit", () => {
+    const one = findInlineObjects("[x](u)");
+    expect(stepAroundInlineObjects(one, 0, true)).toBe(6);
+    expect(stepAroundInlineObjects(one, 6, false)).toBe(0);
+  });
+
+  it("adjacent links: each key belongs to the link it moves into", () => {
+    const pair = findInlineObjects("[ab](u)[cd](v)"); // 0..7, 7..14
+    expect(stepAroundInlineObjects(pair, 7, true)).toBe(9);
+    expect(stepAroundInlineObjects(pair, 7, false)).toBe(2);
+  });
+
+  it("wiki links use their visible label", () => {
+    const wiki = findInlineObjects("go [[Target page|label]] now"); // 3..24, label 17..22
+    expect(stepAroundInlineObjects(wiki, 21, true)).toBe(24);
+    expect(stepAroundInlineObjects(wiki, 24, false)).toBe(21);
+  });
+
+  it("a caret on a link's edge moves outside it", () => {
+    expect(outsideEdgeOffset(objects, 13)).toBe(35);
+    expect(outsideEdgeOffset(objects, 5)).toBe(4);
+    expect(outsideEdgeOffset(objects, 8)).toBeNull();
+    expect(outsideEdgeOffset(objects, 35)).toBeNull();
+  });
+
+  it("Backspace after a link removes a label character, not the hidden )", () => {
+    expect(deletionAroundInlineObjects(objects, 35, true)).toEqual({ kind: "delete", from: 12, to: 13 });
+    expect(deletionAroundInlineObjects(objects, 5, true)).toEqual({ kind: "from", offset: 4 });
+    expect(deletionAroundInlineObjects(objects, 8, true)).toBeNull();
+    expect(deletionAroundInlineObjects(findInlineObjects("[x](u)"), 6, true)).toEqual({ kind: "delete", from: 0, to: 6 });
+  });
+
+  it("Delete before a link removes its first label character", () => {
+    expect(deletionAroundInlineObjects(objects, 4, false)).toEqual({ kind: "delete", from: 5, to: 6 });
+    expect(deletionAroundInlineObjects(objects, 13, false)).toEqual({ kind: "from", offset: 35 });
+    expect(deletionAroundInlineObjects(objects, 35, false)).toBeNull();
+  });
+});
+
+describe("paragraphBesideBlock", () => {
+  const apply = (doc: string, below: boolean, text: string) => {
+    const state = EditorState.create({ doc });
+    const block = getMarkdownLiveBlocks(state).find((candidate) => candidate.kind === "table")!;
+    const spec = paragraphBesideBlock(state, block, below, text);
+    const next = state.update(spec).state;
+    return { doc: next.doc.toString(), caret: next.selection.main.head };
+  };
+  const table = "| a | b |\n| --- | --- |\n| 1 | 2 |";
+
+  it("keeps a blank line between the block, the new text and what follows", () => {
+    const result = apply(`Intro\n\n${table}\n\n> quote\n`, true, "Z");
+    expect(result.doc).toBe(`Intro\n\n${table}\n\nZ\n\n> quote\n`);
+    expect(result.doc.slice(result.caret - 1, result.caret)).toBe("Z");
+  });
+
+  it("separates text from a paragraph that touched the block", () => {
+    expect(apply(`${table}\nAfter`, true, "Z").doc).toBe(`${table}\n\nZ\nAfter`.replace("Z\nAfter", "Z\n\nAfter"));
+  });
+
+  it("goes above with a blank line under it, and one over it when needed", () => {
+    expect(apply(`Intro\n\n${table}`, false, "Z").doc).toBe(`Intro\n\nZ\n\n${table}`);
+    expect(apply(`Intro\n${table}`, false, "Z").doc).toBe(`Intro\n\nZ\n\n${table}`);
+  });
+
+  it("Enter's empty paragraph is a line of its own", () => {
+    const result = apply(`${table}\n`, true, "");
+    expect(result.doc).toBe(`${table}\n\n\n`);
+    expect(result.caret).toBe(table.length + 2);
   });
 });

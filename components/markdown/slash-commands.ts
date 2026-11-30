@@ -421,14 +421,25 @@ export function createSlashCommandCompletionSource(
       // ends the query.
       from: slash.from + 1,
       to: context.pos,
-      validFor: /^[\w-]*$/,
+      // The empty menu's list is only good while nothing is typed: its
+      // ranking differs (see `boost` below), so the first letter asks again.
+      validFor: context.pos === slash.from + 1 ? /^$/ : /^[\w-]*$/,
       options: items.map((item) => {
         const completion = toCompletion(item, actions);
-        const boost = recentSlashBoost(item.id, recent, context.pos === slash.from + 1);
-        return boost ? { ...completion, boost } : completion;
+        const emptyQuery = context.pos === slash.from + 1;
+        // With nothing typed every score ties, so the keyword offset would
+        // reorder the menu: there it keeps declaration order (and recents).
+        const boost = clampBoost(
+          (emptyQuery ? 0 : (completion.boost ?? 0)) + recentSlashBoost(item.id, recent, emptyQuery),
+        );
+        return { ...completion, boost };
       }),
     };
   };
+}
+
+function clampBoost(value: number) {
+  return Math.max(-99, Math.min(99, value));
 }
 
 /**
@@ -524,6 +535,10 @@ function toCompletion(
     // them; `displayLabel` is what the user actually sees.
     label: item.keywords ? `${item.label} ${item.keywords}` : item.label,
     displayLabel: item.detail,
+    // CodeMirror's score drops by one per label character, so the hidden
+    // keywords would rank "h3" (few keywords) above "h1" for `/head`. Hand the
+    // keywords' length back so only the visible label counts.
+    ...(item.keywords ? { boost: clampBoost(item.keywords.length + 1) } : {}),
     detail: `/${item.label}`,
     // `type` drives the tooltip glyph via `.cm-completionIcon-<type>` (see
     // components.css). Intentionally NO `section`: CodeMirror orders sections by

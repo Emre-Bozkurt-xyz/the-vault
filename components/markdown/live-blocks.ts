@@ -52,6 +52,7 @@ import type {
 } from "@/lib/extensions/types";
 import {
   findInlineObjectAt,
+  findInlineObjects,
   isInLabel,
   isInsideHiddenSyntax,
   knownBlockHeight,
@@ -420,6 +421,30 @@ export function liveObjectAt(state: EditorState, position: number): LiveObjectAt
     : null;
 }
 
+/**
+ * The rendered (unrevealed) inline objects on the line containing `position`,
+ * with line-relative offsets, for the caret rules in `live-objects.ts`. Empty
+ * inside code or other syntax Live mode leaves alone, and objects whose
+ * source is showing are left out (they behave as plain text then).
+ */
+export function renderedInlineObjectsAt(state: EditorState, position: number) {
+  const line = state.doc.lineAt(position);
+
+  if (!line.text.includes("[") || isInsideSyntaxRange(line.from, getSyntaxExclusionRanges(state))) {
+    return { lineFrom: line.from, objects: [] as InlineObject[] };
+  }
+
+  if (getLiveBlocks(state).some((block) => line.from >= block.from && line.from <= block.to)) {
+    return { lineFrom: line.from, objects: [] as InlineObject[] };
+  }
+
+  const objects = findInlineObjects(line.text).filter(
+    (object) => !isLiveSourceRevealed(state, line.from + object.from, line.from + object.to),
+  );
+
+  return { lineFrom: line.from, objects };
+}
+
 function isRevealWorthyEdit(transaction: Transaction) {
   // Typing and deleting only: a toolbar command, a collaborator's change, an
   // upload, or an accepted completion should leave the object rendered.
@@ -437,6 +462,18 @@ function isCaretInsideHiddenSyntax(target: LiveObjectAt, position: number) {
   return isInsideHiddenSyntax(target.object, position - target.lineFrom);
 }
 
+/**
+ * Whether the edit changed something inside the object, not just beside it:
+ * typing right before or after a link writes plain text and leaves it rendered.
+ */
+function editTouchesInside(transaction: Transaction, object: LiveObjectAt) {
+  let inside = false;
+  transaction.changes.iterChangedRanges((_fromA, _toA, fromB, toB) => {
+    if (fromB < object.to && toB > object.from) inside = true;
+  });
+  return inside;
+}
+
 /** Whether an edit only changed a link's visible label, leaving it intact. */
 function isLabelEdit(transaction: Transaction, after: LiveObjectAt) {
   if (after.kind !== "inline" || after.object.kind === "image") {
@@ -447,11 +484,15 @@ function isLabelEdit(transaction: Transaction, after: LiveObjectAt) {
   const startHead = transaction.startState.selection.main.head;
   const before = liveObjectAt(transaction.startState, startHead);
 
+  // A caret on the link's outside edge counts too: Backspace just after a
+  // link removes its label's last character (`deletionAroundInlineObjects`).
   return Boolean(
     before &&
       before.kind === "inline" &&
       before.object.kind === after.object.kind &&
-      isInLabel(before.object, startHead - before.lineFrom) &&
+      (isInLabel(before.object, startHead - before.lineFrom) ||
+        startHead === before.from ||
+        startHead === before.to) &&
       isInLabel(after.object, head - after.lineFrom),
   );
 }
@@ -482,7 +523,7 @@ export const liveRevealField = StateField.define<readonly number[]>({
       const head = state.selection.main.head;
       const edited = liveObjectAt(state, head);
 
-      if (edited && !isLabelEdit(transaction, edited)) {
+      if (edited && editTouchesInside(transaction, edited) && !isLabelEdit(transaction, edited)) {
         next.push(head);
       }
     }
@@ -763,7 +804,40 @@ function stepIntoSelectedBlock(view: EditorView, forward: boolean) {
   return true;
 }
 
-/** Enter on a selected block opens a new line after it (before it, from the top edge). */
+/**
+ * A new paragraph beside a block, holding `text`, with a blank line between
+ * it and the block and between it and whatever follows. A line written right
+ * against a table, callout or quote would join it in Markdown (a table row, a
+ * lazy quote line); against an image line it would make one paragraph.
+ */
+export function paragraphBesideBlock(
+  state: EditorState,
+  block: Pick<LiveBlock, "from" | "to">,
+  below: boolean,
+  text: string,
+) {
+  const doc = state.doc;
+
+  if (below) {
+    const end = doc.lineAt(block.to);
+    const next = end.number < doc.lines ? doc.line(end.number + 1) : null;
+    const insert = `\n\n${text}${next && next.text.trim() ? "\n" : ""}`;
+    return {
+      changes: { from: end.to, insert },
+      selection: EditorSelection.cursor(end.to + 2 + text.length),
+    };
+  }
+
+  const start = doc.lineAt(block.from);
+  const previous = start.number > 1 ? doc.line(start.number - 1) : null;
+  const prefix = previous && previous.text.trim() ? "\n" : "";
+  return {
+    changes: { from: start.from, insert: `${prefix}${text}\n\n` },
+    selection: EditorSelection.cursor(start.from + prefix.length + text.length),
+  };
+}
+
+/** Enter on a selected block opens a new paragraph after it (before it, from the top edge). */
 function insertLineBesideSelectedBlock(view: EditorView) {
   const selection = view.state.selection.main;
   const selected = selection.empty ? selectedLiveBlock(view.state) : null;
@@ -773,10 +847,8 @@ function insertLineBesideSelectedBlock(view: EditorView) {
   }
 
   const atTop = selection.head === selected.from && selected.from !== selected.to;
-  const position = atTop ? selected.from : selected.to;
   view.dispatch({
-    changes: { from: position, insert: "\n" },
-    selection: EditorSelection.cursor(atTop ? selected.from : selected.to + 1),
+    ...paragraphBesideBlock(view.state, selected, !atTop, ""),
     scrollIntoView: true,
     userEvent: "input",
   });
@@ -876,27 +948,133 @@ const liveObjectInputHandler = EditorView.inputHandler.of((view, from, to, text)
   }
 
   const selection = view.state.selection.main;
-  const selected = selection.empty && selection.head === from ? selectedLiveBlock(view.state) : null;
+  // A rendered block has no text for the browser's own caret, which sits on
+  // a line beside it (below it even when the top edge is selected): input
+  // landing anywhere from just above to just below the block is typing on it.
+  const selected = selection.empty ? selectedLiveBlock(view.state) : null;
 
-  if (!selected) {
+  if (!selected || from < selected.from - 1 || from > selected.to + 1) {
     return false;
   }
 
-  const atTop = from === selected.from && selected.from !== selected.to;
+  const atTop = selection.head === selected.from && selected.from !== selected.to;
   view.dispatch({
-    changes: atTop
-      ? { from: selected.from, insert: `${text}\n` }
-      : { from: selected.to, insert: `\n${text}` },
-    selection: EditorSelection.cursor(
-      atTop ? selected.from + text.length : selected.to + 1 + text.length,
-    ),
+    ...paragraphBesideBlock(view.state, selected, !atTop, text),
     scrollIntoView: true,
     userEvent: "input.type",
   });
   return true;
 });
 
+/** The kind of pointer that last pressed in an editor (touch is handled on `click`). */
+let lastPointerType = "mouse";
+
+/** Blocks a click selects as a whole (their rendering has nothing to click). */
+const clickSelectableKinds = new Set<LiveBlock["kind"]>(["table", "callout", "mathBlock", "image", "documentEmbed"]);
+
+/**
+ * The rendered block under a pointer, found by its on-screen extent: tables
+ * and callouts don't take pointer events, and near their edges the pointer's
+ * text position can belong to the line beside them.
+ */
+function renderedBlockAtPointer(view: EditorView, event: MouseEvent) {
+  const content = view.contentDOM.getBoundingClientRect();
+  if (event.clientX < content.left || event.clientX > content.right) return null;
+  const y = event.clientY - view.documentTop;
+
+  return (
+    getLiveBlocks(view.state).find((block) => {
+      if (isBlockActive(view.state, block)) return false;
+      const top = view.lineBlockAt(block.from).top;
+      const bottom = view.lineBlockAt(block.to).bottom;
+      return y >= top && y <= bottom;
+    }) ?? null
+  );
+}
+
 const liveObjectMouseHandlers = EditorView.domEventHandlers({
+  /**
+   * A click on a rendered table, callout, math block, image or embed selects
+   * it with the caret on its bottom edge, so typing or Enter continues below
+   * it (never on the blank line beside it, where text would merge into it).
+   * The second press of a double-click shows its source, before CodeMirror's
+   * word selection can select a character of it.
+   */
+  pointerdown(event) {
+    lastPointerType = event.pointerType;
+    return false;
+  },
+  mousedown(event, view) {
+    // A tap's compatibility mousedown: the `click` handler below has it.
+    if (lastPointerType === "touch") {
+      return false;
+    }
+
+    if (event.button !== 0 || event.shiftKey || event.metaKey || event.ctrlKey || event.altKey) {
+      return false;
+    }
+
+    const target = event.target;
+
+    if (
+      !(target instanceof Element) ||
+      target.closest("a, button, input, select, textarea, .cm-tooltip, .vault-block-handle")
+    ) {
+      return false;
+    }
+
+    const block = renderedBlockAtPointer(view, event);
+
+    if (!block || !clickSelectableKinds.has(block.kind)) {
+      return false;
+    }
+
+    event.preventDefault();
+
+    if (event.detail >= 2) {
+      view.dispatch({
+        effects: revealLiveSource.of(block.from),
+        selection: EditorSelection.cursor(block.kind === "image" ? block.to : block.from),
+        scrollIntoView: true,
+        userEvent: "select.pointer",
+      });
+    } else {
+      view.dispatch({ selection: EditorSelection.cursor(block.to), userEvent: "select.pointer" });
+    }
+
+    view.focus();
+    return true;
+  },
+  /**
+   * A tap on a phone: the browser places its own caret from the touch (on the
+   * line beside the block), which `mousedown` can't prevent, and a phone
+   * keyboard types through composition, which the typing guard above can't
+   * redirect. So, as in Notion, a tapped table, callout, math block, image or
+   * embed is selected with the keyboard put away: there is nothing in it to
+   * type into, and text can't land glued against it. Tapping text again types.
+   */
+  click(event, view) {
+    if ((event as PointerEvent).pointerType !== "touch") {
+      return false;
+    }
+
+    const target = event.target;
+
+    if (!(target instanceof Element) || target.closest("a, button, input, select, textarea, .cm-tooltip")) {
+      return false;
+    }
+
+    const block = renderedBlockAtPointer(view, event);
+
+    if (!block || !clickSelectableKinds.has(block.kind)) {
+      return false;
+    }
+
+    event.preventDefault();
+    view.dispatch({ selection: EditorSelection.cursor(block.to), userEvent: "select.pointer" });
+    view.contentDOM.blur();
+    return true;
+  },
   dblclick(event, view) {
     const target = event.target;
 
@@ -2310,7 +2488,8 @@ function isTableDelimiterRow(text: string) {
     return false;
   }
 
-  return cells.every((cell) => /^:?-{3,}:?$/.test(cell.trim()));
+  // GFM (and so Read mode) takes any run of hyphens: `| - |` is a table too.
+  return cells.every((cell) => /^:?-+:?$/.test(cell.trim()));
 }
 
 function splitTableRow(text: string) {

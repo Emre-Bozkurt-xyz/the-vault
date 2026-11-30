@@ -1,6 +1,6 @@
 "use client";
 
-import { type ReactNode, useEffect, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import {
   Files,
   GripVertical,
@@ -36,6 +36,7 @@ import {
   openWorkspaceCommandPalette,
 } from "@/components/workspace/WorkspaceCommandPalette";
 import { WorkspaceTabBar } from "@/components/workspace/WorkspaceTabBar";
+import { useScrollMemory } from "@/components/workspace/use-scroll-memory";
 import { WorkspaceToast } from "@/components/workspace/WorkspaceToast";
 import { LiveTaskEvents } from "@/components/tasks/LiveTaskEvents";
 import { MoveTasksDialogHost } from "@/components/tasks/MoveTasksDialog";
@@ -101,6 +102,9 @@ export function VaultWorkspaceShell({
   rightPanelTitle = "Context",
   onRightPanelClose,
 }: VaultWorkspaceShellProps) {
+  // Coming back to a tab returns to where it was scrolled.
+  const mainRef = useRef<HTMLElement | null>(null);
+  useScrollMemory(mainRef, activePage.href || "/workspace");
   const [panelMode, setPanelMode] = useState<WorkspacePanelMode>(
     initialLayout?.panelMode ?? defaultPanelMode,
   );
@@ -355,7 +359,7 @@ export function VaultWorkspaceShell({
         />
 
         <div className="flex min-h-0 flex-1 overflow-hidden">
-          <main className="min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-contain">
+          <main ref={mainRef} className="min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-contain">
             <div
               className={cn(
                 "mx-auto flex min-h-full w-full max-w-[1480px] flex-col px-4 py-4 md:px-8 md:py-7",
