@@ -10,18 +10,18 @@ description: >-
   session into ONE entry. SKIP entirely for pure questions, code reading,
   exploration, reverted/abandoned work, or trivial cosmetic edits (typos,
   formatting, comments, renames) with no behavioral impact. Stay cheap: never
-  read the whole knowledge file — append to the changelog and open only the
+  read the whole knowledge file or changelog — append one row and open only the
   specific sections the change actually touched.
 ---
 
 # Updating the docs tracker
 
-The `docs/` folder is a historical log of what the codebase is and how it got
-there. Your job is to keep it true with the **minimum** reading/writing needed.
+The `docs/` folder records what the codebase is and how it got there. Keep it
+true with the **minimum** reading and writing.
 
 ## Decide first: does this change deserve an entry?
 
-Do this BEFORE touching any doc, so you don't waste time.
+Decide BEFORE touching any doc.
 
 **Log it** (one consolidated entry at the end of the work) when the session
 produced any of:
@@ -30,53 +30,59 @@ produced any of:
 - a DB schema / migration change
 - a new dependency
 - a new architectural decision, invariant, or known bug
-- the start or completion of a planned phase / a large new initiative
+- the start or completion of a planned phase or a large new initiative
 
 **Skip it entirely** (touch no docs) when the session was only:
 - questions, explanations, or reading code
-- exploration or work that was reverted/abandoned
+- exploration, or work that was reverted/abandoned
 - cosmetic edits with no behavioral impact (typos, formatting, comments, pure
-  renames), unless they ride along with a larger change you're already logging
-- something already fully captured by an entry you added earlier this session
+  renames), unless they ride along with a larger change you are already logging
+- something already captured by an entry you added earlier this session (then
+  extend that row instead of adding another)
 
-When unsure, lean toward one short changelog line. One line is cheap; a missing
-history is not. Never spread one session across multiple changelog rows.
+When unsure, lean toward one short changelog row. Never spread one unit of work
+across several rows.
 
 ## The files
 
-- `docs/project-knowledge.md` — living source of truth (large, ~130KB). Numbered
-  sections `1`–`20`. **Do not read it whole.**
-- `docs/01_PROGRESS_TRACKER.md` — phase checklists using `[ ] [~] [x] [!]`.
-- `docs/NN_<NAME>_PLAN.md` — one per large initiative/phase (sequential number).
+- `docs/CHANGELOG.md`: one row per unit of work, oldest first (~300 KB). **Never
+  read it whole**; read only the last few rows.
+- `docs/project-knowledge.md`: the living map (~230 KB), numbered sections
+  `1`-`20`. **Never read it whole**; open only the section you are changing.
+- `docs/01_PROGRESS_TRACKER.md`: phase checklists using `[ ] [~] [x] [!]`.
+- `docs/NN_<NAME>_PLAN.md`: one per large initiative (sequential number).
 
 ## How (the cheap path)
 
-1. **Always:** append one row to §20 Changelog and bump §1 "Last updated".
-   - Read only the last ~8 changelog rows (e.g. `tail`/`Read` with offset near
-     end) to match style and see the latest date. Don't load the whole file.
-   - Row format, matching existing style (imperative title, one rich notes
-     sentence naming the key behavior/files):
+1. **Always: append one row to `docs/CHANGELOG.md`** and set
+   `Last updated:` in `project-knowledge.md` §1 to today.
+   - Look at the last few rows first (`tail -n 5 docs/CHANGELOG.md`) to match
+     the style and see the latest date.
+   - Format (past-tense title, then notes naming the key behavior, files and
+     user-visible effect, plus how it was verified):
      ```
-     | YYYY-MM-DD | Added/Fixed/Made <thing> | <what changed, where, and the user-visible effect> |
+     | YYYY-MM-DD | Added/Fixed/Made <thing> | <what changed, where, and the user-visible effect; verification> |
      ```
-   - Update the `Last updated:` date block in §1 to today.
+   - Append at the bottom: new rows go last.
 
-2. **Only if a documented subsystem's behavior changed,** open that one numbered
-   section and update it (e.g. `8 Document System`, `9 Editor Implementation`,
-   `5 Database State`). Edit just the relevant lines.
+2. **Only if a documented subsystem's behavior changed,** open that one
+   numbered section of `project-knowledge.md` and update it (e.g. `5 Database
+   State`, `8 Document System`, `9 Editor Implementation`, `14 Deployment`, the
+   `3 Repo Structure` file map for new files). Edit just the relevant lines.
 
-3. **If it maps to a tracked phase/task,** tick or add a row in
-   `01_PROGRESS_TRACKER.md` (`[~]`→`[x]`, or a new task line under the phase).
+3. **If it maps to a tracked phase or task,** tick or add a row in
+   `01_PROGRESS_TRACKER.md` (`[~]` → `[x]`, or a new task row under the phase).
 
-4. **Conditionally, when it applies:**
-   - New significant decision → add a row to §17 Important Decisions Made.
-   - New rule the change must keep true → add a bullet to §18 invariants.
-   - A bug you found but did not fix → add a row to §16 Known Bugs / Issues.
-   - A large new multi-step initiative → create `docs/NN_<NAME>_PLAN.md` with the
-     next number and reference it from §1 "Planned direction". Then add tracker
-     phase rows for it.
+4. **When it applies:**
+   - A significant decision → a row in §17 Important Decisions Made.
+   - A rule the change must keep true → a bullet in §18 invariants.
+   - A bug found but not fixed → a row in §16 Known Bugs / Issues.
+   - A large new multi-step initiative → create `docs/NN_<NAME>_PLAN.md` with
+     the next number, add a tracker phase, a row in §1's status table, and a
+     row in `AGENTS.md` §2's plan map.
 
-5. Keep §19 Next Best Tasks current if your work changed what's next.
+5. Keep §19 Next Best Tasks and the §1 status table current if your work
+   changed what is next or an area's state.
 
-Use absolute dates (today), never "recently"/"now". Prefer extending existing
+Use absolute dates, never "recently" or "now". Prefer extending existing
 sections over adding new ones.

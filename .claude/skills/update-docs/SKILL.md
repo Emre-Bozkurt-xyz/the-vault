@@ -10,7 +10,7 @@ description: >-
   session into ONE entry. SKIP entirely for pure questions, code reading,
   exploration, reverted/abandoned work, or trivial cosmetic edits (typos,
   formatting, comments, renames) with no behavioral impact. Stay cheap: never
-  read the whole knowledge file — append to the changelog and open only the
+  read the whole knowledge file or changelog — append one row and open only the
   specific sections the change actually touched.
 ---
 

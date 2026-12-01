@@ -1,8 +1,10 @@
 # Skills available in this repo
 
 A **skill** is a markdown file of procedural knowledge for a specific kind of
-task. Claude Code discovers these automatically; **Codex and other agents must
-load them by hand** — that is what this index is for.
+task. Claude Code surfaces only the skills that have an entry point in
+`.claude/skills/` (`update-docs`, `create-extension`); **for every other row,
+and for Codex and other agents, open the `SKILL.md` by hand.** That is what
+this index is for.
 
 ## How to use this index (Codex, and any agent without a skill loader)
 

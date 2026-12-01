@@ -1,16 +1,15 @@
-# Vault Planning Pack
+# Vault docs
 
-This folder contains the project plan for building **Vault** from zero to deployed MVP.
+How to read this folder (agents: `AGENTS.md` §0 is the authoritative version):
 
-Recommended reading order:
+| File | What it is |
+|---|---|
+| `project-knowledge.md` | The map of the codebase as it is today. Large: read §1, §18 and your area's section, never the whole file. |
+| `CHANGELOG.md` | One row per unit of work, oldest first. Read the tail. |
+| `01_PROGRESS_TRACKER.md` | Phase checklists (`[ ]` `[~]` `[x]` `[!]`). |
+| `NN_*_PLAN.md` | One plan per feature area; `AGENTS.md` §2 maps areas to plans. |
+| `CSS_CONTRACT.md`, `DEN_EMBED_BRIDGE.md` | Standing contracts. |
+| `00`-`08` | The original MVP planning pack (vision, data model, auth, editor, deployment, resume notes). The MVP it describes has shipped; these still explain the foundations. |
 
-1. `00_MASTER_PLAN.md`
-2. `01_PROGRESS_TRACKER.md`
-3. `07_MVP_TASKS.md`
-4. `03_DATA_MODEL.md`
-5. `04_AUTH_AND_PERMISSIONS.md`
-6. `05_EDITOR_AND_COLLAB.md`
-7. `06_DEPLOYMENT.md`
-8. `08_RESUME_NOTES.md`
-
-Copy this `docs/` folder into the Vault repo and use the progress tracker as the source of truth while building.
+When docs disagree: the code wins for current behaviour, then
+`project-knowledge.md`, then the plans.
