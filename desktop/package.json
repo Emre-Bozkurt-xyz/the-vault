@@ -1,0 +1,14 @@
+{
+  "name": "vault-desktop",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Windows desktop shell for Vault (Tauri v2). Not part of the web app's build.",
+  "scripts": {
+    "dev": "tauri dev --no-dev-server",
+    "build": "tauri build",
+    "tauri": "tauri"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "2.13.0"
+  }
+}

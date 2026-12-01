@@ -1,0 +1,5 @@
+# Cargo's build output lives OUTSIDE the repo (resolves to c:\Things\vault-desktop-target).
+# The Next dev server watches the repo tree, and cargo churns thousands of files per build.
+# A relative target-dir here is resolved against the directory that contains `.cargo/`.
+[build]
+target-dir = "../../../vault-desktop-target"

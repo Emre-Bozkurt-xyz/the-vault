@@ -72,6 +72,8 @@ const eslintConfig = defineConfig([
     "out/**",
     "build/**",
     "next-env.d.ts",
+    // The Tauri desktop shell has its own toolchain (docs/27_DESKTOP_APP_PLAN.md D11).
+    "desktop/**",
   ]),
 ]);
 

@@ -729,6 +729,23 @@ Plan: `docs/26_MEDIA_LIBRARY_AND_FOLDERS_PLAN.md` (2026-11-23). Separate media f
 | [x] | Share page polish and bulk downloads | 2026-11-29. Selection + bulk bar on `/s/<token>` (one-by-one downloads with progress, or a selection zip via `POST` zip route), per-file/per-subfolder downloads, single-file Download button, phone crumbs and long-press, progressive rendering, search, friendly zip errors (`303` + `?zip=`). Library selection gets Download (bar, menu, Details, `D`). Typecheck, lint baseline, unit tests; integration test added but needs `TEST_DATABASE_URL`; browser pass pending |
 | [~] | Slice 7 - Hardening | 2026-11-23. DB suites for every slice, rate limits, user guide done. Remaining: media-library specs in the Playwright suite (it exists since 2026-11-30 with a dev-login bootstrap; media needs a storage bootstrap), a shared rate-limit store if Vault ever runs more than one instance, and a first run against real R2 |
 
+## Phase 29 - Desktop App (Windows)
+
+Plan: `docs/27_DESKTOP_APP_PLAN.md` (2026-12-01). A Tauri v2 shell that loads the live site: merged title bar, browser sign-in, hide to tray, global quick capture, seamless downloads, launch at login. Windows only, owner only, unsigned at first.
+
+| Status | Task | Notes |
+|---|---|---|
+| [x] | Plan and decisions | 2026-12-01. Agreed with the owner: Tauri v2 shell on the live site, Windows only, owner only and unsigned at first, merged title bar, hide to tray, browser sign-in over `vault://`, a separate quick-capture popup on Ctrl+Alt+Space, seamless downloads, launch at login, reopen closed tab |
+| [x] | Slice 1 - Shell | 2026-12-01. Tauri 2.13 shell in `desktop/` (splash and offline screen, loads the live site, navigation guard, single instance, window state, `VaultDesktop/<v>` User-Agent suffix, `data-desktop` on `<html>`, one command `app_info`); web side `lib/desktop/detect.ts` and `bridge.ts` with 18 tests; ignore rules. Verified against production over the WebView2 debugging port (UA, marker, IPC, ungranted commands rejected, external navigation leaves the app, offline screen, single instance, window state) and in a release build (ignores `VAULT_DESKTOP_URL`, grants localhost nothing). 15 Rust tests. Awaiting the owner's look |
+| [ ] | Slice 2 - Sign-in | |
+| [ ] | Slice 3 - Title bar and app manners | |
+| [ ] | Slice 4 - Tray and startup | |
+| [ ] | Slice 5 - Quick capture | |
+| [ ] | Slice 6 - Downloads | |
+| [ ] | Slice 7 - Release and updates | |
+
+---
+
 ## Live Mode UX Pass
 
 | Status | Task | Notes |

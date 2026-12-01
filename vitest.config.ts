@@ -37,6 +37,8 @@ export default defineConfig({
       "**/.next/**",
       "**/output/**",
       "**/.claude/**",
+      // Root-anchored on purpose: `**/desktop/**` would also hide lib/desktop.
+      "desktop/**",
     ],
     environment: "node",
   },

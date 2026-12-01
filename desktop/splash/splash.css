@@ -1,0 +1,132 @@
+:root {
+  color-scheme: dark;
+  --bg: #0d0d0d;
+  --text: #ededed;
+  --muted: #8a8a8a;
+  --button: #1c1c1c;
+  --button-hover: #262626;
+  --border: #2e2e2e;
+  --primary: #ededed;
+  --primary-text: #0d0d0d;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  height: 100%;
+  margin: 0;
+}
+
+body {
+  background: var(--bg);
+  color: var(--text);
+  font-family: "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, sans-serif;
+  font-size: 14px;
+  line-height: 1.5;
+  -webkit-user-select: none;
+  user-select: none;
+  cursor: default;
+}
+
+.splash {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 20px;
+  padding: 24px;
+  text-align: center;
+}
+
+.logo {
+  width: 72px;
+  height: 72px;
+  border-radius: 16px;
+}
+
+.status {
+  display: none;
+  margin: 0;
+}
+
+.splash[data-state="opening"] .status-opening,
+.splash[data-state="offline"] .status-offline {
+  display: block;
+}
+
+/* Only noticeable when the server is slow; a fast load never shows it. */
+.status-opening {
+  color: var(--muted);
+  opacity: 0;
+  animation: fade-in 300ms ease 600ms forwards;
+}
+
+.status-offline {
+  max-width: 340px;
+  animation: fade-in 200ms ease forwards;
+}
+
+.status-offline h1 {
+  margin: 0 0 6px;
+  font-size: 16px;
+  font-weight: 600;
+}
+
+.status-offline p {
+  margin: 0;
+  color: var(--muted);
+}
+
+.actions {
+  display: flex;
+  justify-content: center;
+  gap: 8px;
+  margin-top: 20px;
+}
+
+button {
+  font: inherit;
+  color: var(--text);
+  background: var(--button);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 6px 14px;
+  cursor: default;
+}
+
+button:hover {
+  background: var(--button-hover);
+}
+
+button:focus-visible {
+  outline: 2px solid var(--text);
+  outline-offset: 2px;
+}
+
+button.primary {
+  background: var(--primary);
+  color: var(--primary-text);
+  border-color: var(--primary);
+}
+
+button.primary:hover {
+  background: #d6d6d6;
+}
+
+@keyframes fade-in {
+  to {
+    opacity: 1;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .status-opening,
+  .status-offline {
+    animation: none;
+    opacity: 1;
+  }
+}

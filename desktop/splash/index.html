@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="dark" />
+    <title>Vault</title>
+    <link rel="stylesheet" href="splash.css" />
+    <script src="splash.js" defer></script>
+  </head>
+  <body>
+    <main class="splash" data-state="opening" aria-live="polite">
+      <img class="logo" src="icon.png" alt="" width="72" height="72" />
+
+      <p class="status status-opening">Opening Vault…</p>
+
+      <div class="status status-offline">
+        <h1>Vault can't be reached</h1>
+        <p>Check your connection, then try again. Pages you have opened before may still be available.</p>
+        <div class="actions">
+          <button type="button" id="retry" class="primary">Retry</button>
+          <button type="button" id="open-cached">Open cached pages</button>
+        </div>
+      </div>
+    </main>
+  </body>
+</html>

@@ -1,0 +1,11 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "main",
+  "description": "The local splash page and the production Vault origin may read app_info. Nothing else: no filesystem, shell, opener or window access for remote content. Debug builds add the dev server at runtime (see grant_debug_target in main.rs); release builds never do.",
+  "local": true,
+  "remote": {
+    "urls": ["https://vault.ems-place.com/*"]
+  },
+  "windows": ["main"],
+  "permissions": ["allow-app-info"]
+}

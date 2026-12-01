@@ -83,6 +83,7 @@ Feature-area plans:
 | Code highlighting, formatting, execution | `22_CODE_BLOCKS_AND_EXECUTION_PLAN.md` |
 | Tasks, agenda, inbox, boards | `24_TASKS_AND_AGENDA_PLAN.md` |
 | Performance and resource usage | `25_PERFORMANCE_AND_RESOURCE_USAGE_PLAN.md` |
+| Desktop app (Tauri shell, `desktop/`) | `27_DESKTOP_APP_PLAN.md` |
 
 Standing contracts: `CSS_CONTRACT.md` (styling document content),
 `DEN_EMBED_BRIDGE.md` (the Den embed bridge).

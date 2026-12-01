@@ -7,8 +7,9 @@
 //   node scripts/generate-icons.mjs --preview out.png   # a comparison sheet of fold colours, writes nothing else
 //   node scripts/generate-icons.mjs --fold "#8c8c8c"    # override the fold colour
 //
-// After --desktop, regenerate the Windows icon set with:
-//   npm --prefix desktop run tauri icon src-tauri/icon-source.png
+// After --desktop, regenerate the Windows icon set (run inside desktop/), then
+// delete the Android, iOS, Store and .icns outputs it also writes:
+//   npx tauri icon src-tauri/icon-source.png
 
 import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
@@ -208,6 +209,7 @@ async function writeWebIcons() {
 async function writeDesktopIcons() {
   await write("desktop/src-tauri/icon-source.png", await png(iconSvg({ shape: "tile", fill: 0.66 }), 1024));
   await write("desktop/src-tauri/icons/tray.png", await png(iconSvg({ shape: "none", fill: 0.92, mono: true }), 64));
+  await write("desktop/splash/icon.png", await png(iconSvg({ shape: "tile", fill: 0.66 }), 256));
 }
 
 async function writePreview(target) {
