@@ -7,6 +7,7 @@ import {
   ArrowRight,
   ArrowUpToLine,
   Ban,
+  ChevronsLeftRight,
   CalendarClock,
   CalendarDays,
   CalendarX2,
@@ -59,6 +60,7 @@ export type CardAction =
   | { type: "due"; due: string | null }
   | { type: "move"; column: number }
   | { type: "position"; to: "top" | "bottom" }
+  | { type: "rename" }
   | { type: "duplicate" }
   | { type: "copy" }
   | { type: "reveal" }
@@ -70,6 +72,7 @@ export type LaneAction =
   | { type: "move"; direction: -1 | 1 }
   | { type: "sort"; by: CardSort }
   | { type: "complete" }
+  | { type: "collapse" }
   | { type: "reveal" }
   | { type: "delete" };
 
@@ -117,6 +120,9 @@ export function CardMenu({
         <DropdownMenuContent align="end" className="min-w-52" {...contextMenu?.contentProps}>
           <DropdownMenuItem onClick={() => onAction({ type: "open" })}>
             <SquareArrowOutUpRight /> Open card <DropdownMenuShortcut>↵</DropdownMenuShortcut>
+          </DropdownMenuItem>
+          <DropdownMenuItem onClick={() => onAction({ type: "rename" })}>
+            <Pencil /> Rename <DropdownMenuShortcut>R</DropdownMenuShortcut>
           </DropdownMenuItem>
           <DropdownMenuSeparator />
           <DropdownMenuGroup>
@@ -278,6 +284,9 @@ export function LaneMenu({
           </DropdownMenuItem>
           <DropdownMenuItem onClick={() => onAction({ type: "rename" })}>
             <Pencil /> Rename
+          </DropdownMenuItem>
+          <DropdownMenuItem onClick={() => onAction({ type: "collapse" })}>
+            <ChevronsLeftRight /> Collapse
           </DropdownMenuItem>
         </DropdownMenuGroup>
         <DropdownMenuSeparator />

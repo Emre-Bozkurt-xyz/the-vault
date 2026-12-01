@@ -302,6 +302,7 @@ export function createLiveBlockDecorationExtension(
     createLiveBlockDecorationField(options),
     Prec.highest(keymap.of(createLiveBlockNavigationKeymap())),
     liveObjectInputHandler,
+    liveCompositionGuard,
     liveObjectMouseHandlers,
     liveObjectSelectionPlugin,
   ];
@@ -965,6 +966,111 @@ const liveObjectInputHandler = EditorView.inputHandler.of((view, from, to, text)
   });
   return true;
 });
+
+/**
+ * Phone keyboards type through composition, which `liveObjectInputHandler`
+ * must leave alone (redirecting text mid-composition breaks the keyboard's
+ * own state). So when a composition that started with a block selected ends
+ * with its text touching that block (on the block's own last or first line,
+ * or on the line right beside it with no blank line between), the text is
+ * moved into a paragraph of its own then, once the browser is done with it.
+ */
+const liveCompositionGuard = ViewPlugin.fromClass(
+  class {
+    block: { from: number; to: number } | null = null;
+    inserted: { from: number; to: number } | null = null;
+    /** The block was selected on its top edge: the text belongs above it. */
+    atTop = false;
+
+    constructor(readonly view: EditorView) {}
+
+    update(update: ViewUpdate) {
+      if (!this.block || !update.docChanged) return;
+      const changes = update.changes;
+      this.block = { from: changes.mapPos(this.block.from, 1), to: changes.mapPos(this.block.to, -1) };
+      let inserted = this.inserted
+        ? { from: changes.mapPos(this.inserted.from, -1), to: changes.mapPos(this.inserted.to, 1) }
+        : null;
+      changes.iterChangedRanges((_fromA, _toA, fromB, toB) => {
+        inserted = inserted ? { from: Math.min(inserted.from, fromB), to: Math.max(inserted.to, toB) } : { from: fromB, to: toB };
+      });
+      this.inserted = inserted;
+    }
+
+    fix() {
+      const { block, inserted, view } = this;
+      this.block = null;
+      this.inserted = null;
+      if (!block || !inserted || inserted.to <= inserted.from) return;
+      const doc = view.state.doc;
+      const text = doc.sliceString(inserted.from, inserted.to);
+      if (!text.trim() || text.includes("\n")) return;
+
+      const lastLine = doc.lineAt(block.to);
+      const firstLine = doc.lineAt(block.from);
+      const changes: { from: number; to?: number; insert: string }[] = [];
+
+      // Selected from above, but the browser's caret (below the block) took
+      // the text: move it above, as typing on a hardware keyboard would.
+      if (this.atTop && inserted.from > block.to) {
+        const previous = firstLine.number > 1 ? doc.line(firstLine.number - 1) : null;
+        const prefix = previous?.text.trim() ? "\n" : "";
+        view.dispatch({
+          changes: [
+            { from: firstLine.from, insert: `${prefix}${text}\n\n` },
+            { from: inserted.from, to: inserted.to, insert: "" },
+          ],
+          selection: { anchor: firstLine.from + prefix.length + text.length },
+          userEvent: "input.type",
+          scrollIntoView: true,
+        });
+        return;
+      }
+
+      if (inserted.from === block.to) {
+        // Appended to the block's hidden last line.
+        changes.push({ from: inserted.from, insert: "\n\n" });
+        const next = lastLine.number < doc.lines ? doc.line(lastLine.number + 1) : null;
+        if (next?.text.trim()) changes.push({ from: inserted.to, insert: "\n" });
+      } else if (inserted.to === block.from) {
+        // Typed at the start of the block's first line.
+        changes.push({ from: inserted.to, insert: "\n\n" });
+        const previous = firstLine.number > 1 ? doc.line(firstLine.number - 1) : null;
+        if (previous?.text.trim()) changes.push({ from: inserted.from, insert: "\n" });
+      } else if (lastLine.number < doc.lines && doc.lineAt(inserted.from).number === lastLine.number + 1) {
+        // On the line right under the block: open a blank line between them,
+        // and one under the text if it now touches what follows.
+        const line = doc.lineAt(inserted.from);
+        changes.push({ from: line.from, insert: "\n" });
+        const next = line.number < doc.lines ? doc.line(line.number + 1) : null;
+        if (next?.text.trim() && line.text.trim() === text.trim()) changes.push({ from: line.to, insert: "\n" });
+      } else if (firstLine.number > 1 && doc.lineAt(inserted.to).number === firstLine.number - 1) {
+        // On the line right above it.
+        changes.push({ from: doc.lineAt(inserted.to).to, insert: "\n" });
+      } else {
+        return;
+      }
+
+      view.dispatch({ changes, userEvent: "input.type", scrollIntoView: true });
+    }
+  },
+  {
+    eventHandlers: {
+      compositionstart() {
+        const selected = selectedLiveBlock(this.view.state);
+        const head = this.view.state.selection.main.head;
+        this.block = selected ? { from: selected.from, to: selected.to } : null;
+        this.atTop = Boolean(selected && head === selected.from && selected.from !== selected.to);
+        this.inserted = null;
+      },
+      compositionend() {
+        if (!this.block) return;
+        // CodeMirror applies the composition's last change after this event.
+        window.setTimeout(() => this.fix(), 0);
+      },
+    },
+  },
+);
 
 /** The kind of pointer that last pressed in an editor (touch is handled on `click`). */
 let lastPointerType = "mouse";

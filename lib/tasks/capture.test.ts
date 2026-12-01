@@ -96,3 +96,18 @@ describe("parseCapture extras", () => {
     expect(parse("#Thesis")?.text).toBe("#Thesis");
   });
 });
+
+describe("parseCapture with tags kept (board quick add)", () => {
+  const board = (input: string) => parseCapture(input, today, { tags: "keep" })?.line ?? null;
+
+  it("keeps #tags as tags, wherever they sit among the extras", () => {
+    expect(board("Fix save bug #ui !high @fri")).toBe("- [ ] Fix save bug #ui :due[2026-10-02] :priority[high]");
+    expect(board("Fix save bug @fri #ui")).toBe("- [ ] Fix save bug #ui :due[2026-10-02]");
+    expect(board("Fix #ui glitch")).toBe("- [ ] Fix #ui glitch");
+  });
+
+  it("still reads a #Target outside boards", () => {
+    expect(parseCapture("draft intro #Thesis", today)?.target).toBe("Thesis");
+    expect(parseCapture("draft intro #Thesis", today, { tags: "keep" })?.target).toBeNull();
+  });
+});

@@ -1134,6 +1134,8 @@ export function MarkdownEditor({
   const boardStats = useMemo(() => (isBoard ? boardProgress(parseBoard(markdownValue)) : null), [isBoard, markdownValue]);
   // The board's Markdown panel: the editor itself, shown beside the board.
   const [boardSourceOpen, setBoardSourceOpen] = useState(false);
+  // The board's card filter: typed in its header, tag chips toggle it.
+  const [boardFilter, setBoardFilter] = useState("");
   const [boardSourceWidth, setBoardSourceWidth] = useState(440);
   // Becoming a board (or not) swaps the page editor for the board's raw Source
   // pane and back. Adjusted while rendering rather than in an effect, so the
@@ -2195,6 +2197,8 @@ export function MarkdownEditor({
             progress={boardStats ?? { total: 0, done: 0, doing: 0 }}
             sourceOpen={boardSourceOpen}
             onToggleSource={() => toggleBoardSource()}
+            filter={boardFilter}
+            onFilterChange={setBoardFilter}
             extras={
               <>
                 {!embedSessionToken ? <BacklinksChip documentId={documentId} /> : null}
@@ -2369,6 +2373,8 @@ export function MarkdownEditor({
                 onReveal={embedSessionToken ? undefined : revealBoardLines}
                 sourceOpen={boardSourceOpen}
                 onToggleSource={() => toggleBoardSource()}
+                filter={boardFilter}
+                onFilterChange={setBoardFilter}
               />
             ) : null}
             {editorMode !== "read" ? (
@@ -4015,9 +4021,39 @@ function restoreEditorSelection(view: EditorView, documentId: string) {
   }
 }
 
+/**
+ * Shift+←/→ around a rendered link: the selection's moving end steps over the
+ * hidden syntax as the caret does, so selecting across a link never puts an
+ * end inside `](url)` (which revealed the link's source mid-selection).
+ */
+function extendSelectionVisibly(view: EditorView, forward: boolean) {
+  const { state } = view;
+
+  if (state.selection.ranges.length > 1) {
+    return false;
+  }
+
+  const range = state.selection.main;
+  const { lineFrom, objects } = renderedInlineObjectsAt(state, range.head);
+  const around = stepAroundInlineObjects(objects, range.head - lineFrom, forward);
+
+  if (around === null) {
+    return false;
+  }
+
+  view.dispatch({
+    selection: EditorSelection.range(range.anchor, lineFrom + around),
+    scrollIntoView: true,
+    userEvent: "select",
+  });
+  return true;
+}
+
 const liveCaretKeymap = [
   { key: "ArrowRight", run: (view: EditorView) => moveCaretVisibly(view, true) },
   { key: "ArrowLeft", run: (view: EditorView) => moveCaretVisibly(view, false) },
+  { key: "Shift-ArrowRight", run: (view: EditorView) => extendSelectionVisibly(view, true) },
+  { key: "Shift-ArrowLeft", run: (view: EditorView) => extendSelectionVisibly(view, false) },
   { key: "Backspace", run: (view: EditorView) => deleteBesideInlineObject(view, true) },
   { key: "Delete", run: (view: EditorView) => deleteBesideInlineObject(view, false) },
 ];

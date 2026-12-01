@@ -10,34 +10,42 @@ import {
   type PointerEvent as ReactPointerEvent,
   type UIEvent,
 } from "react";
-import { Clock3, Plus, Trash2 } from "lucide-react";
+import { ChevronsLeftRight, Clock3, Plus, Repeat, Trash2, X } from "lucide-react";
 
 import { CanvasMenu, CardMenu, LaneMenu, type CardAction, type LaneAction } from "@/components/markdown/board/BoardMenus";
+import { useStoredFlag, useStoredList } from "@/components/markdown/board/board-view-prefs";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { useContextMenu } from "@/components/ui/use-context-menu";
 import {
   addCard,
+  addCardLine,
   addColumn,
   cardMarkdown,
+  cardMatchesFilter,
+  cardTags,
   deleteCard,
   deleteColumn,
   duplicateCard,
+  isEmptyFilter,
   moveCard,
   moveColumn,
+  parseCardFilter,
   setColumnStatus,
   sortColumn,
   parseBoard,
   renameColumn,
   setCardDetails,
   setCardField,
+  setCardLabel,
   setCardStatus,
-  setCardTitle,
+  setCardTags,
   type BoardCard,
   type BoardColumn,
   type BoardCover,
   type CardStatus,
 } from "@/lib/board/markdown-board";
+import { parseCapture } from "@/lib/tasks/capture";
 import { addDaysToDayKey, formatDueLabel, todayDayKey } from "@/lib/tasks/dates";
 import { showWorkspaceToast } from "@/lib/workspace-toast";
 import { cn } from "@/lib/utils";
@@ -68,6 +76,8 @@ const PRIORITY_COLOR: Record<string, string> = {
 /** Column and tag colours, in turn (`components.css`, `.vault-board-canvas`). */
 const ACCENTS = ["var(--board-a1)", "var(--board-a2)", "var(--board-a3)", "var(--board-a4)", "var(--board-a5)"];
 const DUE_STEPS = [0, 1, 3, 7] as const;
+/** How long a finished card's little celebration lasts. */
+const CELEBRATE_MS = 900;
 
 type Drag = {
   line: number;
@@ -78,6 +88,18 @@ type Drag = {
   target: { column: number; index: number } | null;
 };
 
+type Direction = "up" | "down" | "left" | "right";
+const KEY_DIRECTIONS: Record<string, Direction> = {
+  ArrowUp: "up",
+  ArrowDown: "down",
+  ArrowLeft: "left",
+  ArrowRight: "right",
+  k: "up",
+  j: "down",
+  h: "left",
+  l: "right",
+};
+
 /**
  * A `view: board` document as a board (`lib/board/markdown-board.ts`): its
  * `##` headings are columns and their task lines are cards. Every change goes
@@ -85,11 +107,14 @@ type Drag = {
  * (readers, public pages).
  *
  * Drawn as a canvas: full-height lanes on a dotted background that pans when
- * you drag empty space. Hover a card and press Space (start/pause), W (done),
- * P (priority), D (due) or Enter (open), as in the Tasks list; drag cards
- * between columns. Cards, columns and the empty canvas have right-click menus
- * (`BoardMenus.tsx`; on touch, a long press or the "⋯" button). The editor
- * around it supplies the header (`BoardBar`) and the Markdown panel.
+ * you drag empty space. Hover or focus a card and press Space (start/pause),
+ * W (done), P (priority), D (due), R (rename) or Enter (open); arrow keys (or
+ * h/j/k/l) move between focused cards and Shift+arrows move the card itself;
+ * N adds a card, / filters. Quick add reads `#tag`, `!high` and `@friday` as
+ * it writes the line. Cards, columns and the empty canvas have right-click
+ * menus (`BoardMenus.tsx`; on touch, a long press or the "⋯" button). Lanes
+ * collapse to a strip, remembered per viewer. The editor around it supplies
+ * the header (`BoardBar`, with the filter) and the Markdown panel.
  */
 export function DocumentBoard({
   markdown,
@@ -98,6 +123,8 @@ export function DocumentBoard({
   onReveal,
   sourceOpen,
   onToggleSource,
+  filter = "",
+  onFilterChange,
 }: {
   markdown: string;
   /** For card covers that are the document's own images. */
@@ -108,6 +135,10 @@ export function DocumentBoard({
   /** Whether the Markdown panel is open, for the canvas menu's toggle. */
   sourceOpen?: boolean;
   onToggleSource?: () => void;
+  /** The header's filter (`parseCardFilter`): cards that don't match are dimmed. */
+  filter?: string;
+  /** A tag chip toggles itself in the filter. */
+  onFilterChange?: (filter: string) => void;
 }) {
   const board = useMemo(() => parseBoard(markdown), [markdown]);
   const editable = Boolean(onChange);
@@ -115,12 +146,28 @@ export function DocumentBoard({
   const [hovered, setHovered] = useState<number | null>(null);
   const [openLine, setOpenLine] = useState<number | null>(null);
   const [adding, setAdding] = useState<number | "column" | null>(null);
+  const [renaming, setRenaming] = useState<number | null>(null);
+  const [subtasksOpen, setSubtasksOpen] = useState<ReadonlySet<number>>(() => new Set());
+  const [celebrating, setCelebrating] = useState<number | null>(null);
   const press = useRef<{ line: number; x: number; y: number; el: HTMLElement } | null>(null);
   const drag = useRef<Drag | null>(null);
+  const rootRef = useRef<HTMLDivElement | null>(null);
+  // A card to focus once the board has re-rendered after a keyboard move.
+  const pendingFocus = useRef<{ lane: number; card: number } | null>(null);
   const latest = useRef({ markdown, onChange });
   useEffect(() => {
     latest.current = { markdown, onChange };
   });
+
+  const parsedFilter = useMemo(() => parseCardFilter(filter), [filter]);
+  const filtering = !isEmptyFilter(parsedFilter);
+  const matches = (card: BoardCard) => !filtering || cardMatchesFilter(card, parsedFilter, today);
+
+  const [collapsedHeadings, setCollapsedHeadings] = useStoredList(`vault:board-collapsed:${documentId ?? "local"}`);
+  const collapsed = useMemo(() => new Set(collapsedHeadings), [collapsedHeadings]);
+  const toggleCollapsed = (heading: string) =>
+    setCollapsedHeadings(collapsed.has(heading) ? collapsedHeadings.filter((h) => h !== heading) : [...collapsedHeadings, heading]);
+  const [hintHidden, setHintHidden] = useStoredFlag("vault:board-hints-hidden");
 
   const change = (transform: (current: string) => string) => {
     const { markdown: current, onChange: commit } = latest.current;
@@ -129,21 +176,135 @@ export function DocumentBoard({
     if (next !== current) commit(next);
   };
 
-  // Keys act on the card under the pointer, as in the Tasks list.
+  /** Sets a card's status; finishing one gets a small flourish. */
+  const setStatus = (card: BoardCard, status: CardStatus) => {
+    change((md) => setCardStatus(md, card.line, status));
+    if (status === "done" && card.status !== "done") {
+      setCelebrating(card.line);
+      window.setTimeout(() => setCelebrating((current) => (current === card.line ? null : current)), CELEBRATE_MS);
+    }
+  };
+
+  const toggleTagFilter = (tag: string) => {
+    if (!onFilterChange) return;
+    const token = `#${tag.toLowerCase()}`;
+    const parts = filter.split(/\s+/).filter(Boolean);
+    const has = parts.some((part) => part.toLowerCase() === token);
+    onFilterChange((has ? parts.filter((part) => part.toLowerCase() !== token) : [...parts, token]).join(" "));
+  };
+
+  // After a keyboard move, keep the moved card focused where it landed.
+  useEffect(() => {
+    const target = pendingFocus.current;
+    if (!target) return;
+    pendingFocus.current = null;
+    const lane = rootRef.current?.querySelectorAll<HTMLElement>("[data-board-column]")[target.lane];
+    const cards = lane ? [...lane.querySelectorAll<HTMLElement>("[data-board-card]")] : [];
+    const card = cards[Math.min(target.card, cards.length - 1)];
+    card?.focus({ preventScroll: true });
+    card?.scrollIntoView({ block: "nearest", inline: "nearest" });
+  }, [board]);
+
+  // Keys act on the focused card, else the one under the pointer, as in the
+  // Tasks list; arrows move focus, Shift+arrows move the card.
   useEffect(() => {
     if (!editable) return;
+    const lanesInDom = () => [...(rootRef.current?.querySelectorAll<HTMLElement>("[data-board-column]") ?? [])];
+    const cardsIn = (lane: HTMLElement) => [...lane.querySelectorAll<HTMLElement>("[data-board-card]")];
+
+    const moveFocus = (from: HTMLElement, direction: Direction) => {
+      const lanes = lanesInDom();
+      const laneIndex = lanes.findIndex((lane) => lane.contains(from));
+      if (laneIndex < 0) return;
+      const index = cardsIn(lanes[laneIndex]).indexOf(from);
+      let target: HTMLElement | undefined;
+      if (direction === "up" || direction === "down") {
+        target = cardsIn(lanes[laneIndex])[index + (direction === "down" ? 1 : -1)];
+      } else {
+        const step = direction === "right" ? 1 : -1;
+        for (let lane = laneIndex + step; lane >= 0 && lane < lanes.length && !target; lane += step) {
+          const cards = cardsIn(lanes[lane]);
+          if (cards.length) target = cards[Math.min(index, cards.length - 1)];
+        }
+      }
+      if (target) {
+        target.focus({ preventScroll: true });
+        target.scrollIntoView({ block: "nearest", inline: "nearest" });
+      }
+    };
+
+    const moveBy = (card: BoardCard, direction: Direction) => {
+      const columns = parseBoard(latest.current.markdown).columns;
+      const laneIndex = columns.findIndex((column) => column.cards.some((candidate) => candidate.line === card.line));
+      if (laneIndex < 0) return;
+      const column = columns[laneIndex];
+      const index = column.cards.findIndex((candidate) => candidate.line === card.line);
+      if (direction === "up" || direction === "down") {
+        const to = index + (direction === "down" ? 1 : -1);
+        if (to < 0 || to >= column.cards.length) return;
+        pendingFocus.current = { lane: laneIndex, card: to };
+        change((md) => moveCard(md, card.line, column.line, to));
+        return;
+      }
+      const targetLane = laneIndex + (direction === "right" ? 1 : -1);
+      const target = columns[targetLane];
+      if (!target) return;
+      const to = Math.min(index, target.cards.length);
+      pendingFocus.current = { lane: targetLane, card: to };
+      change((md) => moveCard(md, card.line, target.line, to));
+    };
+
     const onKey = (event: KeyboardEvent) => {
-      if (event.metaKey || event.ctrlKey || event.altKey || hovered === null) return;
+      if (event.metaKey || event.ctrlKey || event.altKey) return;
+      const target = event.target as HTMLElement | null;
       // Not while typing, nor while a menu or dialog (its own typeahead) has the keys.
-      if ((event.target as HTMLElement | null)?.closest?.("input, textarea, select, [contenteditable='true'], [role='menu'], [role='dialog']")) return;
-      const card = parseBoard(latest.current.markdown).columns.flatMap((column) => column.cards).find((c) => c.line === hovered);
-      if (!card) return;
-      const key = event.key.toLowerCase();
-      if (key === " ") {
+      if (target?.closest?.("input, textarea, select, [contenteditable='true'], [role='menu'], [role='dialog']")) return;
+      const inBoard = target === document.body || Boolean(target && rootRef.current?.contains(target));
+      const focusedCard = target?.closest?.<HTMLElement>("[data-board-card]") ?? null;
+      const key = event.key.length === 1 ? event.key.toLowerCase() : event.key;
+
+      if (key === "/" && inBoard) {
+        const input = document.querySelector<HTMLInputElement>("[data-board-filter]");
+        if (input) {
+          event.preventDefault();
+          input.focus();
+          input.select();
+        }
+        return;
+      }
+
+      if (focusedCard && KEY_DIRECTIONS[key]) {
         event.preventDefault();
-        change((md) => setCardStatus(md, card.line, card.status === "in_progress" ? "open" : "in_progress"));
+        if (event.shiftKey) {
+          const line = Number(focusedCard.dataset.boardCard);
+          const card = parseBoard(latest.current.markdown).columns.flatMap((c) => c.cards).find((c) => c.line === line);
+          if (card) moveBy(card, KEY_DIRECTIONS[key]);
+        } else {
+          moveFocus(focusedCard, KEY_DIRECTIONS[key]);
+        }
+        return;
+      }
+      if (focusedCard && key === "Escape") {
+        focusedCard.blur();
+        return;
+      }
+      if (event.shiftKey && key !== " ") return;
+
+      const line = focusedCard ? Number(focusedCard.dataset.boardCard) : hovered;
+      const columns = parseBoard(latest.current.markdown).columns;
+      if (line === null) {
+        if (key === "n" && inBoard && columns[0]) {
+          event.preventDefault();
+          setAdding(columns[0].line);
+        }
+        return;
+      }
+      const card = columns.flatMap((column) => column.cards).find((c) => c.line === line);
+      if (!card) return;
+      if (key === " ") {
+        setStatus(card, card.status === "in_progress" ? "open" : "in_progress");
       } else if (key === "w") {
-        change((md) => setCardStatus(md, card.line, card.status === "done" ? "open" : "done"));
+        setStatus(card, card.status === "done" ? "open" : "done");
       } else if (key === "p") {
         const next = card.priority ? PRIORITIES[PRIORITIES.indexOf(card.priority as never) + 1] ?? null : "high";
         change((md) => setCardField(md, card.line, "priority", next));
@@ -151,7 +312,12 @@ export function DocumentBoard({
         const offset = card.due ? DUE_STEPS.findIndex((step) => addDaysToDayKey(today, step) === card.due) : -1;
         const next = offset === -1 && card.due ? null : DUE_STEPS[offset + 1];
         change((md) => setCardField(md, card.line, "due", next === undefined || next === null ? null : addDaysToDayKey(today, next)));
-      } else if (key === "enter") {
+      } else if (key === "r") {
+        setRenaming(card.line);
+      } else if (key === "n") {
+        const column = columns.find((c) => c.cards.some((candidate) => candidate.line === card.line));
+        if (column) setAdding(column.line);
+      } else if (key === "Enter") {
         setOpenLine(card.line);
       } else {
         return;
@@ -160,12 +326,14 @@ export function DocumentBoard({
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
+    // `setStatus` and `change` read the latest props through refs.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [editable, hovered, today]);
 
   // Dragging: mouse and pen (on touch, open a card and pick its column).
   const onPointerDown = (event: ReactPointerEvent<HTMLElement>, line: number) => {
     if (!editable || event.button !== 0 || event.pointerType === "touch") return;
-    if (outsideOwnDom(event) || (event.target as HTMLElement).closest("button, input, textarea")) return;
+    if (outsideOwnDom(event) || (event.target as HTMLElement).closest("button, input, textarea, label")) return;
     press.current = { line, x: event.clientX, y: event.clientY, el: event.currentTarget };
   };
 
@@ -213,7 +381,8 @@ export function DocumentBoard({
         }
       }
       column.classList.add("is-drop");
-      list.insertBefore(current.placeholder, cards[index] ?? null);
+      // Before the first card that follows, or before the add-card row.
+      list.insertBefore(current.placeholder, cards[index] ?? list.querySelector("[data-board-add]"));
       current.target = { column: Number(column.dataset.boardColumn), index };
     };
     const up = () => {
@@ -297,8 +466,12 @@ export function DocumentBoard({
       case "open":
         setOpenLine(card.line);
         break;
+      case "rename":
+        // After the menu has handed focus back to its button.
+        window.setTimeout(() => setRenaming(card.line), 80);
+        break;
       case "status":
-        change((md) => setCardStatus(md, card.line, action.status));
+        setStatus(card, action.status);
         break;
       case "priority":
         change((md) => setCardField(md, card.line, "priority", action.priority));
@@ -357,6 +530,9 @@ export function DocumentBoard({
           input?.select();
         }, 80);
         break;
+      case "collapse":
+        toggleCollapsed(column.heading);
+        break;
       case "move":
         change((md) => moveColumn(md, column.line, action.direction));
         break;
@@ -376,10 +552,17 @@ export function DocumentBoard({
     }
   };
 
+  /** Quick add: `#tag`, `!high`, `@friday`, `every week` become the card's fields. */
+  const addFromDraft = (column: BoardColumn, draft: string) => {
+    const parsed = parseCapture(draft, today, { tags: "keep" });
+    change((md) => (parsed ? addCardLine(md, column.line, parsed.line) : addCard(md, column.line, draft)));
+  };
+
   const openCard = openLine === null ? null : board.columns.flatMap((column) => column.cards).find((card) => card.line === openLine) ?? null;
+  const showHint = editable && !hintHidden && hovered !== null && renaming === null && adding === null;
 
   return (
-    <div className="vault-board">
+    <div ref={rootRef} className="vault-board">
       {board.columns.length > 1 ? (
         <nav className="vault-board-jump" aria-label="Columns">
           {board.columns.map((column, index) => (
@@ -392,7 +575,9 @@ export function DocumentBoard({
             >
               <span className="vault-board-swatch" aria-hidden="true" />
               <span className="truncate">{column.heading}</span>
-              <span className="vault-board-jump-count">{column.cards.length}</span>
+              <span className="vault-board-jump-count">
+                {filtering ? `${column.cards.filter(matches).length}/${column.cards.length}` : column.cards.length}
+              </span>
             </button>
           ))}
         </nav>
@@ -430,16 +615,38 @@ export function DocumentBoard({
               editable={editable}
               hovered={hovered}
               adding={adding === column.line}
+              collapsed={collapsed.has(column.heading)}
+              filtering={filtering}
+              matches={matches}
+              activeTags={parsedFilter.tags}
+              renaming={renaming}
+              celebrating={celebrating}
+              subtasksOpen={subtasksOpen}
               onHover={setHovered}
               onPointerDown={onPointerDown}
               onOpenCard={setOpenLine}
               onCardAction={cardAction}
               onLaneAction={(action) => laneAction(column, action)}
-              onAdd={(title) => {
-                change((md) => addCard(md, column.line, title));
-              }}
+              onToggleCollapse={() => toggleCollapsed(column.heading)}
+              onAdd={(draft) => addFromDraft(column, draft)}
               onStopAdd={() => setAdding(null)}
               onRename={(name) => change((md) => renameColumn(md, column.line, name))}
+              onRenameCard={(card, label) => change((md) => setCardLabel(md, card.line, label))}
+              onStopRename={() => setRenaming(null)}
+              onToggleSubtasks={(card) =>
+                setSubtasksOpen((current) => {
+                  const next = new Set(current);
+                  if (next.has(card.line)) next.delete(card.line);
+                  else next.add(card.line);
+                  return next;
+                })
+              }
+              onToggleSubtask={(card, at) =>
+                change((md) =>
+                  setCardDetails(md, card.line, card.notes, card.subtasks.map((s, i) => (i === at ? { ...s, done: !s.done } : s))),
+                )
+              }
+              onTagClick={onFilterChange ? toggleTagFilter : undefined}
             />
           ))}
           {board.columns.length === 0 && !editable ? <p className="vault-board-other">No columns yet.</p> : null}
@@ -482,6 +689,22 @@ export function DocumentBoard({
         </div>
       </div>
 
+      {showHint ? (
+        <div className="vault-board-hint" role="note" aria-label="Card keys">
+          <span><kbd>Space</kbd> start</span>
+          <span><kbd>W</kbd> done</span>
+          <span><kbd>P</kbd> priority</span>
+          <span><kbd>D</kbd> due</span>
+          <span><kbd>R</kbd> rename</span>
+          <span><kbd>↵</kbd> open</span>
+          <span className="vault-board-hint-wide"><kbd>⇧</kbd><kbd>←→</kbd> move</span>
+          <span className="vault-board-hint-wide"><kbd>/</kbd> filter</span>
+          <button type="button" aria-label="Hide these hints" title="Hide these hints" onClick={() => setHintHidden(true)}>
+            <X className="size-3" />
+          </button>
+        </div>
+      ) : null}
+
       {editable && openCard ? (
         <CardSheet
           key={openCard.line}
@@ -490,6 +713,7 @@ export function DocumentBoard({
           today={today}
           onClose={() => setOpenLine(null)}
           change={change}
+          onStatus={(status) => setStatus(openCard, status)}
           onMoved={(line) => setOpenLine(line)}
         />
       ) : null}
@@ -553,14 +777,27 @@ function Column({
   editable,
   hovered,
   adding,
+  collapsed,
+  filtering,
+  matches,
+  activeTags,
+  renaming,
+  celebrating,
+  subtasksOpen,
   onHover,
   onPointerDown,
   onOpenCard,
   onCardAction,
   onLaneAction,
+  onToggleCollapse,
   onAdd,
   onStopAdd,
   onRename,
+  onRenameCard,
+  onStopRename,
+  onToggleSubtasks,
+  onToggleSubtask,
+  onTagClick,
 }: {
   column: BoardColumn;
   columns: BoardColumn[];
@@ -571,16 +808,52 @@ function Column({
   editable: boolean;
   hovered: number | null;
   adding: boolean;
+  collapsed: boolean;
+  filtering: boolean;
+  matches: (card: BoardCard) => boolean;
+  activeTags: readonly string[];
+  renaming: number | null;
+  celebrating: number | null;
+  subtasksOpen: ReadonlySet<number>;
   onHover: (line: number | null) => void;
   onPointerDown: (event: ReactPointerEvent<HTMLElement>, line: number) => void;
   onOpenCard: (line: number) => void;
   onCardAction: (card: BoardCard, action: CardAction) => void;
   onLaneAction: (action: LaneAction) => void;
-  onAdd: (title: string) => void;
+  onToggleCollapse: () => void;
+  onAdd: (draft: string) => void;
   onStopAdd: () => void;
   onRename: (name: string) => void;
+  onRenameCard: (card: BoardCard, label: string) => void;
+  onStopRename: () => void;
+  onToggleSubtasks: (card: BoardCard) => void;
+  onToggleSubtask: (card: BoardCard, index: number) => void;
+  onTagClick?: (tag: string) => void;
 }) {
   const menu = useContextMenu();
+  const [draft, setDraft] = useState("");
+  const shown = filtering ? column.cards.filter(matches).length : column.cards.length;
+  const count = filtering ? `${shown}/${column.cards.length}` : String(column.cards.length);
+
+  if (collapsed) {
+    // A slim strip: still a drop target (dropped cards go to its top).
+    return (
+      <section
+        data-board-column={column.line}
+        aria-label={`${column.heading}, collapsed`}
+        className="vault-board-lane is-collapsed"
+        style={{ "--board-accent": accent } as CSSProperties}
+      >
+        <button type="button" className="vault-board-lane-expand" onClick={onToggleCollapse} title={`Expand ${column.heading}`}>
+          <span className="vault-board-swatch" aria-hidden="true" />
+          <span className="vault-board-count">{count}</span>
+          <span className="vault-board-lane-vertical">{column.heading}</span>
+        </button>
+        <div data-board-cards hidden />
+      </section>
+    );
+  }
+
   return (
     <section
       data-board-column={column.line}
@@ -616,7 +889,16 @@ function Column({
         ) : (
           <h3 className="vault-board-lane-name truncate">{column.heading}</h3>
         )}
-        <span className="vault-board-count">{column.cards.length}</span>
+        <span className={cn("vault-board-count", filtering && "is-filtered")}>{count}</span>
+        <button
+          type="button"
+          className="vault-board-menu-trigger vault-board-collapse"
+          aria-label={`Collapse ${column.heading}`}
+          title="Collapse"
+          onClick={onToggleCollapse}
+        >
+          <ChevronsLeftRight className="size-3.5" />
+        </button>
         {editable ? (
           <LaneMenu
             column={column}
@@ -638,53 +920,119 @@ function Column({
             documentId={documentId}
             hovered={hovered === card.line}
             editable={editable}
+            dimmed={filtering && !matches(card)}
+            activeTags={activeTags}
+            renaming={renaming === card.line}
+            celebrating={celebrating === card.line}
+            subtasksOpen={subtasksOpen.has(card.line)}
             onHover={onHover}
             onPointerDown={onPointerDown}
             onOpen={onOpenCard}
             onAction={(action) => onCardAction(card, action)}
+            onRename={(label) => onRenameCard(card, label)}
+            onStopRename={onStopRename}
+            onToggleSubtasks={() => onToggleSubtasks(card)}
+            onToggleSubtask={(at) => onToggleSubtask(card, at)}
+            onTagClick={onTagClick}
           />
         ))}
-        {column.cards.length === 0 && editable ? <p className="vault-board-lane-empty">Drop cards here</p> : null}
+        {column.cards.length === 0 && editable && !adding ? <p className="vault-board-lane-empty">Drop cards here</p> : null}
         {column.otherLines > 0 ? (
           <p className="vault-board-other">
             +{column.otherLines} other line{column.otherLines === 1 ? "" : "s"}, in Markdown
           </p>
         ) : null}
+        {editable ? (
+          // Right under the last card, so a new card appears where you typed it.
+          <div data-board-add className="vault-board-add-row">
+            {adding ? (
+              <>
+                <input
+                  autoFocus
+                  value={draft}
+                  aria-label="New card"
+                  placeholder="Card title, then Enter"
+                  className="vault-board-add-input"
+                  {...singleLineEntry}
+                  onChange={(event) => setDraft(event.currentTarget.value)}
+                  onKeyDown={(event) => {
+                    if (event.key === "Escape") {
+                      setDraft("");
+                      onStopAdd();
+                    }
+                    if (event.key === "Enter") {
+                      // Stays open for the next card.
+                      event.preventDefault();
+                      if (draft.trim()) onAdd(draft);
+                      setDraft("");
+                    }
+                  }}
+                  // A title left in the field when it loses focus (the phone
+                  // keyboard's Done, tapping away) is added, not dropped.
+                  onBlur={() => {
+                    if (draft.trim()) onAdd(draft);
+                    setDraft("");
+                    onStopAdd();
+                  }}
+                />
+                <QuickAddPreview draft={draft} today={today} />
+              </>
+            ) : (
+              <button type="button" onClick={() => onLaneAction({ type: "add" })} className="vault-board-add">
+                <Plus className="size-3.5" aria-hidden="true" /> Add card
+              </button>
+            )}
+          </div>
+        ) : null}
       </div>
-      {editable ? (
-        adding ? (
-          <input
-            autoFocus
-            aria-label="New card"
-            placeholder="Card title, then Enter"
-            className="vault-board-add-input mx-2.5 mb-3"
-            {...singleLineEntry}
-            onKeyDown={(event) => {
-              if (event.key === "Escape") {
-                event.currentTarget.value = "";
-                onStopAdd();
-              }
-              if (event.key === "Enter") {
-                // Stays open for the next card.
-                event.preventDefault();
-                if (event.currentTarget.value.trim()) onAdd(event.currentTarget.value);
-                event.currentTarget.value = "";
-              }
-            }}
-            // A title left in the field when it loses focus (the phone
-            // keyboard's Done, tapping away) is added, not dropped.
-            onBlur={(event) => {
-              if (event.currentTarget.value.trim()) onAdd(event.currentTarget.value);
-              onStopAdd();
-            }}
-          />
-        ) : (
-          <button type="button" onClick={() => onLaneAction({ type: "add" })} className="vault-board-add">
-            <Plus className="size-3.5" aria-hidden="true" /> Add card
-          </button>
-        )
-      ) : null}
     </section>
+  );
+}
+
+/**
+ * Under the quick-add field: what the typed line will become, as chips, so
+ * `#tag`, `!high` and `@friday` feel like a feature rather than a syntax.
+ */
+function QuickAddPreview({ draft, today }: { draft: string; today: string }) {
+  const parsed = draft.trim() ? parseCapture(draft, today, { tags: "keep" }) : null;
+  const tags = parsed ? cardTags(parsed.text) : [];
+  const extras = parsed && (parsed.due || parsed.priority || parsed.repeat || tags.length);
+
+  if (!extras) {
+    return (
+      <p className="vault-board-quick is-hint">
+        <code>#tag</code> <code>!high</code> <code>@friday</code> <code>every week</code>
+      </p>
+    );
+  }
+
+  return (
+    <p className="vault-board-quick" aria-live="polite">
+      {tags.map((tag) => (
+        <span key={tag} className="vault-board-chip" style={{ "--chip": tagColor(tag) } as CSSProperties}>
+          #{tag}
+        </span>
+      ))}
+      {parsed.priority ? (
+        <span className="vault-board-priority">
+          <i style={{ background: PRIORITY_COLOR[parsed.priority] }} />
+          {parsed.priority}
+        </span>
+      ) : null}
+      {parsed.due ? (
+        <span className="vault-board-due">
+          <Clock3 className="size-3" aria-hidden="true" />
+          {formatDueLabel(parsed.due.day, today)}
+          {parsed.due.time ? ` ${parsed.due.time}` : ""}
+        </span>
+      ) : null}
+      {parsed.repeat ? (
+        <span className="vault-board-due">
+          <Repeat className="size-3" aria-hidden="true" />
+          {parsed.repeat}
+        </span>
+      ) : null}
+    </p>
   );
 }
 
@@ -751,10 +1099,20 @@ function Card({
   documentId,
   hovered,
   editable,
+  dimmed,
+  activeTags,
+  renaming,
+  celebrating,
+  subtasksOpen,
   onHover,
   onPointerDown,
   onOpen,
   onAction,
+  onRename,
+  onStopRename,
+  onToggleSubtasks,
+  onToggleSubtask,
+  onTagClick,
 }: {
   card: BoardCard;
   columns: BoardColumn[];
@@ -762,10 +1120,20 @@ function Card({
   documentId: string | null;
   hovered: boolean;
   editable: boolean;
+  dimmed: boolean;
+  activeTags: readonly string[];
+  renaming: boolean;
+  celebrating: boolean;
+  subtasksOpen: boolean;
   onHover: (line: number | null) => void;
   onPointerDown: (event: ReactPointerEvent<HTMLElement>, line: number) => void;
   onOpen: (line: number) => void;
   onAction: (action: CardAction) => void;
+  onRename: (label: string) => void;
+  onStopRename: () => void;
+  onToggleSubtasks: () => void;
+  onToggleSubtask: (index: number) => void;
+  onTagClick?: (tag: string) => void;
 }) {
   const menu = useContextMenu();
   // Touch: a tap opens the card, a long press its menu (iOS has no
@@ -788,7 +1156,12 @@ function Card({
       aria-label={card.label || card.title}
       onPointerEnter={() => onHover(card.line)}
       onPointerDown={(event) => {
-        if (editable && event.pointerType === "touch" && !outsideOwnDom(event) && !(event.target as HTMLElement).closest("button")) {
+        if (
+          editable &&
+          event.pointerType === "touch" &&
+          !outsideOwnDom(event) &&
+          !(event.target as HTMLElement).closest("button, input, label")
+        ) {
           const el = event.currentTarget;
           const { clientX: x, clientY: y } = event;
           touch.current = {
@@ -833,24 +1206,78 @@ function Card({
           event.stopPropagation();
           return;
         }
-        if (!(event.target as HTMLElement).closest("button")) onOpen(card.line);
+        if (!(event.target as HTMLElement).closest("button, input, label")) onOpen(card.line);
       }}
       onContextMenu={editable ? menu.onContextMenu : undefined}
-      onFocus={() => onHover(card.line)}
-      className={cn("vault-board-card", editable && "is-editable", hovered && "is-hovered", finished && "is-finished")}
+      onFocus={(event) => {
+        if (event.target === event.currentTarget) onHover(card.line);
+      }}
+      className={cn(
+        "vault-board-card",
+        editable && "is-editable",
+        hovered && "is-hovered",
+        finished && "is-finished",
+        dimmed && "is-dimmed",
+        celebrating && "is-celebrating",
+      )}
     >
       {cover ? <CardCover key={cover} src={cover} /> : null}
       {editable ? <CardMenu card={card} columns={columns} today={today} contextMenu={menu} onAction={onAction} /> : null}
       <div className="vault-board-card-body">
-        <p className="vault-board-card-title">{card.label || card.title || "Untitled card"}</p>
+        {renaming ? (
+          <input
+            autoFocus
+            defaultValue={card.label}
+            aria-label="Card title"
+            className="vault-board-card-title vault-board-card-title-input"
+            {...singleLineEntry}
+            onFocus={(event) => event.currentTarget.select()}
+            onKeyDown={(event) => {
+              event.stopPropagation();
+              if (event.key === "Enter") {
+                event.preventDefault();
+                event.currentTarget.blur();
+              }
+              if (event.key === "Escape") {
+                event.currentTarget.value = card.label;
+                event.currentTarget.blur();
+              }
+            }}
+            onBlur={(event) => {
+              const value = event.currentTarget.value;
+              if (value.trim() && value.trim() !== card.label) onRename(value);
+              onStopRename();
+              // Back on the card, so the keys keep working.
+              (event.currentTarget.closest("[data-board-card]") as HTMLElement | null)?.focus({ preventScroll: true });
+            }}
+          />
+        ) : (
+          <p className="vault-board-card-title">{card.label || card.title || "Untitled card"}</p>
+        )}
         {card.notes.length > 0 ? <p className="vault-board-card-notes">{card.notes.join(" ")}</p> : null}
         {card.tags.length > 0 ? (
           <div className="vault-board-chips">
-            {card.tags.map((tag) => (
-              <span key={tag} className="vault-board-chip" style={{ "--chip": tagColor(tag) } as CSSProperties}>
-                #{tag}
-              </span>
-            ))}
+            {card.tags.map((tag) =>
+              onTagClick ? (
+                <button
+                  key={tag}
+                  type="button"
+                  className={cn("vault-board-chip", activeTags.includes(tag.toLowerCase()) && "is-active")}
+                  style={{ "--chip": tagColor(tag) } as CSSProperties}
+                  title={`Filter by #${tag}`}
+                  onClick={(event) => {
+                    event.stopPropagation();
+                    onTagClick(tag);
+                  }}
+                >
+                  #{tag}
+                </button>
+              ) : (
+                <span key={tag} className="vault-board-chip" style={{ "--chip": tagColor(tag) } as CSSProperties}>
+                  #{tag}
+                </span>
+              ),
+            )}
           </div>
         ) : null}
         <div className="vault-board-meta">
@@ -868,10 +1295,19 @@ function Card({
           ) : null}
           <span className="flex-1" />
           {card.subtasks.length > 0 ? (
-            <span className="vault-board-priority tabular-nums" title={`${doneSubtasks} of ${card.subtasks.length} subtasks done`}>
+            <button
+              type="button"
+              className={cn("vault-board-priority vault-board-subtask-toggle tabular-nums", subtasksOpen && "is-open")}
+              aria-expanded={subtasksOpen}
+              title={`${doneSubtasks} of ${card.subtasks.length} subtasks done · ${subtasksOpen ? "hide" : "show"}`}
+              onClick={(event) => {
+                event.stopPropagation();
+                onToggleSubtasks();
+              }}
+            >
               <SubtaskRing done={doneSubtasks} total={card.subtasks.length} />
               {doneSubtasks}/{card.subtasks.length}
-            </span>
+            </button>
           ) : null}
           {editable ? (
             <button
@@ -885,6 +1321,24 @@ function Card({
             <span className={cn("vault-board-status", `is-${card.status}`)} title={STATUS_LABEL[card.status]} />
           )}
         </div>
+        {subtasksOpen && card.subtasks.length > 0 ? (
+          <ul className="vault-board-subtasks">
+            {card.subtasks.map((subtask, at) => (
+              <li key={at}>
+                <label>
+                  <input
+                    type="checkbox"
+                    checked={subtask.done}
+                    disabled={!editable}
+                    onChange={() => onToggleSubtask(at)}
+                    onClick={(event) => event.stopPropagation()}
+                  />
+                  <span className={cn(subtask.done && "is-done")}>{subtask.text}</span>
+                </label>
+              </li>
+            ))}
+          </ul>
+        ) : null}
       </div>
     </article>
   );
@@ -896,6 +1350,7 @@ function CardSheet({
   today,
   onClose,
   change,
+  onStatus,
   onMoved,
 }: {
   card: BoardCard;
@@ -903,6 +1358,7 @@ function CardSheet({
   today: string;
   onClose: () => void;
   change: (transform: (current: string) => string) => void;
+  onStatus: (status: CardStatus) => void;
   onMoved: (line: number) => void;
 }) {
   const column = columns.find((candidate) => candidate.cards.some((c) => c.line === card.line));
@@ -918,14 +1374,13 @@ function CardSheet({
         </SheetHeader>
         <div className="grid gap-5 overflow-y-auto p-4">
           <input
-            defaultValue={card.title}
+            // The words only: tags have their own field below.
+            defaultValue={card.label}
             aria-label="Card title"
             className="vault-display w-full bg-transparent text-2xl outline-none"
             onBlur={(event) => {
-              if (event.currentTarget.value.trim() && event.currentTarget.value !== card.title) {
-                const title = event.currentTarget.value;
-                change((md) => setCardTitle(md, card.line, title));
-              }
+              const label = event.currentTarget.value;
+              if (label.trim() && label.trim() !== card.label) change((md) => setCardLabel(md, card.line, label));
             }}
             enterKeyHint="done"
             onKeyDown={(event) => {
@@ -939,7 +1394,7 @@ function CardSheet({
             <Choices
               value={card.status}
               options={(Object.keys(STATUS_LABEL) as CardStatus[]).map((status) => ({ value: status, label: STATUS_LABEL[status], dot: STATUS_STRIPE[status] }))}
-              onChoose={(status) => change((md) => setCardStatus(md, card.line, status))}
+              onChoose={onStatus}
             />
           </Field>
           <Field label="Priority">
@@ -948,6 +1403,36 @@ function CardSheet({
               options={[...PRIORITIES.map((p) => ({ value: p, label: p[0].toUpperCase() + p.slice(1), dot: PRIORITY_DOT[p] })), { value: "", label: "None", dot: "" }]}
               onChoose={(priority) => change((md) => setCardField(md, card.line, "priority", priority || null))}
             />
+          </Field>
+          <Field label="Tags">
+            <div className="flex flex-wrap items-center gap-1.5">
+              {card.tags.map((tag) => (
+                <span key={tag} className="vault-board-chip inline-flex items-center gap-1" style={{ "--chip": tagColor(tag) } as CSSProperties}>
+                  #{tag}
+                  <button
+                    type="button"
+                    aria-label={`Remove #${tag}`}
+                    className="opacity-70 transition hover:opacity-100"
+                    onClick={() => change((md) => setCardTags(md, card.line, card.tags.filter((t) => t !== tag)))}
+                  >
+                    <X className="size-3" />
+                  </button>
+                </span>
+              ))}
+              <input
+                placeholder={card.tags.length ? "Add tag" : "Add a tag, then Enter"}
+                aria-label="New tag"
+                className="h-7 min-w-28 flex-1 rounded-md border border-input bg-background px-2 text-xs"
+                {...singleLineEntry}
+                onKeyDown={(event) => {
+                  if (event.key !== "Enter") return;
+                  event.preventDefault();
+                  const tag = event.currentTarget.value.trim();
+                  if (tag) change((md) => setCardTags(md, card.line, [...card.tags, ...tag.split(/[\s,]+/)]));
+                  event.currentTarget.value = "";
+                }}
+              />
+            </div>
           </Field>
           <div className="grid grid-cols-2 gap-3">
             <Field label="Due">

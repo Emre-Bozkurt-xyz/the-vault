@@ -2,7 +2,14 @@ import { describe, expect, it } from "vitest";
 
 import {
   addCard,
+  addCardLine,
   addColumn,
+  cardMatchesFilter,
+  coverOf,
+  isEmptyFilter,
+  parseCardFilter,
+  setCardLabel,
+  setCardTags,
   cardMarkdown,
   deleteColumn,
   duplicateCard,
@@ -139,5 +146,50 @@ describe("markdown board", () => {
   it("finds the smallest edit", () => {
     expect(minimalChange("abcXdef", "abcYYdef")).toEqual({ from: 3, to: 4, insert: "YY" });
     expect(minimalChange("same", "same")).toBeNull();
+  });
+});
+
+describe("board feel pass", () => {
+  const md = ["---", "view: board", "---", "", "## Ideas", "", "- [ ] Fix #ui glitch :priority[high]", "", "## Done", ""].join("\n");
+
+  it("adds a whole quick-add line after the column's last card", () => {
+    const next = addCardLine(md, 4, "- [ ] Polish menu #ui :due[2026-12-04] :priority[low]");
+    expect(next.split("\n")[7]).toBe("- [ ] Polish menu #ui :due[2026-12-04] :priority[low]");
+    expect(addCardLine(md, 4, "not a task line")).toBe(md);
+  });
+
+  it("edits a card's words without losing its tags or fields, and its tags alone", () => {
+    expect(setCardLabel(md, 6, "Fix the glitch").split("\n")[6]).toBe("- [ ] Fix the glitch #ui :priority[high]");
+    expect(setCardTags(md, 6, ["ui", "#bug", "not valid!"]).split("\n")[6]).toBe("- [ ] Fix glitch #ui #bug :priority[high]");
+    expect(setCardTags(md, 6, ["ui"])).toBe(md);
+  });
+
+  it("takes same-origin image paths as covers, never protocol-relative ones", () => {
+    expect(coverOf("  ![Globe](/globe.svg)")).toEqual({ url: "/globe.svg" });
+    expect(coverOf("![x](//evil.example/a.png)")).toBeNull();
+  });
+
+  it("filters by words, tags, priority, due and status", () => {
+    const card = parseBoard(md).columns[0].cards[0];
+    const matches = (query: string) => cardMatchesFilter(card, parseCardFilter(query), "2026-11-30");
+    expect(isEmptyFilter(parseCardFilter("  "))).toBe(true);
+    expect(matches("glitch")).toBe(true);
+    expect(matches("#UI")).toBe(true);
+    expect(matches("#bug")).toBe(false);
+    expect(matches("!high is:open")).toBe(true);
+    expect(matches("!low")).toBe(false);
+    expect(matches("@none")).toBe(true);
+    expect(matches("@overdue")).toBe(false);
+    expect(matches("#bug #ui")).toBe(true); // tags OR
+    expect(matches("glitch missing")).toBe(false); // words AND
+  });
+
+  it("knows overdue, today and this week", () => {
+    const dated = ["---", "view: board", "---", "## A", "- [ ] Late :due[2026-11-20]", "- [ ] Now :due[2026-11-30]", "- [ ] Soon :due[2026-12-05]", "- [x] Done late :due[2026-11-01]"].join("\n");
+    const cards = parseBoard(dated).columns[0].cards;
+    const names = (query: string) => cards.filter((card) => cardMatchesFilter(card, parseCardFilter(query), "2026-11-30")).map((card) => card.label);
+    expect(names("@overdue")).toEqual(["Late"]);
+    expect(names("@today")).toEqual(["Now"]);
+    expect(names("@week")).toEqual(["Now", "Soon"]);
   });
 });

@@ -107,7 +107,20 @@ function readTarget(words: string[]): { target: string; count: number } | null {
   return null;
 }
 
-export function parseCapture(input: string, today: string): CapturedTask | null {
+/** A trailing `#tag` kept as a tag (boards), not taken as a target document. */
+const trailingTagPattern = /^#\p{L}[\p{L}\p{N}_/-]*$/u;
+
+export function parseCapture(
+  input: string,
+  today: string,
+  options: {
+    /**
+     * `"keep"`: trailing `#words` are tags that stay in the text (a board
+     * card's chips), read past like the other extras, instead of a `#Target`.
+     */
+    tags?: "keep";
+  } = {},
+): CapturedTask | null {
   let words = input
     .replace(/[\r\n]+/g, " ")
     .replace(/\s+/g, " ")
@@ -121,6 +134,7 @@ export function parseCapture(input: string, today: string): CapturedTask | null 
   let priority: TaskPriority | null = null;
   let repeat: string | null = null;
   let target: string | null = null;
+  const keptTags: string[] = [];
 
   // Peel extras off the end until a pass finds none. At least one word always
   // stays: the whole text is never consumed as metadata.
@@ -135,7 +149,15 @@ export function parseCapture(input: string, today: string): CapturedTask | null 
       continue;
     }
 
-    const targetMatch: ReturnType<typeof readTarget> = target ? null : readTarget(words);
+    if (options.tags === "keep" && trailingTagPattern.test(words[words.length - 1])) {
+      keptTags.unshift(words[words.length - 1]);
+      words = words.slice(0, -1);
+      changed = true;
+      continue;
+    }
+
+    const targetMatch: ReturnType<typeof readTarget> =
+      target || options.tags === "keep" ? null : readTarget(words);
     if (targetMatch && targetMatch.count < words.length) {
       target = targetMatch.target;
       words = words.slice(0, -targetMatch.count);
@@ -173,7 +195,7 @@ export function parseCapture(input: string, today: string): CapturedTask | null 
     }
   }
 
-  const text = words.join(" ").slice(0, MAX_TASK_TEXT_LENGTH).trim();
+  const text = [...words, ...keptTags].join(" ").slice(0, MAX_TASK_TEXT_LENGTH).trim();
   if (!text) return null;
 
   return { text, due, priority, repeat, target, line: buildTaskLine({ text, due, priority, repeat }) };

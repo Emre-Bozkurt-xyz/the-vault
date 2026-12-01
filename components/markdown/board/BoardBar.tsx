@@ -2,7 +2,7 @@
 
 import type { ReactNode } from "react";
 import { Popover } from "@base-ui/react/popover";
-import { FolderOpen, Keyboard, MoreHorizontal, PanelRightClose, PanelRightOpen, Smile } from "lucide-react";
+import { FolderOpen, Keyboard, MoreHorizontal, PanelRightClose, PanelRightOpen, Search, Smile, Sparkles, X } from "lucide-react";
 
 import { IconPicker } from "@/components/markdown/DocumentPageArt";
 import type { Board } from "@/lib/board/markdown-board";
@@ -36,6 +36,8 @@ export function BoardBar({
   onToggleSource,
   extras,
   properties,
+  filter = "",
+  onFilterChange,
 }: {
   folderPath?: string | null;
   icon: string | null;
@@ -51,6 +53,9 @@ export function BoardBar({
   extras?: ReactNode;
   /** The document's properties, in the ⋯ popover. */
   properties?: ReactNode;
+  /** The board's card filter (`parseCardFilter`); `/` focuses it. */
+  filter?: string;
+  onFilterChange?: (filter: string) => void;
 }) {
   const folder = folderPath?.split("/").pop();
   const share = (count: number) => (progress.total ? `${(count / progress.total) * 100}%` : "0%");
@@ -97,18 +102,53 @@ export function BoardBar({
         )}
       </div>
       {progress.total > 0 ? (
-        <span className="vault-board-progress">
+        <span className={cn("vault-board-progress", progress.done === progress.total && "is-complete")}>
           <span className="vault-board-pbar" aria-hidden="true">
             <i style={{ width: share(progress.done), background: "var(--board-done)" }} />
             <i style={{ width: share(progress.doing), background: "var(--board-doing)" }} />
           </span>
-          {progress.done} of {progress.total} done
+          {progress.done === progress.total ? (
+            <>
+              <Sparkles className="size-3.5" aria-hidden="true" /> All {progress.total} done
+            </>
+          ) : (
+            `${progress.done} of ${progress.total} done`
+          )}
         </span>
       ) : null}
       <span className="flex-1" />
+      {onFilterChange ? (
+        <label className={cn("vault-board-filter", filter && "is-active")}>
+          <Search className="size-3.5 shrink-0" aria-hidden="true" />
+          <input
+            data-board-filter
+            value={filter}
+            onChange={(event) => onFilterChange(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.key === "Escape") {
+                event.preventDefault();
+                onFilterChange("");
+                event.currentTarget.blur();
+              }
+              if (event.key === "Enter") event.preventDefault();
+            }}
+            placeholder="Filter cards"
+            aria-label="Filter cards (/)"
+            enterKeyHint="search"
+            autoComplete="off"
+          />
+          {filter ? (
+            <button type="button" aria-label="Clear filter" title="Clear filter (Esc)" onClick={() => onFilterChange("")}>
+              <X className="size-3.5" />
+            </button>
+          ) : (
+            <kbd aria-hidden="true">/</kbd>
+          )}
+        </label>
+      ) : null}
       {extras}
       <BarPopover label="Keyboard shortcuts" icon={<Keyboard className="size-4" />} className="vault-board-keys-button">
-        <p className="vault-board-pop-heading">Hover a card</p>
+        <p className="vault-board-pop-heading">Hover or focus a card</p>
         <dl className="vault-board-keys">
           <dt>
             <kbd>Space</kbd>
@@ -127,9 +167,44 @@ export function BoardBar({
           </dt>
           <dd>Cycle due date</dd>
           <dt>
+            <kbd>R</kbd>
+          </dt>
+          <dd>Rename</dd>
+          <dt>
             <kbd>Enter</kbd>
           </dt>
           <dd>Open the card</dd>
+          <dt>
+            <kbd>←↑↓→</kbd>
+          </dt>
+          <dd>Next card (or H J K L)</dd>
+          <dt>
+            <kbd>⇧ ←↑↓→</kbd>
+          </dt>
+          <dd>Move the card</dd>
+          <dt>
+            <kbd>N</kbd>
+          </dt>
+          <dd>New card in its column</dd>
+        </dl>
+        <p className="vault-board-pop-heading">Typing a card or a filter</p>
+        <dl className="vault-board-keys">
+          <dt>
+            <kbd>#tag</kbd>
+          </dt>
+          <dd>A tag chip (click one to filter)</dd>
+          <dt>
+            <kbd>!high</kbd>
+          </dt>
+          <dd>Priority: !high, !medium, !low</dd>
+          <dt>
+            <kbd>@friday</kbd>
+          </dt>
+          <dd>Due date: @today, @tomorrow, @fri, @dec 3</dd>
+          <dt>
+            <kbd>/</kbd>
+          </dt>
+          <dd>Filter: words, #tag, !high, @overdue, @week, is:done</dd>
         </dl>
         <p className="vault-board-pop-heading">Canvas</p>
         <dl className="vault-board-keys">

@@ -1,0 +1,105 @@
+import { readFileSync } from "node:fs";
+
+import { test as base, expect, type Page } from "@playwright/test";
+import postgres from "postgres";
+
+/** `.env.local` (or the environment) for the local database. */
+function databaseUrl() {
+  if (process.env.DATABASE_URL) return process.env.DATABASE_URL;
+  const env = readFileSync(".env.local", "utf8");
+  const line = env.split(/\r?\n/).find((entry) => entry.startsWith("DATABASE_URL="));
+  if (!line) throw new Error("DATABASE_URL is not set and not in .env.local");
+  return line.slice("DATABASE_URL=".length).trim().replace(/^"|"$/g, "");
+}
+
+const sql = postgres(databaseUrl(), { max: 2, onnotice: () => {} });
+
+async function devOwnerId() {
+  const [row] = await sql<{ id: string }[]>`select id from users where email = 'dev.owner@vault.local' limit 1`;
+  if (!row) throw new Error("No dev owner yet: the global setup signs in with dev login, which creates it.");
+  return row.id;
+}
+
+type Seeding = {
+  /** A new document for this test (title prefixed "E2E "), removed afterwards. */
+  seedDoc: (title: string, markdown: string) => Promise<string>;
+  /** The document's stored Markdown (what the collab server last saved). */
+  storedMarkdown: (id: string) => Promise<string>;
+};
+
+export const test = base.extend<Seeding>({
+  // Playwright fixtures are `({ … }, provide)`: the empty pattern is its contract.
+  seedDoc: async ({}, provide) => {
+    const created: string[] = [];
+    const owner = await devOwnerId();
+    await provide(async (title, markdown) => {
+      const [row] = await sql<{ id: string }[]>`
+        insert into documents (owner_id, title, markdown) values (${owner}, ${`E2E ${title}`}, ${markdown}) returning id`;
+      created.push(row.id);
+      return row.id;
+    });
+    if (created.length) await sql`delete from documents where id in ${sql(created)}`;
+  },
+  storedMarkdown: async ({}, provide) => {
+    await provide(async (id) => {
+      const [row] = await sql<{ markdown: string }[]>`select markdown from documents where id = ${id}`;
+      return row?.markdown ?? "";
+    });
+  },
+});
+
+export { expect };
+
+/** Opens a document and waits for its editor (or board) to be ready. */
+export async function openDoc(page: Page, id: string, ready = ".cm-content") {
+  await page.goto(`/docs/${id}`, { waitUntil: "domcontentloaded" });
+  await page.waitForSelector(ready);
+  // The collaborative editor replaces the local one once the room syncs.
+  await page.waitForTimeout(1000);
+}
+
+/** CodeMirror's own document text. */
+export function editorText(page: Page) {
+  return page.evaluate(() => {
+    const content = document.querySelector(".cm-content") as (HTMLElement & { cmTile?: { root?: { view?: { state: { doc: { toString(): string } } } } } }) | null;
+    return content?.cmTile?.root?.view?.state.doc.toString() ?? "";
+  });
+}
+
+type ViewLike = {
+  focus(): void;
+  dispatch(spec: unknown): void;
+  state: { selection: { main: { anchor: number; head: number; from: number; to: number } }; sliceDoc(from: number, to: number): string };
+};
+type WithView = HTMLElement & { cmTile: { root: { view: ViewLike } } };
+
+export function selection(page: Page) {
+  return page.evaluate(() => {
+    const { anchor, head, from, to } = (document.querySelector(".cm-content") as WithView).cmTile.root.view.state.selection.main;
+    return { anchor, head, from, to };
+  });
+}
+
+export function selectedText(page: Page) {
+  return page.evaluate(() => {
+    const state = (document.querySelector(".cm-content") as WithView).cmTile.root.view.state;
+    return state.sliceDoc(state.selection.main.from, state.selection.main.to);
+  });
+}
+
+/** Puts the caret (or a selection) at document offsets and focuses the editor. */
+export function setCaret(page: Page, anchor: number, head = anchor) {
+  return page.evaluate(
+    ([a, h]) => {
+      const view = (document.querySelector(".cm-content") as WithView).cmTile.root.view;
+      view.focus();
+      view.dispatch({ selection: { anchor: a, head: h }, scrollIntoView: true });
+    },
+    [anchor, head],
+  );
+}
+
+/** The document's line containing `needle`. */
+export async function lineWith(page: Page, needle: string) {
+  return (await editorText(page)).split("\n").find((line) => line.includes(needle)) ?? null;
+}

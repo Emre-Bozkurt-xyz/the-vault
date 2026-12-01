@@ -63,7 +63,7 @@ const subtaskPattern = /^\s+[-*+] \[([ xX/-])\] ?(.*)$/;
 const columnPattern = /^## +(.*?)\s*#*\s*$/;
 const tagPattern = /(^|\s)#(\p{L}[\p{L}\p{N}_/-]*)/gu;
 const assetCoverPattern = /^!\[\[asset:([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})(?:\|[^\]\n]*)?\]\](?:\{[^}\n]*\})?$/i;
-const urlCoverPattern = /^!\[[^\]\n]*\]\((https?:\/\/[^)\s]+)(?:\s+"[^"\n]*")?\)$/i;
+const urlCoverPattern = /^!\[[^\]\n]*\]\((https?:\/\/[^)\s]+|\/(?!\/)[^)\s]*)(?:\s+"[^"\n]*")?\)$/i;
 const fieldPattern = (key: string) => new RegExp(`\\s*:${key}\\[([^\\]]*)\\]`);
 
 function lines(markdown: string): string[] {
@@ -244,6 +244,39 @@ function insertionLine(all: string[], column: BoardColumn): number {
   return last ? last.end : column.line + 1;
 }
 
+/**
+ * Adds a card from a whole task line, fields included (the board's quick add
+ * builds it with `parseCapture`), after the column's last card.
+ */
+export function addCardLine(markdown: string, columnLine: number, line: string): string {
+  const column = parseBoard(markdown).columns.find((candidate) => candidate.line === columnLine);
+  if (!column || !cardLinePattern.test(line.trim())) return markdown;
+  return withLines(markdown, (all) => {
+    all.splice(insertionLine(all, column), 0, line.trim());
+  });
+}
+
+/** A card's text from its words and tags (tags after the words). */
+function composeTitle(label: string, tags: readonly string[]): string {
+  return [label.trim(), ...tags.map((tag) => `#${tag}`)].filter(Boolean).join(" ");
+}
+
+/** Rewrites a card's words, keeping its tags and fields (the card sheet's title). */
+export function setCardLabel(markdown: string, line: number, label: string): string {
+  const card = cardAt(markdown, line);
+  if (!card || !label.trim() || label.trim() === card.label) return markdown;
+  return setCardTitle(markdown, line, composeTitle(label, card.tags));
+}
+
+/** Rewrites a card's tags, keeping its words and fields. */
+export function setCardTags(markdown: string, line: number, tags: readonly string[]): string {
+  const card = cardAt(markdown, line);
+  if (!card) return markdown;
+  const clean = [...new Set(tags.map((tag) => tag.replace(/^#/, "").trim()).filter((tag) => /^\p{L}[\p{L}\p{N}_/-]*$/u.test(tag)))];
+  if (clean.join(" ") === card.tags.join(" ")) return markdown;
+  return setCardTitle(markdown, line, composeTitle(card.label, clean));
+}
+
 export function addCard(markdown: string, columnLine: number, title: string): string {
   const column = parseBoard(markdown).columns.find((candidate) => candidate.line === columnLine);
   if (!column || !title.trim()) return markdown;
@@ -412,4 +445,73 @@ export function minimalChange(before: string, after: string): { from: number; to
     endAfter -= 1;
   }
   return { from: start, to: endBefore, insert: after.slice(start, endAfter) };
+}
+
+// ── Filtering ───────────────────────────────────────────────────────────────
+
+export type CardFilter = {
+  /** Plain words: each must appear in the card's words, notes or subtasks. */
+  words: string[];
+  tags: string[];
+  priorities: string[];
+  due: Array<"overdue" | "today" | "week" | "none">;
+  statuses: CardStatus[];
+};
+
+const filterPriorities: Record<string, string> = {
+  "!high": "high", "!h": "high", "!medium": "medium", "!med": "medium", "!m": "medium", "!low": "low", "!l": "low", "!none": "none",
+};
+const filterStatuses: Record<string, CardStatus> = {
+  "is:open": "open", "is:todo": "open", "is:doing": "in_progress", "is:started": "in_progress",
+  "is:done": "done", "is:cancelled": "cancelled",
+};
+const filterDue: Record<string, CardFilter["due"][number]> = {
+  "@overdue": "overdue", "@late": "overdue", "@today": "today", "@week": "week", "@none": "none",
+};
+
+/**
+ * The board's filter: plain words, `#tag`, `!high`/`!medium`/`!low`/`!none`,
+ * `@overdue`/`@today`/`@week`/`@none` and `is:open`/`is:doing`/`is:done`.
+ * Kinds combine with AND; several of one kind (two tags) with OR.
+ */
+export function parseCardFilter(query: string): CardFilter {
+  const filter: CardFilter = { words: [], tags: [], priorities: [], due: [], statuses: [] };
+  for (const raw of query.toLowerCase().split(/\s+/).filter(Boolean)) {
+    if (filterPriorities[raw]) filter.priorities.push(filterPriorities[raw]);
+    else if (filterStatuses[raw]) filter.statuses.push(filterStatuses[raw]);
+    else if (filterDue[raw]) filter.due.push(filterDue[raw]);
+    else if (raw.length > 1 && raw.startsWith("#")) filter.tags.push(raw.slice(1));
+    else filter.words.push(raw);
+  }
+  return filter;
+}
+
+export function isEmptyFilter(filter: CardFilter): boolean {
+  return !filter.words.length && !filter.tags.length && !filter.priorities.length && !filter.due.length && !filter.statuses.length;
+}
+
+/** Whether a card passes the filter, against `today` (a day key) for dates. */
+export function cardMatchesFilter(card: BoardCard, filter: CardFilter, today: string): boolean {
+  if (filter.tags.length && !card.tags.some((tag) => filter.tags.includes(tag.toLowerCase()))) return false;
+  if (filter.priorities.length && !filter.priorities.includes(card.priority ?? "none")) return false;
+  if (filter.statuses.length && !filter.statuses.includes(card.status)) return false;
+  if (filter.due.length) {
+    const open = card.status !== "done" && card.status !== "cancelled";
+    const day = card.due?.slice(0, 10) ?? null;
+    const inWeek = (() => {
+      if (!day) return false;
+      const [y, m, d] = today.split("-").map(Number);
+      const limit = new Date(Date.UTC(y, m - 1, d + 7)).toISOString().slice(0, 10);
+      return day >= today && day <= limit;
+    })();
+    const passes = filter.due.some((kind) =>
+      kind === "none" ? !day : kind === "overdue" ? Boolean(day && open && day < today) : kind === "today" ? day === today : inWeek,
+    );
+    if (!passes) return false;
+  }
+  if (filter.words.length) {
+    const haystack = [card.label, ...card.notes, ...card.subtasks.map((subtask) => subtask.text)].join(" ").toLowerCase();
+    if (!filter.words.every((word) => haystack.includes(word))) return false;
+  }
+  return true;
 }

@@ -257,7 +257,9 @@ describe("every extension", () => {
           for (const overlayId of Object.keys(editor.overlays)) {
             expect(declaredOverlays).toContain(overlayId);
           }
-        });
+          // Importing an editor module transforms its whole UI graph, which
+          // takes longer than vitest's 5 s default while the full suite runs.
+        }, 30_000);
       }
 
       if (manifest.settings) {
