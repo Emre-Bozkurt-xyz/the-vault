@@ -9,6 +9,16 @@
     <script src="splash.js" defer></script>
   </head>
   <body>
+    <!-- The window has no native title bar; this is the splash's own. The bar
+         itself is the drag region (double-click maximizes); the buttons are not. -->
+    <header class="titlebar" data-tauri-drag-region>
+      <div class="caption-buttons">
+        <button type="button" class="caption" id="caption-minimize" aria-label="Minimize" tabindex="-1">&#xE921;</button>
+        <button type="button" class="caption" id="caption-maximize" aria-label="Maximize" tabindex="-1">&#xE922;</button>
+        <button type="button" class="caption caption-close" id="caption-close" aria-label="Close" tabindex="-1">&#xE8BB;</button>
+      </div>
+    </header>
+
     <main class="splash" data-state="opening" aria-live="polite">
       <img class="logo" src="icon.png" alt="" width="72" height="72" />
 

@@ -46,6 +46,8 @@ export function WorkspaceIconRail({
   return (
     <nav
       aria-label="Side panels"
+      // Desktop: the rail's empty space is part of the window's drag area.
+      data-tauri-drag-region=""
       className="hidden w-12 shrink-0 flex-col items-center border-r border-border/70 bg-sidebar py-2 text-sidebar-foreground md:flex"
     >
       <div className="flex flex-col items-center">

@@ -1,0 +1,287 @@
+/*
+ * Desktop app (Windows shell) and installed-PWA manners.
+ * docs/27_DESKTOP_APP_PLAN.md §6 (title bar) and §7 (app manners).
+ *
+ * The shell sets `data-desktop="<version>"` on <html> before any page script
+ * runs, so every rule here is in effect on first paint and the root layout can
+ * stay static. Nothing here applies in a normal browser tab.
+ *
+ * Unlayered on purpose: it must beat Tailwind's utility layer (`cursor-pointer`,
+ * `min-h-screen`, ...) without !important.
+ */
+
+:root {
+  /* Height reserved at the top of the page by the fallback title bar. */
+  --desktop-bar-h: 0px;
+  --caption-w: 46px;
+}
+
+/* ---- Caption buttons ---------------------------------------------------- */
+
+.vault-window-controls {
+  display: none;
+}
+
+html[data-desktop] .vault-window-controls {
+  display: flex;
+  flex: none;
+  align-self: stretch;
+  height: 100%;
+  margin-left: auto;
+}
+
+.vault-caption-button {
+  display: grid;
+  place-items: center;
+  width: var(--caption-w);
+  height: 100%;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: var(--foreground);
+  cursor: default;
+  transition: background-color 80ms linear;
+}
+
+.vault-caption-button svg {
+  display: block;
+  overflow: visible;
+  pointer-events: none;
+}
+
+.vault-window-controls[data-focused="false"] .vault-caption-button svg {
+  opacity: 0.5;
+}
+
+.vault-caption-button:hover {
+  background: color-mix(in oklab, var(--foreground) 9%, transparent);
+}
+
+.vault-caption-button:active {
+  background: color-mix(in oklab, var(--foreground) 15%, transparent);
+}
+
+.vault-caption-button:focus-visible {
+  outline: 1px solid var(--ring);
+  outline-offset: -2px;
+}
+
+.vault-caption-close:hover {
+  background: #c42b1c;
+  color: #fff;
+}
+
+.vault-caption-close:active {
+  background: #b02417;
+  color: #fff;
+}
+
+.vault-window-controls .vault-caption-close:hover svg,
+.vault-window-controls .vault-caption-close:active svg {
+  opacity: 1;
+}
+
+/* ---- Merged title bar: the workspace tab strip -------------------------- */
+
+/* Browser: the strip scrolls as one piece, exactly as before (the tab list is
+   min-w-max and the drag area is not shown). */
+.vault-tab-drag {
+  display: none;
+}
+
+/* Desktop: tabs scroll inside their own container so the drag area and the
+   caption buttons never scroll away. */
+html[data-desktop] [data-tab-strip] {
+  overflow: hidden;
+}
+
+html[data-desktop] .vault-tab-scroll {
+  min-width: 0;
+  flex: 0 1 auto;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: none;
+}
+
+html[data-desktop] .vault-tab-scroll::-webkit-scrollbar {
+  display: none;
+}
+
+html[data-desktop] .vault-tab-drag {
+  display: block;
+  flex: 1 1 0;
+  align-self: stretch;
+  min-width: 48px;
+}
+
+/* ---- Fallback title bar -------------------------------------------------- */
+
+.vault-fallback-titlebar {
+  display: none;
+}
+
+html[data-desktop]:not(:has([data-tab-strip])) {
+  --desktop-bar-h: 32px;
+}
+
+html[data-desktop]:not(:has([data-tab-strip])) .vault-fallback-titlebar {
+  position: sticky;
+  top: 0;
+  z-index: 60;
+  display: flex;
+  flex: none;
+  align-items: center;
+  height: var(--desktop-bar-h);
+  padding-left: 12px;
+  background: var(--background);
+  box-shadow: 0 1px 0 color-mix(in oklab, var(--border) 55%, transparent);
+  user-select: none;
+}
+
+.vault-fallback-titlebar-label {
+  color: var(--muted-foreground);
+  font-size: 12px;
+  letter-spacing: 0.02em;
+  pointer-events: none;
+}
+
+/* Pages size themselves to the viewport; give back the bar's height so they
+   neither overflow (a scrollbar) nor lose their vertical centring. */
+html[data-desktop]:not(:has([data-tab-strip])) :is(.min-h-screen, .min-h-dvh, .min-h-svh, .min-h-lvh) {
+  min-height: calc(100vh - var(--desktop-bar-h));
+}
+
+html[data-desktop]:not(:has([data-tab-strip])) :is(.h-screen, .h-dvh, .h-svh, .h-lvh) {
+  height: calc(100vh - var(--desktop-bar-h));
+}
+
+html[data-desktop]:not(:has([data-tab-strip])) :is(.max-h-screen, .max-h-dvh) {
+  max-height: calc(100vh - var(--desktop-bar-h));
+}
+
+/* Sticky page chrome must clear the bar instead of sliding under it. */
+html[data-desktop]:not(:has([data-tab-strip])) :is(.sticky.top-0, .sticky.top-px) {
+  top: var(--desktop-bar-h);
+}
+
+/* The public docs sidebar is `lg:sticky lg:top-0 lg:h-screen`: the same two
+   rules for the breakpoint variants (Tailwind's default breakpoints). */
+@media (min-width: 40rem) {
+  html[data-desktop]:not(:has([data-tab-strip])) [class~="sm:h-screen"] {
+    height: calc(100vh - var(--desktop-bar-h));
+  }
+  html[data-desktop]:not(:has([data-tab-strip])) [class~="sm:sticky"][class~="sm:top-0"] {
+    top: var(--desktop-bar-h);
+  }
+}
+
+@media (min-width: 48rem) {
+  html[data-desktop]:not(:has([data-tab-strip])) [class~="md:h-screen"] {
+    height: calc(100vh - var(--desktop-bar-h));
+  }
+  html[data-desktop]:not(:has([data-tab-strip])) [class~="md:sticky"][class~="md:top-0"] {
+    top: var(--desktop-bar-h);
+  }
+}
+
+@media (min-width: 64rem) {
+  html[data-desktop]:not(:has([data-tab-strip])) [class~="lg:h-screen"] {
+    height: calc(100vh - var(--desktop-bar-h));
+  }
+  html[data-desktop]:not(:has([data-tab-strip])) [class~="lg:sticky"][class~="lg:top-0"] {
+    top: var(--desktop-bar-h);
+  }
+}
+
+@media (min-width: 80rem) {
+  html[data-desktop]:not(:has([data-tab-strip])) [class~="xl:h-screen"] {
+    height: calc(100vh - var(--desktop-bar-h));
+  }
+  html[data-desktop]:not(:has([data-tab-strip])) [class~="xl:sticky"][class~="xl:top-0"] {
+    top: var(--desktop-bar-h);
+  }
+}
+
+/* ---- App manners: desktop shell ------------------------------------------ */
+
+/* No text selection on chrome. Document content, inputs and the editor are
+   re-allowed below and stay selectable. */
+html[data-desktop] :is(
+  [data-tab-strip],
+  [data-fallback-title-bar],
+  nav,
+  aside,
+  [role="toolbar"],
+  [role="tablist"],
+  [role="menu"],
+  [role="menubar"],
+  [role="listbox"],
+  button,
+  [role="button"],
+  summary
+) {
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+html[data-desktop] :is(
+  input,
+  textarea,
+  [contenteditable]:not([contenteditable="false"]),
+  .cm-editor,
+  .vault-markdown,
+  .vault-document-canvas,
+  article,
+  pre,
+  code
+) {
+  user-select: text;
+  -webkit-user-select: text;
+}
+
+/* Controls use the arrow, like native apps. Links in document content keep the
+   pointer; links in chrome do not. */
+html[data-desktop] :is(
+  button:not(:disabled),
+  [role="button"],
+  [role="tab"],
+  [role="menuitem"],
+  [role="menuitemcheckbox"],
+  [role="menuitemradio"],
+  [role="option"],
+  summary,
+  select,
+  [data-tab-strip] *,
+  nav a,
+  aside a,
+  [role="toolbar"] a
+) {
+  cursor: default;
+}
+
+html[data-desktop] :is(.vault-markdown, .vault-document-canvas, article) a[href] {
+  cursor: pointer;
+}
+
+/* No pull-to-refresh, bounce or swipe navigation. */
+html[data-desktop],
+html[data-desktop] body,
+html[data-desktop] main {
+  overscroll-behavior: none;
+}
+
+/* ---- App manners: installed PWA (where it is clearly harmless) ------------ */
+
+@media (display-mode: standalone) {
+  html,
+  body,
+  main {
+    overscroll-behavior: none;
+  }
+
+  :is([data-tab-strip], nav, [role="toolbar"], [role="tablist"], [role="menu"], button, summary) {
+    user-select: none;
+    -webkit-user-select: none;
+  }
+}

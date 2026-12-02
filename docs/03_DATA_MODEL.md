@@ -112,6 +112,27 @@ sessions
   expires TIMESTAMP
 ```
 
+The desktop app's browser sign-in also creates rows here, one per signed-in
+app, the same way Auth.js does (`server/desktop-auth.ts`).
+
+---
+
+### desktop_login_code_uses
+
+Spent desktop app sign-in codes (migration `0041_desktop_login_code_uses`;
+`docs/04_AUTH_AND_PERMISSIONS.md` §14.6). Mirrors `embed_boot_token_uses`: a
+code's `jti` is inserted when it is redeemed, so a second redemption conflicts
+and fails. Codes live at most 60 seconds, and each exchange first deletes rows
+whose `expires_at` has passed, so the table stays tiny with no scheduled job.
+No user foreign key: a row only records that a code was spent.
+
+```txt
+desktop_login_code_uses
+  jti TEXT PRIMARY KEY
+  used_at TIMESTAMPTZ NOT NULL DEFAULT now()
+  expires_at TIMESTAMPTZ NOT NULL      -- index desktop_login_code_uses_expires_at_idx
+```
+
 ---
 
 ### verification_tokens

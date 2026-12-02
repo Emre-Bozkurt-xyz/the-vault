@@ -62,7 +62,14 @@ export function proxy(request: NextRequest) {
   if (!isEmbedRoute) {
     response.headers.set("X-Frame-Options", "SAMEORIGIN");
   }
-  response.headers.set("Referrer-Policy", "strict-origin-when-cross-origin");
+  // The desktop sign-in exchange carries a one-time code and verifier in its
+  // query string; its 303 must not leak them as a referrer (docs/04).
+  response.headers.set(
+    "Referrer-Policy",
+    request.nextUrl.pathname === "/api/desktop/session"
+      ? "no-referrer"
+      : "strict-origin-when-cross-origin",
+  );
   response.headers.set(
     "Permissions-Policy",
     "camera=(), microphone=(), geolocation=(), browsing-topics=()",

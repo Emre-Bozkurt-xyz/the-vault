@@ -25,9 +25,15 @@ import {
 import { CSS } from "@dnd-kit/utilities";
 
 import { cn } from "@/lib/utils";
+import { WindowControls } from "@/components/desktop/WindowControls";
 import { useGlobalShortcuts } from "@/components/shortcuts/KeybindingsProvider";
 import {
+  recordClosedTab,
+  takeReopenableTab,
+} from "@/components/workspace/closed-tabs";
+import {
   subscribeToWorkspaceCloseActiveTab,
+  subscribeToWorkspaceTabCommand,
   subscribeToWorkspaceDocumentChanges,
   subscribeToWorkspaceDocumentRemovals,
   subscribeToWorkspaceTabOpened,
@@ -206,6 +212,15 @@ export function WorkspaceTabBar({
   }, [canonicalActiveHref, router]);
 
   function closeTab(tab: WorkspaceTab) {
+    // Remember it for "Reopen closed tab" (outside the updater, which React
+    // may run twice in development).
+    const closedIndex = tabsRef.current.findIndex(
+      (candidate) => candidate.href === tab.href,
+    );
+    if (closedIndex >= 0) {
+      recordClosedTab(tab, closedIndex);
+    }
+
     setTabs((currentTabs) => {
       const index = currentTabs.findIndex((candidate) => candidate.href === tab.href);
       const nextTabs = currentTabs.filter((candidate) => candidate.href !== tab.href);
@@ -227,15 +242,72 @@ export function WorkspaceTabBar({
     }
   }
 
-  // Alt+W by default (Ctrl/Cmd+W belongs to the browser). The palette's
-  // "Close tab" command reaches the same path through a window event.
-  useGlobalShortcuts({ "global.closeTab": closeActiveTab });
+  // Same destination as the strip's "+" button.
+  function openNewTab() {
+    router.push("/workspace");
+  }
+
+  // Next / previous tab, wrapping around. With no active tab in the list
+  // (a page that is not a tab), next goes to the first and previous the last.
+  function cycleTab(direction: 1 | -1) {
+    const list = tabsRef.current;
+    if (list.length === 0) {
+      return;
+    }
+    const index = list.findIndex((tab) => tab.href === canonicalActiveHref);
+    const target =
+      index < 0
+        ? direction === 1
+          ? 0
+          : list.length - 1
+        : (index + direction + list.length) % list.length;
+    const next = list[target];
+    if (next && next.href !== canonicalActiveHref) {
+      router.push(next.href);
+    }
+  }
+
+  // Restores the most recently closed tab that is not open, at its old place.
+  function reopenClosedTab() {
+    const currentTabs = tabsRef.current;
+    const entry = takeReopenableTab(new Set(currentTabs.map((tab) => tab.href)));
+    if (!entry) {
+      return;
+    }
+
+    const nextTabs = [...currentTabs];
+    nextTabs.splice(Math.min(entry.index, nextTabs.length), 0, entry.tab);
+    const trimmed = nextTabs.slice(-maxTabs);
+    tabsRef.current = trimmed;
+    setTabs(trimmed);
+    writeWorkspaceTabsCookie(trimmed);
+    router.push(entry.tab.href);
+  }
+
+  // Alt+W by default on the web (Ctrl/Cmd+W belongs to the browser); the other
+  // tab chords have no web default and the desktop app binds them. The
+  // palette's tab commands reach the same paths through window events.
+  useGlobalShortcuts({
+    "global.closeTab": closeActiveTab,
+    "global.newTab": openNewTab,
+    "global.nextTab": () => cycleTab(1),
+    "global.prevTab": () => cycleTab(-1),
+    "global.reopenClosedTab": reopenClosedTab,
+  });
   const closeActiveTabRef = useRef(closeActiveTab);
+  const tabCommandsRef = useRef({ openNewTab, reopenClosedTab });
   useEffect(() => {
     closeActiveTabRef.current = closeActiveTab;
+    tabCommandsRef.current = { openNewTab, reopenClosedTab };
   });
   useEffect(() => {
     return subscribeToWorkspaceCloseActiveTab(() => closeActiveTabRef.current());
+  }, []);
+  useEffect(() => {
+    return subscribeToWorkspaceTabCommand((command) => {
+      if (command === "new") tabCommandsRef.current.openNewTab();
+      else tabCommandsRef.current.reopenClosedTab();
+    });
   }, []);
 
   function handleDragEnd(event: DragEndEvent) {
@@ -261,6 +333,10 @@ export function WorkspaceTabBar({
   return (
     <div
       data-tab-strip
+      // On desktop the strip is the window's title bar (app/styles/desktop.css):
+      // its empty background drags the window and double-click maximizes.
+      // Tabs and buttons never carry the attribute, so they stay clickable.
+      data-tauri-drag-region=""
       className="flex h-10 shrink-0 min-w-0 items-end overflow-x-auto border-b border-border/70 bg-background/95"
     >
       <DndContext
@@ -279,7 +355,11 @@ export function WorkspaceTabBar({
         }}
         onDragEnd={handleDragEnd}
       >
-        <div className="flex min-w-max items-end px-1">
+        <div
+          data-tab-scroll
+          data-tauri-drag-region=""
+          className="vault-tab-scroll flex min-w-max items-end pl-1"
+        >
           <SortableContext
             items={tabs.map((tab) => tab.href)}
             strategy={horizontalListSortingStrategy}
@@ -298,15 +378,17 @@ export function WorkspaceTabBar({
               />
             ))}
           </SortableContext>
-          <Link
-            href="/workspace"
-            aria-label="Open new tab"
-            className="flex h-9 w-9 flex-none items-center justify-center border-r border-border/60 text-muted-foreground transition hover:bg-muted/40 hover:text-foreground"
-          >
-            <Plus className="size-4" />
-          </Link>
         </div>
+        <Link
+          href="/workspace"
+          aria-label="Open new tab"
+          className="mr-1 flex h-9 w-9 flex-none items-center justify-center border-r border-border/60 text-muted-foreground transition hover:bg-muted/40 hover:text-foreground"
+        >
+          <Plus className="size-4" />
+        </Link>
       </DndContext>
+      <div data-tab-drag className="vault-tab-drag" data-tauri-drag-region="" />
+      <WindowControls />
     </div>
   );
 }
@@ -344,7 +426,13 @@ function SortableTab({
   useEffect(() => {
     const node = nodeRef.current;
     if (!isActive || !node) return;
-    const strip = node.closest<HTMLElement>("[data-tab-strip]");
+    // The scroll container is the tab list on desktop and the whole strip in a
+    // browser.
+    const scroller = node.closest<HTMLElement>("[data-tab-scroll]");
+    const strip =
+      scroller && getComputedStyle(scroller).overflowX !== "visible"
+        ? scroller
+        : node.closest<HTMLElement>("[data-tab-strip]");
     if (!strip) return;
     const gutter = 24;
     const tabLeft = node.getBoundingClientRect().left - strip.getBoundingClientRect().left + strip.scrollLeft;

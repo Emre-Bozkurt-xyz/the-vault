@@ -1620,6 +1620,25 @@ export const embedBootTokenUses = pgTable(
   (table) => [index("embed_boot_token_uses_expires_at_idx").on(table.expiresAt)],
 );
 
+/**
+ * Redeemed desktop app sign-in codes (docs/04 "Desktop app sign-in"). Mirrors
+ * `embed_boot_token_uses`: the code's `jti` is inserted on redemption, so a
+ * second redemption of the same code conflicts and fails. Codes live at most
+ * 60 seconds; `server/desktop-auth.ts` prunes expired rows on each exchange.
+ * No user foreign key on purpose: the row only records that a code was spent.
+ */
+export const desktopLoginCodeUses = pgTable(
+  "desktop_login_code_uses",
+  {
+    jti: text("jti").primaryKey(),
+    usedAt: timestamp("used_at", { withTimezone: true })
+      .notNull()
+      .default(sql`now()`),
+    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+  },
+  (table) => [index("desktop_login_code_uses_expires_at_idx").on(table.expiresAt)],
+);
+
 export const servicesRelations = relations(services, ({ one, many }) => ({
   principal: one(users, {
     fields: [services.principalUserId],

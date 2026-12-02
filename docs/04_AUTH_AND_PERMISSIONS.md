@@ -536,6 +536,118 @@ They never enter Markdown, collaboration, public pages, or MCP.
 
 ---
 
+## 14.6 Desktop App Sign-in
+
+The Windows desktop app (`docs/27_DESKTOP_APP_PLAN.md`) signs in through the
+**system browser**, never inside its webview: Google refuses OAuth in embedded
+webviews, and one path for both providers is simpler. The browser, where the
+user is (or becomes) signed in normally, approves; the app receives a one-time
+code through a `vault://` deep link and swaps it for an ordinary Auth.js
+database session. The design is the OAuth authorization-code flow with PKCE
+(RFC 7636, S256) between the shell and Vault.
+
+```txt
+shell (sign_in_start)
+  verifier = base64url(32 random bytes)  (43 chars, never leaves the shell)
+  state    = base64url(32 random bytes)
+  challenge = base64url(SHA-256(verifier))
+  opens {origin}/desktop/connect?challenge=…&state=…&scheme=vault|vault-dev
+
+browser  /desktop/connect                    app/desktop/connect/page.tsx
+  invalid params        -> "This link isn't valid", nothing echoed
+  signed out            -> /login?callbackUrl=/desktop/connect?… (rebuilt from the
+                           validated params), then back here
+  banned                -> /banned (requireActiveUser)
+  signed in             -> "Sign in to the Vault desktop app as <name (email)>?"
+                           [Cancel] [Continue]
+  Continue              -> server action approveDesktopSignInAction
+                           (app/desktop/connect/actions.ts): requireActiveUser,
+                           re-validates params, rate limit 10 / 10 min per user,
+                           mints the code, returns the deep link; the client sets
+                           window.location.href = {scheme}://auth?code=…&state=…
+                           and shows "Open Vault" (same link) as a fallback
+
+shell    checks state, then navigates its webview to
+         {origin}/api/desktop/session?code=…&verifier=…
+
+server   GET /api/desktop/session                 app/api/desktop/session/route.ts
+  rate limit 30 / 10 min per client IP
+  Sec-Fetch-Site: none + Sec-Fetch-Mode: navigate + Sec-Fetch-Dest: document,
+    all present and exact (isBrowserInitiatedNavigation, lib/desktop/login-code.ts)
+  exchangeDesktopLoginCode (server/desktop-auth.ts):
+    signature + expiry -> PKCE S256(verifier) == challenge
+    -> the request's existing session cookie, if it is a live session of a
+       different user: fail (no account swap)
+    -> insert jti into desktop_login_code_uses (on conflict: replay, fail)
+    -> user exists and isUserBanActive() is false
+    -> sessions row: randomUUID() token, expires now + 30 days (Auth.js defaults)
+  success -> Set-Cookie {authjs|__Secure-authjs}.session-token; 303 /workspace
+  failure -> 303 /login?error=desktop, no cookie, no detail
+  always   Cache-Control: no-store, Referrer-Policy: no-referrer
+```
+
+**The code** (`lib/desktop/login-code.ts`) is `v1.<payload>.<sig>`, the same
+HMAC-SHA256-off-`AUTH_SECRET` shape as the embed boot token, with the HMAC input
+prefixed by a purpose label (`vault.desktop-login-code.`) so it can never verify
+as another token signed with that secret. Payload: `{ jti, userId, challenge,
+expiresAt }`, TTL at most 60 s. Verification checks the format strictly (length
+cap, character set, exact payload keys, UUIDs, 43-char challenge) before and
+after the constant-time signature compare. PKCE is compared in constant time
+too.
+
+**The session cookie** is the one Auth.js reads for this deployment, chosen as
+next-auth chooses it (`authSessionCookie` in `server/desktop-auth.ts`):
+`AUTH_URL`/`NEXTAUTH_URL` decides the protocol when set, else
+`x-forwarded-proto` (default https). Over https it is
+`__Secure-authjs.session-token` with `Secure`; over http
+`authjs.session-token`. Always `HttpOnly`, `SameSite=Lax`, `Path=/`, `Expires`
+equal to the session row's expiry. Signing out in the app is an ordinary
+Auth.js sign-out of that one session.
+
+**Threat model.**
+
+| Threat | Answer |
+|---|---|
+| Another program registers `vault://` and intercepts the deep link | The code is useless without the verifier, which never leaves the shell (PKCE). PKCE is checked *before* the code is spent, so an interceptor cannot burn it for the real shell |
+| Replay of a code (history, logs, a second exchange) | The `jti` is inserted into `desktop_login_code_uses` atomically; a second redemption conflicts and fails, concurrent ones included. Codes expire within 60 s |
+| A malicious page sends the browser to a hostile scheme | `scheme` is allow-listed: `vault` always, `vault-dev` only when `NODE_ENV !== "production"`. Anything else is the error state and is never put into a URL |
+| Cross-site request triggering the mint | The mint is a server action (POST with Next's origin check), not a GET; the page itself mints nothing |
+| Open redirect through the login return URL | `/login` accepts only same-origin paths: a single leading `/`, no `//`, no backslash, no control characters (`app/login/callback-url.ts`) |
+| The code leaking through http(s) | The code exists only in the server action's response, client memory, the fallback link's `href` and the custom-scheme navigation. It is never in an http(s) URL of the browser, its history, or a server log; the exchange URL is the shell's own navigation, answered with `no-store` and `no-referrer` |
+| Information leak between failure modes | Every exchange failure (malformed, forged, expired, replayed, wrong verifier, wrong `Sec-Fetch-*`, another user's session, unknown or banned user, rate limit, DB error) is the same 303 to `/login?error=desktop`. Nothing about the inputs is logged |
+| A banned user | Refused at consent (`requireActiveUser`), re-checked at mint and at exchange |
+| **Login CSRF**: an attacker mints a code for *their own* account with their own verifier and lures the victim to the exchange URL within 60 s (a redirect from another site, or a link in a shared Vault document, which is same-origin). PKCE does not help: the attacker holds both halves. Without a defence the victim's browser or app would be silently signed in as the attacker, replacing the victim's session, and the victim might write private notes into the attacker's account | Two checks, both before the code is spent and both the same generic failure. (1) Only a browser-initiated top-level navigation may redeem: `Sec-Fetch-Site: none`, `Sec-Fetch-Mode: navigate`, `Sec-Fetch-Dest: document`, all present and exact. The shell's native webview navigation reports `none` (checked: Chromium sends exactly these three values for a navigation it starts itself); a link click in a Vault document is `same-origin`, a lure from another site `cross-site`, a fetch or subresource is not `navigate`/`document`, and a client without the headers is refused. Pages cannot set `Sec-Fetch-*` (forbidden headers). (2) A request that already carries a live Auth.js session of a *different* user is refused rather than switched; the same user, or a stale or unknown token, proceeds |
+| Consent phishing: someone sends the victim a `/desktop/connect` link | The deep link lands on the victim's own computer, where the shell rejects a `state` it did not create; the attacker never sees the code. The consent text says the request must come from the Vault app on this computer |
+
+**Why a GET exchange is acceptable.** The shell can only navigate its webview,
+and a navigation is what lets the response set the cookie in the webview's own
+cookie store. A GET is a plain link, though, so on its own it would allow login
+CSRF with an attacker's own code and verifier (threat table above); the
+`Sec-Fetch-*` rule and the different-user check are what make it safe. It is
+also rate-limited, `no-store`, `no-referrer`, and a second identical request
+fails.
+
+**The `VaultDesktop` User-Agent** only switches the login page's controls (one
+**Sign in with your browser** button calling `desktopSignInStart()` from
+`lib/desktop/sign-in.ts`, plus dev login outside production). It authorizes
+nothing: the connect page, the mint and the exchange never read it, and a
+browser sending it just sees a button that does nothing outside the shell.
+
+Tests: `lib/desktop/login-code.test.ts` (format, signature, expiry, PKCE,
+the `Sec-Fetch-*` rule),
+`server/desktop-auth.test.ts` (cookie choice),
+`server/desktop-auth.integration.test.ts` (real Postgres: success, replay,
+concurrent double redemption, expired, wrong verifier, tampered, banned,
+unknown user, another user's live session refused without spending the code,
+same user's session and stale tokens proceed, pruning),
+`e2e/desktop-sign-in.spec.ts` (consent, exchange, cookie, replay, wrong
+verifier, missing / `same-origin` / `cross-site` / fetch / iframe `Sec-Fetch-*`
+refused without spending the code, another user's session refused with no
+account swap, redemption through a real Chromium navigation, bad scheme, login
+return URL, desktop login page).
+
+---
+
 ## 15. MVP Auth/Permission Tests
 
 Manual tests:

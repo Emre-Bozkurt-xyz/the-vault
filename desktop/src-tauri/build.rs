@@ -1,9 +1,16 @@
 fn main() {
     // Declaring the app's commands makes each one need an explicit permission
-    // (`allow-app-info`), so a capability has to grant it; nothing is open by default.
-    tauri_build::try_build(
-        tauri_build::Attributes::new()
-            .app_manifest(tauri_build::AppManifest::new().commands(&["app_info"])),
-    )
+    // (`allow-<command>`), so a capability has to grant it; nothing is open by default.
+    tauri_build::try_build(tauri_build::Attributes::new().app_manifest(
+        tauri_build::AppManifest::new().commands(&[
+            "app_info",
+            "sign_in_start",
+            "window_minimize",
+            "window_toggle_maximize",
+            "window_close",
+            "window_snap_layouts",
+            "window_state",
+        ]),
+    ))
     .expect("failed to run tauri-build");
 }

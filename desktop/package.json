@@ -4,8 +4,9 @@
   "private": true,
   "description": "Windows desktop shell for Vault (Tauri v2). Not part of the web app's build.",
   "scripts": {
-    "dev": "tauri dev --no-dev-server",
+    "dev": "tauri dev --no-dev-server --config src-tauri/tauri.dev.conf.json",
     "build": "tauri build",
+    "build:debug": "tauri build --debug --no-bundle --config src-tauri/tauri.dev.conf.json",
     "tauri": "tauri"
   },
   "devDependencies": {

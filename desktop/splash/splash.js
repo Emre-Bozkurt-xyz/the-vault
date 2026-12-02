@@ -64,7 +64,45 @@
     openVault();
   });
 
-  window.__TAURI__.core.invoke("app_info").then(
+  // Title bar: the same window commands and `window-state` event the site uses.
+  var tauri = window.__TAURI__;
+  var maximizeButton = document.getElementById("caption-maximize");
+
+  function onCaption(id, command) {
+    document.getElementById(id).addEventListener("click", function () {
+      tauri.core.invoke(command);
+    });
+  }
+  onCaption("caption-minimize", "window_minimize");
+  onCaption("caption-maximize", "window_toggle_maximize");
+  onCaption("caption-close", "window_close");
+
+  function showWindowState(state) {
+    // E923 = restore, E922 = maximize (Segoe Fluent Icons).
+    maximizeButton.textContent = state.maximized ? String.fromCharCode(0xe923) : String.fromCharCode(0xe922);
+    maximizeButton.setAttribute("aria-label", state.maximized ? "Restore" : "Maximize");
+    document.documentElement.dataset.windowFocused = String(state.focused);
+  }
+  tauri.core.invoke("window_state").then(showWindowState);
+  tauri.event.listen("window-state", function (event) {
+    showWindowState(event.payload);
+  });
+
+  // Hovering maximize opens the Windows 11 snap-layout flyout, as on a native button.
+  var snapTimer = null;
+  maximizeButton.addEventListener("pointerenter", function () {
+    snapTimer = setTimeout(function () {
+      tauri.core.invoke("window_snap_layouts");
+    }, 500);
+  });
+  maximizeButton.addEventListener("pointerleave", function () {
+    clearTimeout(snapTimer);
+  });
+  maximizeButton.addEventListener("pointerdown", function () {
+    clearTimeout(snapTimer);
+  });
+
+  tauri.core.invoke("app_info").then(
     function (info) {
       target = info.targetUrl;
       check();

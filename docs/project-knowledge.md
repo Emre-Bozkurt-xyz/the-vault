@@ -41,7 +41,7 @@ Open work by area (tracker phase → plan):
 | Dictionary and definitions | 21 / `20_…`, `21_DEFINITION_AUTHORING_AND_PREVIEWS_PLAN.md` | Original slices implemented; the plan-21 authoring/preview follow-up is proposed |
 | MCP integration | 15 / `15_MCP_INTEGRATION_PLAN.md` | Phases 1-3 implemented; Phase 4 (rate limits, consent polish, `assistant` version reason, observability) left |
 | Den embed bridge | 20 / `DEN_EMBED_BRIDGE.md` | §A-§C implemented; not yet exercised against a real Den client |
-| Desktop app (Windows) | 29 / `27_DESKTOP_APP_PLAN.md` | Plan agreed 2026-12-01; slice 1 (the shell) done; sign-in, title bar, tray, quick capture, downloads and release left |
+| Desktop app (Windows) | 29 / `27_DESKTOP_APP_PLAN.md` | Slices 1-3 done 2026-12-01 (shell, browser sign-in, merged title bar and desktop shortcuts); tray, quick capture, downloads and release left; snap-layout behaviour awaits an owner decision |
 | Settings, extension browser, CSS snippets, PWA | 13, 17, 19, 22 | Mostly done; see each phase's `[~]` rows |
 
 §19 lists the next tasks in order.
@@ -381,6 +381,9 @@ Add notes as real files appear:
 | `scripts/backup-db.sh` | Bash Postgres backup script |
 | `scripts/backup-db.ps1` | PowerShell Postgres backup script |
 | `desktop/` | The Windows desktop shell (Tauri v2, plan 27): `splash/` (the only local page: instant paint, health check, offline screen), `src-tauri/src/` (`main.rs`, `config.rs` target URL, `navigation.rs` guard, `user_agent.rs`, `commands.rs`, `desktop_marker.js`), `capabilities/main.json`. Own `package.json`; excluded from the web lint, tsc, vitest, Docker context and deploy paths. Builds to `c:\Things\vault-desktop-target`, outside the repo |
+| `lib/desktop/login-code.ts`, `server/desktop-auth.ts`, `app/desktop/connect/`, `app/api/desktop/session/route.ts` | Desktop app sign-in (docs/04 §14.6): the HMAC sign-in code, PKCE and the `Sec-Fetch` rule (pure); minting, single-use exchange and session creation; the browser consent page; the exchange route |
+| `lib/desktop/window.ts`, `components/desktop/` | Window commands and a window-state store; `WindowControls` (caption buttons), `FallbackTitleBar`, `DesktopManners` (context menu), `useIsDesktop`. Styles in `app/styles/desktop.css` |
+| `components/workspace/closed-tabs.ts` | Per-session stack of closed tabs for Reopen closed tab |
 | `lib/desktop/detect.ts`, `lib/desktop/bridge.ts` | Web side of the desktop shell: UA and `data-desktop` detection (UI only), and the single module that touches `window.__TAURI__` (no-ops in a browser) |
 | `scripts/generate-icons.mjs` | Draws the Vault mark from geometry and writes every web icon; `--desktop` also writes the shell's icon source, tray icon and splash icon |
 | `scripts/watch-deploy.sh` | Waits for the GitHub Actions deploy of a pushed commit (default `HEAD`) and reports it: exit 0 deployed (health and runner lines), 1 failed (failed step's log tail), 2 no run (docs-only push). Run in the background after every push (`AGENTS.md` §4) |
@@ -1494,6 +1497,8 @@ Current invariants:
 
 ```txt
 - Document access must be checked server-side.
+- Desktop sign-in (plan 27 §5, docs/04 §14.6): `/api/desktop/session` redeems a code only for a browser-initiated top-level navigation (`Sec-Fetch-Site: none`, `navigate`, `document`) and never over another user's live session; the code is single-use, PKCE-bound and lives 60 s; the shell reaches the route with a native navigation and never emits or logs the link, code or verifier.
+- Shortcuts: a registry default may be `null` (no web default) with a `desktopBinding`; resolve bindings with `resolveKeybindings(overrides, platform)` on the client only (the server cannot know it is the desktop app), so hints never mismatch on hydration.
 - Desktop shell (plan 27 §13): the remote origin's native commands never take a filesystem path, run a program or open a non-http(s) URL; capabilities name the production origin only (localhost is granted at runtime in debug builds only); the `VaultDesktop` User-Agent and `data-desktop` only switch UI and never feed a security decision; only `lib/desktop/bridge.ts` touches `window.__TAURI__`; `desktop/` never enters the web image, the web lint/test runs or the deploy paths, and globs excluding it are root-anchored (`desktop/**`).
 - Workspace tabs and layout stay in cookies (single-browser-tab design, §17); a second browser tab overwriting them is accepted, not a bug.
 - The asset cleanup may only ever delete bucket keys under `users/` that no `ready` or `pending` asset references, and never one younger than the grace period (`selectOrphanKeys` in `lib/asset-maintenance.ts`, unit-tested). Pending rows must stay referenced: every upload path inserts its row before writing the object, which is what makes "list the bucket, then read references" race-free.

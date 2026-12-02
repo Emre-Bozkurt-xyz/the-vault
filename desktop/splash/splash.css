@@ -31,6 +31,65 @@ body {
   cursor: default;
 }
 
+/* Windows 11 caption metrics: 32 px bar, 46 px buttons, 10 px Segoe Fluent
+   Icons glyphs (Segoe MDL2 Assets on Windows 10). Hover colours follow the
+   system's dark title bar; close turns #c42b1c. */
+.titlebar {
+  position: fixed;
+  inset: 0 0 auto 0;
+  height: 32px;
+  display: flex;
+  justify-content: flex-end;
+  z-index: 1;
+}
+
+.caption-buttons {
+  display: flex;
+  height: 100%;
+}
+
+button.caption {
+  width: 46px;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: var(--text);
+  font-family: "Segoe Fluent Icons", "Segoe MDL2 Assets";
+  font-size: 10px;
+  line-height: 1;
+  transition: background-color 100ms linear;
+}
+
+button.caption:hover {
+  background: rgba(255, 255, 255, 0.0605);
+}
+
+button.caption:active {
+  background: rgba(255, 255, 255, 0.0419);
+  color: var(--muted);
+}
+
+button.caption-close:hover {
+  background: #c42b1c;
+  color: #fff;
+}
+
+button.caption-close:active {
+  background: rgba(196, 43, 28, 0.9);
+  color: rgba(255, 255, 255, 0.7);
+}
+
+button.caption:focus-visible {
+  outline: none;
+}
+
+/* An inactive window dims its caption glyphs, like the native title bar. */
+html[data-window-focused="false"] button.caption:not(:hover) {
+  color: #6f6f6f;
+}
+
 .splash {
   height: 100%;
   display: flex;

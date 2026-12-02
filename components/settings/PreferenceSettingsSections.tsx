@@ -21,6 +21,7 @@ import {
 
 import { Input } from "@/components/ui/input";
 import { useVaultTheme, type Theme } from "@/components/theme-provider";
+import { useIsDesktop } from "@/components/desktop/use-desktop";
 import { dispatchKeybindingsChanged } from "@/components/shortcuts/KeybindingsProvider";
 import { noteConfirmMoveToBinChanged } from "@/components/workspace/move-to-bin-preference";
 import type { Preferences } from "@/lib/settings/preferences";
@@ -29,7 +30,11 @@ import {
   formatBindingForDisplay,
   isMacPlatform,
 } from "@/lib/shortcuts/binding";
-import { shortcuts } from "@/lib/shortcuts/registry";
+import {
+  defaultBindingFor,
+  shortcuts,
+  type ShortcutPlatform,
+} from "@/lib/shortcuts/registry";
 import { findConflicts, resolveKeybindings } from "@/lib/shortcuts/resolve";
 import { cn } from "@/lib/utils";
 import {
@@ -411,6 +416,7 @@ export function HotkeysSettingsSection({
   const [state, setState] = useState(preferences);
   const [isPending, startTransition] = useTransition();
   const [isMac, setIsMac] = useState(false);
+  const platform: ShortcutPlatform = useIsDesktop() ? "desktop" : "web";
 
   useEffect(() => {
     setIsMac(isMacPlatform());
@@ -420,7 +426,7 @@ export function HotkeysSettingsSection({
     setState(next);
     // Apply live to the editor/palette, then persist.
     dispatchKeybindingsChanged({
-      bindings: resolveKeybindings(next.keybindings),
+      overrides: next.keybindings,
       editorShortcutsEnabled: next.editorShortcutsEnabled,
     });
     startTransition(() => void saveHotkeysSettingsAction(next));
@@ -436,7 +442,8 @@ export function HotkeysSettingsSection({
     update({ ...state, keybindings });
   }
 
-  const resolved = resolveKeybindings(state.keybindings);
+  // The binding actually in effect: desktop defaults apply inside the app.
+  const resolved = resolveKeybindings(state.keybindings, platform);
   const conflicts = findConflicts(resolved);
   const categories = [...new Set(shortcuts.map((shortcut) => shortcut.category))];
 
@@ -478,6 +485,7 @@ export function HotkeysSettingsSection({
                     shortcut.scope === "editor" && !state.editorShortcutsEnabled
                   }
                   isDefault={!(shortcut.id in state.keybindings)}
+                  noDefault={defaultBindingFor(shortcut, platform) === null}
                   onCapture={(binding) => setBinding(shortcut.id, binding)}
                   onDisable={() => setBinding(shortcut.id, null)}
                   onReset={() => resetBinding(shortcut.id)}
@@ -503,6 +511,7 @@ function KeyCaptureControl({
   conflict,
   dimmed,
   isDefault,
+  noDefault,
   onCapture,
   onDisable,
   onReset,
@@ -512,6 +521,8 @@ function KeyCaptureControl({
   conflict: boolean;
   dimmed: boolean;
   isDefault: boolean;
+  /** The action ships without a default chord here: show "None", not "Disabled". */
+  noDefault: boolean;
   onCapture: (binding: string) => void;
   onDisable: () => void;
   onReset: () => void;
@@ -559,7 +570,9 @@ function KeyCaptureControl({
     ? "Press keys…"
     : binding
       ? formatBindingForDisplay(binding, isMac)
-      : "Disabled";
+      : isDefault && noDefault
+        ? "None"
+        : "Disabled";
 
   return (
     <div className="flex items-center gap-1.5">

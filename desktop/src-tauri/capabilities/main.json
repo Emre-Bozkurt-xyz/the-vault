@@ -1,11 +1,23 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "main",
-  "description": "The local splash page and the production Vault origin may read app_info. Nothing else: no filesystem, shell, opener or window access for remote content. Debug builds add the dev server at runtime (see grant_debug_target in main.rs); release builds never do.",
+  "description": "The local splash page and the production Vault origin get the shell's narrow command surface: app_info, sign_in_start, the window_* commands, listening for events (window-state), and the two built-in window permissions that data-tauri-drag-region needs. Nothing else: no filesystem, shell, opener or generic window access for remote content. Keep this list identical to REMOTE_PERMISSIONS in src/capability.rs (a unit test checks it); debug builds grant the same list to the dev server at runtime, release builds never do.",
   "local": true,
   "remote": {
     "urls": ["https://vault.ems-place.com/*"]
   },
   "windows": ["main"],
-  "permissions": ["allow-app-info"]
+  "permissions": [
+    "allow-app-info",
+    "allow-sign-in-start",
+    "allow-window-minimize",
+    "allow-window-toggle-maximize",
+    "allow-window-close",
+    "allow-window-snap-layouts",
+    "allow-window-state",
+    "core:event:allow-listen",
+    "core:event:allow-unlisten",
+    "core:window:allow-start-dragging",
+    "core:window:allow-internal-toggle-maximize"
+  ]
 }

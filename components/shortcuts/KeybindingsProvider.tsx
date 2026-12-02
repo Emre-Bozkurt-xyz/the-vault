@@ -10,23 +10,29 @@ import {
   type ReactNode,
 } from "react";
 
+import { useIsDesktop } from "@/components/desktop/use-desktop";
 import { isMacPlatform, matchesBinding } from "@/lib/shortcuts/binding";
+import type { ShortcutPlatform } from "@/lib/shortcuts/registry";
 import {
+  aliasBindings,
   resolveKeybindings,
+  type KeybindingOverrides,
   type ResolvedKeybindings,
 } from "@/lib/shortcuts/resolve";
 
 const keybindingsChangedEvent = "vault:keybindings-changed";
 
 type KeybindingsChangedDetail = {
-  bindings: ResolvedKeybindings;
+  overrides: KeybindingOverrides;
   editorShortcutsEnabled: boolean;
 };
 
 type KeybindingsContextValue = {
+  /** Effective chords for the platform in use (overrides over defaults). */
   bindings: ResolvedKeybindings;
   editorShortcutsEnabled: boolean;
   isMac: boolean;
+  platform: ShortcutPlatform;
 };
 
 const KeybindingsContext = createContext<KeybindingsContextValue | null>(null);
@@ -48,15 +54,19 @@ export function dispatchKeybindingsChanged(detail: KeybindingsChangedDetail) {
 }
 
 export function KeybindingsProvider({
-  bindings,
+  overrides,
   editorShortcutsEnabled,
   children,
 }: {
-  bindings: ResolvedKeybindings;
+  /** The user's sparse overrides; defaults are applied here, per platform. */
+  overrides: KeybindingOverrides;
   editorShortcutsEnabled: boolean;
   children: ReactNode;
 }) {
-  const [state, setState] = useState({ bindings, editorShortcutsEnabled });
+  const [state, setState] = useState({ overrides, editorShortcutsEnabled });
+  // The server cannot know it is the desktop app, so it renders (and the first
+  // client pass hydrates) with the web defaults; this flips right after.
+  const platform: ShortcutPlatform = useIsDesktop() ? "desktop" : "web";
   // Resolved post-mount to avoid an SSR/client hydration mismatch.
   const [isMac, setIsMac] = useState(false);
 
@@ -66,8 +76,8 @@ export function KeybindingsProvider({
 
   // Re-sync when the server-provided props change (navigation / revalidation).
   useEffect(() => {
-    setState({ bindings, editorShortcutsEnabled });
-  }, [bindings, editorShortcutsEnabled]);
+    setState({ overrides, editorShortcutsEnabled });
+  }, [overrides, editorShortcutsEnabled]);
 
   useEffect(() => {
     function onChanged(event: Event) {
@@ -75,9 +85,9 @@ export function KeybindingsProvider({
         return;
       }
       const detail = event.detail as KeybindingsChangedDetail | undefined;
-      if (detail?.bindings) {
+      if (detail?.overrides) {
         setState({
-          bindings: detail.bindings,
+          overrides: detail.overrides,
           editorShortcutsEnabled: detail.editorShortcutsEnabled,
         });
       }
@@ -89,11 +99,12 @@ export function KeybindingsProvider({
 
   const value = useMemo<KeybindingsContextValue>(
     () => ({
-      bindings: state.bindings,
+      bindings: resolveKeybindings(state.overrides, platform),
       editorShortcutsEnabled: state.editorShortcutsEnabled,
       isMac,
+      platform,
     }),
-    [state, isMac],
+    [state, isMac, platform],
   );
 
   return (
@@ -107,6 +118,7 @@ const fallbackValue: KeybindingsContextValue = {
   bindings: resolveKeybindings({}),
   editorShortcutsEnabled: true,
   isMac: false,
+  platform: "web",
 };
 
 export function useKeybindings(): KeybindingsContextValue {
@@ -119,7 +131,7 @@ export function useKeybindings(): KeybindingsContextValue {
  * global one doesn't double-fire.
  */
 export function useGlobalShortcuts(handlers: Record<string, () => void>) {
-  const { bindings, isMac } = useKeybindings();
+  const { bindings, isMac, platform } = useKeybindings();
   const handlersRef = useRef(handlers);
 
   useEffect(() => {
@@ -133,8 +145,12 @@ export function useGlobalShortcuts(handlers: Record<string, () => void>) {
       }
 
       for (const [id, handler] of Object.entries(handlersRef.current)) {
-        const binding = bindings[id];
-        if (binding && matchesBinding(event, binding, isMac)) {
+        const chords = [bindings[id], ...aliasBindings(id, bindings, platform)];
+        if (
+          chords.some(
+            (chord) => chord && matchesBinding(event, chord, isMac),
+          )
+        ) {
           event.preventDefault();
           handler();
           return;
@@ -144,5 +160,5 @@ export function useGlobalShortcuts(handlers: Record<string, () => void>) {
 
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [bindings, isMac]);
+  }, [bindings, isMac, platform]);
 }

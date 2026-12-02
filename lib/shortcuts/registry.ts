@@ -6,6 +6,9 @@
 
 export type ShortcutScope = "editor" | "global";
 
+/** Where Vault is running: a browser tab, or the Windows desktop shell. */
+export type ShortcutPlatform = "web" | "desktop";
+
 export type ShortcutDef = {
   /** Stable id, also the key under which a user override is stored. */
   id: string;
@@ -13,8 +16,24 @@ export type ShortcutDef = {
   /** Grouping header in settings. */
   category: string;
   scope: ShortcutScope;
-  /** CodeMirror-format default chord (e.g. "Mod-Shift-k"). */
-  defaultBinding: string;
+  /**
+   * CodeMirror-format default chord (e.g. "Mod-Shift-k"), or `null` when the
+   * action has no default (a user can still assign one). The web has none for
+   * tab chords because browsers reserve them.
+   */
+  defaultBinding: string | null;
+  /**
+   * The default inside the desktop app, where the browser does not own the
+   * chord. Absent means "same as `defaultBinding`"; an explicit `null` means
+   * no default on the desktop either.
+   */
+  desktopBinding?: string | null;
+  /**
+   * Extra chords that also fire the action in the desktop app while the
+   * binding is still `desktopBinding` (not user-overridden), so the web
+   * default keeps working there.
+   */
+  desktopAliases?: string[];
 };
 
 export const shortcuts: ShortcutDef[] = [
@@ -35,12 +54,47 @@ export const shortcuts: ShortcutDef[] = [
     defaultBinding: "Mod-Alt-t",
   },
   {
-    // Not Mod-w: browsers reserve Ctrl/Cmd+W and pages cannot intercept it.
+    // Not Mod-w on the web: browsers reserve Ctrl/Cmd+W and pages cannot
+    // intercept it. The desktop app owns the chord.
     id: "global.closeTab",
     label: "Close tab",
     category: "Global",
     scope: "global",
     defaultBinding: "Alt-w",
+    desktopBinding: "Mod-w",
+    desktopAliases: ["Alt-w"],
+  },
+  {
+    id: "global.newTab",
+    label: "New tab",
+    category: "Global",
+    scope: "global",
+    defaultBinding: null,
+    desktopBinding: "Mod-t",
+  },
+  {
+    id: "global.nextTab",
+    label: "Next tab",
+    category: "Global",
+    scope: "global",
+    defaultBinding: null,
+    desktopBinding: "Ctrl-Tab",
+  },
+  {
+    id: "global.prevTab",
+    label: "Previous tab",
+    category: "Global",
+    scope: "global",
+    defaultBinding: null,
+    desktopBinding: "Ctrl-Shift-Tab",
+  },
+  {
+    id: "global.reopenClosedTab",
+    label: "Reopen closed tab",
+    category: "Global",
+    scope: "global",
+    defaultBinding: null,
+    desktopBinding: "Mod-Shift-t",
   },
 
   // Editor — inline formatting
@@ -144,4 +198,15 @@ export function shortcutsByScope(scope: ShortcutScope): ShortcutDef[] {
 
 export function isShortcutId(id: string): boolean {
   return shortcutById.has(id);
+}
+
+/** The default chord for a platform, or null when there is none. */
+export function defaultBindingFor(
+  def: ShortcutDef,
+  platform: ShortcutPlatform,
+): string | null {
+  if (platform === "desktop" && def.desktopBinding !== undefined) {
+    return def.desktopBinding;
+  }
+  return def.defaultBinding;
 }

@@ -165,8 +165,15 @@ be scoped to this repo.
   Stopping the background shell does not stop Next on Windows. Never kill
   processes by generic patterns (`run dev`, `npm-cli`, all `node.exe`).
 - **Runaway or `Can't resolve './styles/tokens.css'`**: the `.next/dev`
-  Turbopack cache has bloated (it once spawned ~1,600 workers and froze the
-  laptop). Stop the stack and delete `.next/dev`; it regenerates.
+  Turbopack cache has bloated or been corrupted (it once spawned ~1,600
+  workers and froze the laptop). Stop the stack and delete `.next/dev`; it
+  regenerates. A healthy dev server is about 4 node processes. The watchdog
+  kills only the dev server's own tree when that passes 40, so parallel test
+  runs are safe; **after any watchdog kill, delete `.next/dev` before
+  restarting**, or the corrupt cache makes the next start panic and burst
+  workers again within seconds.
+- **Several agents at once**: one agent owns the dev stack (starts and stops
+  it); the others only use it. Nobody runs `npm run build` while it is up.
 - **Keep the first compile light.** Never import a library's dynamic map of
   every module (e.g. `lucide-react/dynamic`, ~2,000 chunks); it pushed the
   first compile of a document route to 12.5 GB.

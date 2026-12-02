@@ -3,8 +3,8 @@
 Date: 2026-12-01. Tracker: Phase 29.
 
 **Status: plan agreed with the owner 2026-12-01 (every decision in §2, and the
-questions in §16). Slice 1 (the shell) implemented and verified 2026-12-01;
-see §15.**
+questions in §16). Slices 1-3 (the shell, browser sign-in, the merged title
+bar and desktop shortcuts) implemented and verified 2026-12-01; see §15.**
 
 ## 1. Goal
 
@@ -177,10 +177,38 @@ deep link arrives
 - On desktop the login page shows one **Sign in with your browser** button
   instead of the provider buttons.
 - Signing out in the app ends only that session and returns to that page.
-- New table `desktop_login_code_uses` (jti, expires_at), swept like the embed
-  one; or the embed table generalized, decided in slice 2.
-- Docs: `docs/04_AUTH_AND_PERMISSIONS.md` gains a section; tests run against
-  real Postgres (replay, expiry, wrong verifier, banned user).
+- Table `desktop_login_code_uses` (jti, expires_at), swept at each exchange
+  like the embed one.
+- Docs: `docs/04_AUTH_AND_PERMISSIONS.md` §14.6; tests run against real
+  Postgres (replay, concurrent redemption, expiry, wrong verifier, banned
+  user, another user's session).
+
+As built (slice 2), where it differs from the sketch above:
+
+- **The connect URL carries `scheme`** (`vault`, or `vault-dev` from debug
+  builds; the server accepts `vault-dev` only outside production and rejects
+  anything else). Debug builds are a separate app (`com.ems-place.vault.dev`,
+  "Vault Dev", own profile and scheme) so they run beside the installed one.
+- **Continue is a server action, and the page itself opens the deep link**
+  (`window.location.href`, with an "Open Vault" fallback link). A form POST
+  that redirected to the custom scheme would be blocked by the enforced
+  `form-action 'self'`. The code never appears in an http(s) URL.
+- **Login CSRF is closed with two checks on the exchange** (found in review:
+  without them, anyone could mint a code for their own account and lure a
+  victim's browser or app to the exchange URL, signing the victim in as the
+  attacker). (1) Only a browser-initiated top-level navigation may redeem:
+  `Sec-Fetch-Site: none`, `Sec-Fetch-Mode: navigate`, `Sec-Fetch-Dest:
+  document`, exact and required. The shell navigates natively
+  (`WebviewWindow::navigate`), which WebView2 reports as `none` from both the
+  splash and a Vault page; a link in a document is `same-origin`, a lure is
+  `cross-site`. (2) A request that already carries another user's live session
+  is refused. Neither refusal spends the code.
+- **The shell never emits the deep link as an event** (the remote page may
+  listen to app events); it is handled from the second instance's arguments in
+  Rust, and the verifier and code are never logged. A wrong `state` does not
+  cancel a pending attempt; an attempt expires after 10 minutes.
+- The old return-URL check on `/login` let `/\host` through (an open redirect
+  for already-signed-in visitors); `app/login/callback-url.ts` replaced it.
 
 ## 6. Title bar (D4)
 
@@ -192,11 +220,27 @@ deep link arrives
 - `FallbackTitleBar`: a slim drag bar with the same controls, rendered by the
   root layout on desktop for every page without the workspace strip (login,
   share pages, public pages) and by the splash page.
-- **Risk: Windows 11 snap layouts** (the flyout on hovering maximize) do not
-  appear on custom buttons by default. Slice 3 evaluates
-  `tauri-plugin-decorum` (native caption buttons overlaid on the web content)
-  against accepting Win+arrow only. If neither is good enough, fall back to the
-  native title bar.
+- **Windows 11 snap layouts** (the flyout on hovering maximize) do not appear
+  on web-drawn buttons. As built: resting the pointer on maximize for 500 ms
+  calls `window_snap_layouts`, which sends Win+Z so Windows opens the flyout
+  for the window. It works and snapping keeps focus, but it is not native:
+  the flyout stays until a choice, a click or Esc rather than closing when the
+  pointer leaves, it takes keyboard focus while open, and twice in testing
+  closing it without a choice left another app focused. **Open decision for
+  the owner**: keep it on hover, make it opt-in, or try
+  `tauri-plugin-decorum` (native buttons overlaid on the page). Win+arrow
+  works regardless.
+- **Drag regions**: empty strip space, the icon rail's empty space and the
+  fallback bar carry `data-tauri-drag-region` (empty value = only that element;
+  `"deep"` = its subtree; buttons, links and `role="tab"` never drag).
+- **Two window bugs fixed in the shell's window subclass**: a lone Alt tap put
+  the undecorated window into an invisible keyboard-menu mode that swallowed
+  the next key and all pointer input; and a drag request arriving with the
+  button already up (a touch tap) left tao's internal flag set, disabling
+  dragging until restart.
+- **`data-desktop` is kept alive**: React removes unknown `<html>` attributes
+  when a page raises not-found after streaming (`/s/<bad token>`), so the
+  marker script re-applies it through a MutationObserver.
 
 ## 7. App manners
 
@@ -293,6 +337,14 @@ overscroll bounce.
 - A desktop sign-in code is single-use, expires within 60 s and is bound to the
   shell's PKCE verifier.
 - Only `lib/desktop/bridge.ts` touches `window.__TAURI__`.
+- `/api/desktop/session` redeems a code only for a browser-initiated top-level
+  navigation (`Sec-Fetch-Site: none`), and never replaces another user's
+  session. The shell must reach it with a native navigation, never
+  `location.href` from a page.
+- The shell never emits a sign-in link, code or verifier as an event or to a
+  log; the remote origin can listen to app events.
+- Debug builds keep their own identity and scheme (`vault-dev`); the server
+  accepts that scheme only outside production.
 - `desktop/` never enters the web image, the web lint/test runs or the deploy
   paths.
 
@@ -316,8 +368,8 @@ overscroll bounce.
 | # | Slice | Result |
 |---|---|---|
 | 1 | Shell | **Done 2026-12-01.** `desktop/` scaffold; splash and offline screen; loads the site; navigation guard; single instance; window state; desktop UA and `data-desktop`; the bridge; ignore rules. Native title bar for now. The CSP/IPC question is answered (§3). Notes for later slices: the main window is built in code (`create: false`) because the navigation hooks need it; new commands need an entry in `build.rs`, a permission in `capabilities/main.json` and the same grant in `grant_debug_target`; the window-state plugin saves size, position and maximized only; "Open cached pages" with nothing cached lands on the webview's error page with no way back |
-| 2 | Sign-in | `/desktop/connect`, the code exchange, deep link, desktop login page, auth docs and DB tests |
-| 3 | Title bar and manners | Merged title bar, fallback bar, snap-layout decision, desktop shortcuts, app-manners CSS |
+| 2 | Sign-in | **Done 2026-12-01.** `/desktop/connect` (consent), `/api/desktop/session` (exchange), `sign_in_start` and the `vault://` link in the shell, the desktop login page, the login-CSRF defences, auth docs, DB and browser tests. Verified end to end in the real debug shell against the local stack. Not yet exercised: a release build, the installer's scheme registration |
+| 3 | Title bar and manners | **Done 2026-12-01.** Undecorated window, caption buttons in the tab strip, the fallback bar, `window_*` commands and the `window-state` event, desktop default shortcuts (Ctrl+W/T/Tab/Shift+Tab/Shift+T, Alt+W kept), reopen closed tab, app-manners CSS, context-menu suppression. Snap layouts work through Win+Z with the caveats in §6 |
 | 4 | Tray and startup | Hide to tray, tray menu, launch at login, the Desktop app settings section |
 | 5 | Quick capture | Global hotkey, the capture window and route |
 | 6 | Downloads | Native download handler, toasts, Show in folder |

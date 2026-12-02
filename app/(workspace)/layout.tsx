@@ -2,7 +2,6 @@ import { ExtensionHostProvider } from "@/components/extensions/ExtensionHostProv
 import { KeybindingsProvider } from "@/components/shortcuts/KeybindingsProvider";
 import { WorkspaceChrome } from "@/components/workspace/WorkspaceChrome";
 import { WorkspaceHistoryRestore } from "@/components/workspace/WorkspaceHistoryRestore";
-import { resolveKeybindings } from "@/lib/shortcuts/resolve";
 import { WorkspaceSettingsModalMount } from "@/components/settings/WorkspaceSettingsModalMount";
 import { getCspNonce } from "@/lib/security/nonce";
 import { resolveViewerExtensions } from "@/server/extension-runtime";
@@ -50,7 +49,7 @@ export default async function WorkspaceLayout({
         suppressHydrationWarning
       />
       <KeybindingsProvider
-        bindings={resolveKeybindings(preferences.hotkeys.keybindings)}
+        overrides={preferences.hotkeys.keybindings}
         editorShortcutsEnabled={preferences.hotkeys.editorShortcutsEnabled}
       >
         <ExtensionHostProvider

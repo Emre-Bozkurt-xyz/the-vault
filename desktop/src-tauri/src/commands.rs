@@ -1,6 +1,8 @@
-//! The entire native command surface in slice 1. Every command here is
+//! `app_info`. The other commands live with their feature (`auth.rs`:
+//! `sign_in_start`; `window_controls.rs`: `window_*`); the full list the remote
+//! origin may call is `capability::REMOTE_PERMISSIONS`. Every command is
 //! reachable from the production origin, so none may take a path, run a
-//! program or open a URL (plan §4.3, §13).
+//! program or open a URL the page chooses (plan §4.3, §13).
 
 use serde::Serialize;
 use tauri::{AppHandle, Runtime, State};

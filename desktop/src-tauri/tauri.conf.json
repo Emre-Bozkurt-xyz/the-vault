@@ -19,7 +19,8 @@
         "minHeight": 360,
         "center": true,
         "visible": false,
-        "decorations": true,
+        "decorations": false,
+        "shadow": true,
         "backgroundColor": "#0d0d0d"
       }
     ],
@@ -32,6 +33,13 @@
         "connect-src": "ipc: http://ipc.localhost https://vault.ems-place.com",
         "base-uri": "'none'",
         "form-action": "'none'"
+      }
+    }
+  },
+  "plugins": {
+    "deep-link": {
+      "desktop": {
+        "schemes": ["vault"]
       }
     }
   },

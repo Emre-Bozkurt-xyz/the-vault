@@ -5,12 +5,15 @@ import {
   Geist_Mono,
 } from "next/font/google";
 
+import { DesktopManners } from "@/components/desktop/DesktopManners";
+import { FallbackTitleBar } from "@/components/desktop/FallbackTitleBar";
 import { ServiceWorkerRegistrar } from "@/components/pwa/ServiceWorkerRegistrar";
 import { ThemeProvider } from "@/components/theme-provider";
 import { getSiteUrl } from "@/lib/site-url";
 
 import "katex/dist/katex.min.css";
 import "./globals.css";
+import "./styles/desktop.css";
 
 const uiFont = Bricolage_Grotesque({
   variable: "--font-ui",
@@ -83,6 +86,8 @@ export default function RootLayout({
     >
       <body className="flex min-h-full flex-col">
         <ServiceWorkerRegistrar />
+        <DesktopManners />
+        <FallbackTitleBar />
         <ThemeProvider>{children}</ThemeProvider>
       </body>
     </html>

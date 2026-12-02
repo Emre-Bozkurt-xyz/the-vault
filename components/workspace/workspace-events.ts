@@ -176,3 +176,46 @@ export function subscribeToWorkspaceCloseActiveTab(listener: () => void) {
     window.removeEventListener(workspaceCloseActiveTabEvent, listener);
   };
 }
+
+export const workspaceTabCommandEvent = "vault:workspace-tab-command";
+
+export type WorkspaceTabCommand = "new" | "reopen";
+
+/**
+ * Asks the tab strip to open a new tab or reopen the last closed one, for
+ * entry points outside it (the command palette). The strip handles the
+ * keyboard shortcuts itself.
+ */
+export function dispatchWorkspaceTabCommand(command: WorkspaceTabCommand) {
+  if (typeof window === "undefined") {
+    return;
+  }
+
+  window.dispatchEvent(
+    new CustomEvent(workspaceTabCommandEvent, { detail: command }),
+  );
+}
+
+export function subscribeToWorkspaceTabCommand(
+  listener: (command: WorkspaceTabCommand) => void,
+) {
+  if (typeof window === "undefined") {
+    return () => undefined;
+  }
+
+  const handler = (event: Event) => {
+    if (!(event instanceof CustomEvent)) {
+      return;
+    }
+
+    if (event.detail === "new" || event.detail === "reopen") {
+      listener(event.detail);
+    }
+  };
+
+  window.addEventListener(workspaceTabCommandEvent, handler);
+
+  return () => {
+    window.removeEventListener(workspaceTabCommandEvent, handler);
+  };
+}

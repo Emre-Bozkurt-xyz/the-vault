@@ -13,12 +13,21 @@ tauri = { version = "2.13.0", features = [] }
 tauri-plugin-opener = "2.7.3"
 tauri-plugin-single-instance = "2.5.5"
 tauri-plugin-window-state = "2.5.0"
+tauri-plugin-deep-link = "2.6.3"
 serde = { version = "1", features = ["derive"] }
+# Browser sign-in (PKCE): OS CSPRNG, SHA-256, base64url.
+getrandom = "0.3.4"
+sha2 = "0.11.3"
+base64 = "0.23.1"
+# generate_context! emits serde_json for the `plugins` config (deep-link); tests read the configs.
+serde_json = "1"
 
 # Must match the versions wry uses, so the COM interfaces `with_webview` hands us are the same types.
 [target.'cfg(windows)'.dependencies]
 webview2-com = "0.39.1"
 windows-core = "0.62"
+# Snap-layout flyout (SendInput) and the Alt-tap subclass (already in the tree via tao).
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
 
 [profile.release]
 codegen-units = 1

@@ -1,4 +1,7 @@
 @import "tailwindcss";
+/* The desktop shell is not part of the web app (docs/27_DESKTOP_APP_PLAN.md
+   D11): keep Tailwind's class scan, and the dev server's CSS workers, off it. */
+@source not "../desktop";
 @import "tw-animate-css";
 @import "shadcn/tailwind.css";
 

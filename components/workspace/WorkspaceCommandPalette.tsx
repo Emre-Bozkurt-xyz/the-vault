@@ -24,6 +24,7 @@ import {
   Link2,
   LogOut,
   Palette,
+  Plus,
   Save,
   Search,
   Settings,
@@ -56,6 +57,7 @@ import type {
 } from "@/components/workspace/workspace-types";
 import {
   dispatchWorkspaceCloseActiveTab,
+  dispatchWorkspaceTabCommand,
   dispatchWorkspaceDocumentRemoved,
 } from "@/components/workspace/workspace-events";
 import {
@@ -185,6 +187,24 @@ export function WorkspaceCommandPalette() {
         keywords: "tab close shut",
         icon: X,
         run: () => dispatchWorkspaceCloseActiveTab(),
+      },
+      {
+        id: "new-tab",
+        slug: "newtab",
+        label: "New tab",
+        group: "Go to",
+        keywords: "tab open blank",
+        icon: Plus,
+        run: () => dispatchWorkspaceTabCommand("new"),
+      },
+      {
+        id: "reopen-closed-tab",
+        slug: "reopen",
+        label: "Reopen closed tab",
+        group: "Go to",
+        keywords: "tab restore undo closed",
+        icon: History,
+        run: () => dispatchWorkspaceTabCommand("reopen"),
       },
       ...(tasksEnabled
         ? [

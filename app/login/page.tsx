@@ -1,21 +1,17 @@
 import Link from "next/link";
+import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { AlertCircle, ArrowLeft, LogIn, LockKeyhole } from "lucide-react";
 
 import { signIn, auth } from "@/auth";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { Button, buttonVariants } from "@/components/ui/button";
+import { isDesktopRequest } from "@/lib/desktop/detect";
 import { cn } from "@/lib/utils";
 import { devSignInAction, devSignInAsEmailAction, isDevLoginEnabled } from "@/server/dev-auth";
 
-// Only allow same-origin relative callback paths to avoid open redirects.
-function sanitizeCallbackUrl(value: string | undefined): string {
-  if (value && value.startsWith("/") && !value.startsWith("//")) {
-    return value;
-  }
-
-  return "/dashboard";
-}
+import { sanitizeCallbackUrl } from "./callback-url";
+import { DesktopSignInButton } from "./DesktopSignInButton";
 
 export default async function LoginPage({
   searchParams,
@@ -33,6 +29,10 @@ export default async function LoginPage({
 
   const showDevLogin = isDevLoginEnabled();
   const accountNotLinked = error === "OAuthAccountNotLinked";
+  const desktopCodeFailed = error === "desktop";
+  // The desktop app signs in through the system browser (docs/27 §5). The
+  // User-Agent only picks which controls to show; it authorizes nothing.
+  const desktop = isDesktopRequest(await headers());
 
   return (
     <main className="min-h-screen bg-background text-foreground">
@@ -71,36 +71,48 @@ export default async function LoginPage({
               </div>
             ) : null}
 
-            <div className="mt-8 grid gap-3">
-              <form
-                action={async () => {
-                  "use server";
-                  await signIn("github", { redirectTo });
-                }}
-              >
-                <Button type="submit" className="w-full">
-                  <LogIn className="size-4" />
-                  Continue with GitHub
-                </Button>
-              </form>
+            {desktopCodeFailed ? (
+              <p className="mt-5 text-sm leading-6 text-muted-foreground">
+                That sign-in link expired or was already used. Try again.
+              </p>
+            ) : null}
 
-              <form
-                action={async () => {
-                  "use server";
-                  await signIn("google", { redirectTo });
-                }}
-              >
-                <Button type="submit" variant="outline" className="w-full">
-                  <span
-                    className="grid size-4 place-items-center text-xs font-semibold"
-                    aria-hidden="true"
-                  >
-                    G
-                  </span>
-                  Continue with Google
-                </Button>
-              </form>
-            </div>
+            {desktop ? (
+              <div className="mt-8">
+                <DesktopSignInButton />
+              </div>
+            ) : (
+              <div className="mt-8 grid gap-3">
+                <form
+                  action={async () => {
+                    "use server";
+                    await signIn("github", { redirectTo });
+                  }}
+                >
+                  <Button type="submit" className="w-full">
+                    <LogIn className="size-4" />
+                    Continue with GitHub
+                  </Button>
+                </form>
+
+                <form
+                  action={async () => {
+                    "use server";
+                    await signIn("google", { redirectTo });
+                  }}
+                >
+                  <Button type="submit" variant="outline" className="w-full">
+                    <span
+                      className="grid size-4 place-items-center text-xs font-semibold"
+                      aria-hidden="true"
+                    >
+                      G
+                    </span>
+                    Continue with Google
+                  </Button>
+                </form>
+              </div>
+            )}
 
             <p className="mt-4 text-xs leading-5 text-muted-foreground">
               By signing in, you agree to the{" "}

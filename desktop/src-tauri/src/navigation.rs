@@ -9,12 +9,6 @@ pub const LOCAL_ORIGIN: &str = "http://tauri.localhost";
 #[cfg(not(windows))]
 pub const LOCAL_ORIGIN: &str = "tauri://localhost";
 
-/// TODO(slice 2): delete once sign-in moves to the system browser (plan §5).
-/// Until then the OAuth providers' pages must load inside the webview so the
-/// owner can sign in at all. Both flows keep their interactive steps (login,
-/// 2FA, consent) on these origins and then redirect back to Vault.
-const TEMPORARY_SIGN_IN_ORIGINS: &[&str] = &["https://github.com", "https://accounts.google.com"];
-
 #[derive(Debug, PartialEq, Eq)]
 pub enum Decision {
     /// Load it in the main webview.
@@ -31,13 +25,12 @@ pub struct Guard {
 
 impl Guard {
     pub fn new(target: Url) -> Self {
-        let mut allowed = vec![target, Url::parse(LOCAL_ORIGIN).expect("local origin is valid")];
-        allowed.extend(
-            TEMPORARY_SIGN_IN_ORIGINS
-                .iter()
-                .map(|origin| Url::parse(origin).expect("sign-in origin is valid")),
-        );
-        Self { allowed }
+        // Sign-in pages (GitHub, Google) are not here on purpose: sign-in runs in
+        // the system browser (plan §5) and comes back through the session
+        // exchange, which is on the target origin.
+        Self {
+            allowed: vec![target, Url::parse(LOCAL_ORIGIN).expect("local origin is valid")],
+        }
     }
 
     pub fn decide(&self, url: &Url) -> Decision {
@@ -88,12 +81,19 @@ mod tests {
     }
 
     #[test]
-    fn temporary_sign_in_origins_are_allowed_exactly() {
-        assert_eq!(decide(PROD, "https://github.com/login/oauth/authorize?client_id=x"), Decision::Allow);
-        assert_eq!(decide(PROD, "https://accounts.google.com/o/oauth2/v2/auth"), Decision::Allow);
-        assert_eq!(decide(PROD, "http://github.com/login"), Decision::OpenExternally);
-        assert_eq!(decide(PROD, "https://gist.github.com/"), Decision::OpenExternally);
-        assert_eq!(decide(PROD, "https://github.com.evil.example/"), Decision::OpenExternally);
+    fn the_session_exchange_stays_in_the_app() {
+        let exchange = "https://vault.ems-place.com/api/desktop/session?code=v1.a.b&verifier=x";
+        assert_eq!(decide(PROD, exchange), Decision::Allow);
+        assert_eq!(
+            decide("http://localhost:3000/", "http://localhost:3000/api/desktop/session?code=v1.a.b&verifier=x"),
+            Decision::Allow
+        );
+    }
+
+    #[test]
+    fn sign_in_providers_open_in_the_browser() {
+        assert_eq!(decide(PROD, "https://github.com/login/oauth/authorize?client_id=x"), Decision::OpenExternally);
+        assert_eq!(decide(PROD, "https://accounts.google.com/o/oauth2/v2/auth"), Decision::OpenExternally);
     }
 
     #[test]
@@ -136,6 +136,7 @@ mod tests {
             "ms-settings:privacy",
             "mailto:someone@example.com",
             "vault://auth?code=x",
+            "vault-dev://auth?code=x",
             "about:blank",
         ] {
             assert_eq!(decide(PROD, url), Decision::Block, "{url}");

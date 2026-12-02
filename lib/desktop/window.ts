@@ -1,0 +1,99 @@
+/**
+ * Window controls for the frameless desktop shell (docs/27_DESKTOP_APP_PLAN.md
+ * D4, §6): typed wrappers over the shell's native commands plus a tiny store
+ * for the window state, shaped for `useSyncExternalStore`.
+ *
+ * Everything is a no-op in a normal browser (the bridge resolves `null`), and
+ * the server snapshot is "not maximized, focused" so SSR and hydration agree.
+ */
+
+import { desktopInvoke, desktopListen } from "./bridge";
+
+export interface WindowState {
+  maximized: boolean;
+  focused: boolean;
+  fullscreen: boolean;
+}
+
+export const DEFAULT_WINDOW_STATE: WindowState = Object.freeze({
+  maximized: false,
+  focused: true,
+  fullscreen: false,
+});
+
+export const WINDOW_STATE_EVENT = "window-state";
+
+/** How long the pointer rests on the maximize button before the snap flyout. */
+export const SNAP_LAYOUTS_DELAY_MS = 500;
+
+export const minimizeWindow = () => desktopInvoke<void>("window_minimize");
+export const toggleMaximizeWindow = () => desktopInvoke<void>("window_toggle_maximize");
+export const closeWindow = () => desktopInvoke<void>("window_close");
+export const showSnapLayouts = () => desktopInvoke<void>("window_snap_layouts");
+export const fetchWindowState = () => desktopInvoke<Partial<WindowState>>("window_state");
+
+function normalize(value: Partial<WindowState> | null | undefined): WindowState {
+  return {
+    maximized: value?.maximized === true,
+    focused: value?.focused !== false,
+    fullscreen: value?.fullscreen === true,
+  };
+}
+
+function same(a: WindowState, b: WindowState) {
+  return (
+    a.maximized === b.maximized &&
+    a.focused === b.focused &&
+    a.fullscreen === b.fullscreen
+  );
+}
+
+let current: WindowState = DEFAULT_WINDOW_STATE;
+const listeners = new Set<() => void>();
+let stopListening: (() => void) | null = null;
+// Bumped on every teardown so a late `window_state` reply cannot overwrite a
+// newer event or land after the last subscriber left.
+let generation = 0;
+
+function publish(next: WindowState) {
+  if (same(current, next)) return;
+  current = next;
+  for (const listener of [...listeners]) listener();
+}
+
+function start() {
+  const mine = ++generation;
+  let sawEvent = false;
+  stopListening = desktopListen<Partial<WindowState>>(WINDOW_STATE_EVENT, (payload) => {
+    sawEvent = true;
+    publish(normalize(payload));
+  });
+  void fetchWindowState().then((state) => {
+    // `null`: not in the shell (or the call failed); keep the default.
+    if (state && mine === generation && !sawEvent) publish(normalize(state));
+  });
+}
+
+function stop() {
+  generation += 1;
+  stopListening?.();
+  stopListening = null;
+  current = DEFAULT_WINDOW_STATE;
+}
+
+export function subscribeWindowState(listener: () => void): () => void {
+  listeners.add(listener);
+  if (listeners.size === 1) start();
+  return () => {
+    listeners.delete(listener);
+    if (listeners.size === 0) stop();
+  };
+}
+
+export function getWindowState(): WindowState {
+  return current;
+}
+
+export function getServerWindowState(): WindowState {
+  return DEFAULT_WINDOW_STATE;
+}
