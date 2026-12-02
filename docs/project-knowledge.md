@@ -41,7 +41,7 @@ Open work by area (tracker phase → plan):
 | Dictionary and definitions | 21 / `20_…`, `21_DEFINITION_AUTHORING_AND_PREVIEWS_PLAN.md` | Original slices implemented; the plan-21 authoring/preview follow-up is proposed |
 | MCP integration | 15 / `15_MCP_INTEGRATION_PLAN.md` | Phases 1-3 implemented; Phase 4 (rate limits, consent polish, `assistant` version reason, observability) left |
 | Den embed bridge | 20 / `DEN_EMBED_BRIDGE.md` | §A-§C implemented; not yet exercised against a real Den client |
-| Desktop app (Windows) | 29 / `27_DESKTOP_APP_PLAN.md` | All seven slices implemented 2026-12-01 (1-3 deployed). Left: the updater key in repo secrets, the first installer and published release, a real update test |
+| Desktop app (Windows) | 29 / `27_DESKTOP_APP_PLAN.md` | All seven slices implemented and deployed 2026-12-01; `desktop-v0.1.0` released on GitHub. Left: try the installer, test a real update with 0.1.1. The updater's private key lives outside the repo (`~/.tauri/vault-desktop-updater.key`) and in the `TAURI_SIGNING_PRIVATE_KEY` repo secret; losing it means installed apps can no longer be updated |
 | Settings, extension browser, CSS snippets, PWA | 13, 17, 19, 22 | Mostly done; see each phase's `[~]` rows |
 
 §19 lists the next tasks in order.

@@ -4,8 +4,9 @@ Date: 2026-12-01. Tracker: Phase 29.
 
 **Status: plan agreed with the owner 2026-12-01 (every decision in §2, and the
 questions in §16). All seven slices are implemented (2026-12-01); slices 1-3
-are deployed, slices 4-7 are verified in the debug shell and await a push, the
-first installer build and the first published release; see §15.**
+and the website parts of all seven are deployed; `desktop-v0.1.0` was released
+on GitHub the same day. Still to exercise: the installer on a real machine and
+a real update (0.1.1); see §15.**
 
 ## 1. Goal
 
@@ -375,7 +376,7 @@ overscroll bounce.
 | 4 | Tray and startup | **Done 2026-12-01.** Settings file (`settings_get`/`settings_set`, `settings-changed`), tray icon and menu (Open Vault, Quick capture, Launch at login, Quit Vault), close hides to the tray with a one-time Windows notification, launch at login (per-user Run entry, `--hidden`), Settings → Desktop app. The reported launch-at-login state is the real registry state |
 | 5 | Quick capture | **Done 2026-12-01.** Global hotkey from `captureShortcut` (registration failures surface as `captureShortcutError`), the `capture` window (680×180, always on top, on the cursor's monitor, hides on blur/Esc, own capability: only `capture_hide`/`capture_done`/`capture_open_main`), `/desktop/capture` (three states, never redirects), `capture-saved` refreshes task views. **The default Ctrl+Alt+Space is already taken on the owner's machine**; the owner picks another in Settings (open question: change the default?) |
 | 6 | Downloads | **Done 2026-12-01.** Native handler for both windows: straight into Downloads, sanitized unique names, no prompt or flyout; WebView2's "download multiple files?" prompt is auto-allowed for the Vault origin only; `download-started`/`download-finished`, `download_reveal { id }` (ids of this run only, never a path); toasts with Show in folder, bursts folded into one |
-| 7 | Release | **Code done 2026-12-01; not yet exercised.** Updater plugin (GitHub Releases endpoint, public key in the config, `update_check`/`update_install`, a launch check in release builds), `bundle.createUpdaterArtifacts`, `.github/workflows/desktop-release.yml` (tag `desktop-v*` → draft release with installer, `.sig` and `latest.json`; manual run = dry run; `CARGO_TARGET_DIR` pinned inside the workspace on CI), the user guide page. Left: add `TAURI_SIGNING_PRIVATE_KEY` to the repo secrets, build and try the installer, tag `desktop-v0.1.0`, publish the draft, then test a real update with 0.1.1 |
+| 7 | Release | **Code done 2026-12-01; not yet exercised.** Updater plugin (GitHub Releases endpoint, public key in the config, `update_check`/`update_install`, a launch check in release builds), `bundle.createUpdaterArtifacts`, `.github/workflows/desktop-release.yml` (tag `desktop-v*` → draft release with installer, `.sig` and `latest.json`; manual run = dry run; `CARGO_TARGET_DIR` pinned inside the workspace on CI), the user guide page. **Released 2026-12-01**: the secret is set, tag `desktop-v0.1.0` built on the workflow's first run, and the release is published (installer 3.8 MB, `.sig`, `latest.json`); the update endpoint serves 0.1.0. `latest.json` points at the GitHub API asset URL, which the updater downloads with `Accept: application/octet-stream`. Left: run the installer, then test a real update with 0.1.1 |
 
 Each slice ends runnable, verified, documented and (web parts) deployed.
 Slices 1-3 make it a usable daily app; 4-7 add the extras.
