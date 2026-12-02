@@ -21,6 +21,7 @@
         "visible": false,
         "decorations": false,
         "shadow": true,
+        "dragDropEnabled": false,
         "backgroundColor": "#0d0d0d"
       }
     ],

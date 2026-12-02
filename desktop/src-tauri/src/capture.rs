@@ -147,6 +147,9 @@ fn create<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<WebviewWindow<R>> {
         .closable(false)
         .visible(false)
         .focused(false)
+        // Let the page receive HTML5 file drops (Tauri's native handler
+        // would swallow them on Windows).
+        .disable_drag_drop_handler()
         .background_color(tauri::window::Color(0x0d, 0x0d, 0x0d, 0xff));
 
     // The same User-Agent as the main webview (with the VaultDesktop suffix),

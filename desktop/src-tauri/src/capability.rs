@@ -157,4 +157,17 @@ mod tests {
         assert_eq!(auth::SCHEME, expected);
         assert_eq!(crate::DEV_IDENTIFIER, dev["identifier"]);
     }
+
+    #[test]
+    fn the_page_receives_file_drops() {
+        // Tauri's native drop handler swallows OS file drops on Windows, so the
+        // page's HTML5 drop zones (uploads, Restore files) would never fire.
+        let release = json(include_str!("../tauri.conf.json"));
+        let main = &release["app"]["windows"][0];
+        assert_eq!(main["label"], "main");
+        assert_eq!(main["dragDropEnabled"], false);
+        assert!(include_str!("capture.rs").contains(".disable_drag_drop_handler()"));
+        // A dev override of the window list would drop the setting.
+        assert!(json(include_str!("../tauri.dev.conf.json"))["app"]["windows"].is_null());
+    }
 }
