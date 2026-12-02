@@ -73,6 +73,25 @@ export const closeWindow = () => desktopInvoke<void>("window_close");
 export const showSnapLayouts = () => desktopInvoke<void>("window_snap_layouts");
 export const fetchWindowState = () => desktopInvoke<Partial<WindowState>>("window_state");
 
+/**
+ * Tells the shell the page's background (`#rrggbb`), which it paints into the
+ * 1px strip a maximized window leaves for an auto-hidden taskbar. Shells
+ * before 0.1.2 lack the command; the bridge swallows that.
+ */
+export const setWindowFrameColor = (color: string) =>
+  desktopInvoke<void>("window_set_frame_color", { color });
+
+/** A computed `rgb()`/`rgba()` colour as `#rrggbb`; null when transparent or unreadable. */
+export function cssColorToHex(value: string): string | null {
+  const match = /^rgba?\(\s*(\d{1,3})[,\s]+(\d{1,3})[,\s]+(\d{1,3})(?:\s*[,/]\s*([\d.]+%?))?\s*\)$/.exec(value.trim());
+  if (!match) return null;
+  const alpha = match[4];
+  if (alpha !== undefined && (alpha.endsWith("%") ? parseFloat(alpha) / 100 : parseFloat(alpha)) < 1) return null;
+  const channels = match.slice(1, 4).map(Number);
+  if (channels.some((channel) => channel > 255)) return null;
+  return `#${channels.map((channel) => channel.toString(16).padStart(2, "0")).join("")}`;
+}
+
 function normalize(value: Partial<WindowState> | null | undefined): WindowState {
   return {
     maximized: value?.maximized === true,

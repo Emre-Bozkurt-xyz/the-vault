@@ -226,6 +226,28 @@ pub fn focus_main_window<R: Runtime>(app: &AppHandle<R>) {
     }
 }
 
+/// Paints the strip of a maximized window outside its page (see
+/// `subclass`) in the page's background, `#rrggbb`. The page sends it on load
+/// and whenever its theme changes.
+#[tauri::command]
+pub fn window_set_frame_color<R: Runtime>(window: WebviewWindow<R>, color: String) {
+    let Some(rgb) = parse_hex_color(&color) else { return };
+    #[cfg(windows)]
+    subclass::set_frame_color(&window, rgb);
+    #[cfg(not(windows))]
+    let _ = (window, rgb);
+}
+
+/// `#rrggbb` → `(r, g, b)`.
+pub fn parse_hex_color(value: &str) -> Option<(u8, u8, u8)> {
+    let hex = value.strip_prefix('#')?;
+    if hex.len() != 6 || !hex.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return None;
+    }
+    let channel = |i: usize| u8::from_str_radix(&hex[i..i + 2], 16).ok();
+    Some((channel(0)?, channel(2)?, channel(4)?))
+}
+
 fn log_err(what: &str, result: tauri::Result<()>) {
     if let Err(err) = result {
         eprintln!("[vault] window {what} failed: {err}");
@@ -249,18 +271,81 @@ fn log_err(what: &str, result: tauri::Result<()>) {
 /// comes at tap end), Windows never enters the move loop, the flag stays set,
 /// and every later drag of the window is silently ignored. Such a message is
 /// dropped here and `WM_EXITSIZEMOVE` is passed down instead, so tao resets.
+///
+/// **White line under a maximized window.** With the taskbar set to auto-hide,
+/// tao ends a maximized undecorated window's client area 1px short of the
+/// screen edge where the taskbar hides, so the taskbar can still be revealed.
+/// That 1px is non-client area, and Windows paints it with the light frame
+/// colour (a white line along the bottom, seen after the window is shown or
+/// restored). While maximized, this subclass paints the non-client area itself
+/// in the page's background (`window_set_frame_color`) and keeps
+/// `WM_NCACTIVATE` from repainting it.
 #[cfg(windows)]
 pub mod subclass {
+    use std::sync::atomic::{AtomicU32, Ordering};
+
     use tauri::{Runtime, WebviewWindow};
-    use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
+    use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
+    use windows_sys::Win32::Graphics::Gdi::{
+        ClientToScreen, CreateSolidBrush, DeleteObject, ExcludeClipRect, FillRect, GetWindowDC, RedrawWindow,
+        ReleaseDC, RDW_FRAME, RDW_INVALIDATE,
+    };
     use windows_sys::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_LBUTTON, VK_RBUTTON};
     use windows_sys::Win32::UI::Shell::{DefSubclassProc, SetWindowSubclass};
     use windows_sys::Win32::UI::WindowsAndMessaging::{
-        GetSystemMetrics, HTCAPTION, SC_KEYMENU, SM_SWAPBUTTON, WM_EXITSIZEMOVE, WM_NCLBUTTONDOWN,
-        WM_SYSCOMMAND,
+        GetClientRect, GetSystemMetrics, GetWindowRect, IsZoomed, HTCAPTION, SC_KEYMENU, SM_SWAPBUTTON,
+        WM_EXITSIZEMOVE, WM_NCACTIVATE, WM_NCLBUTTONDOWN, WM_NCPAINT, WM_SYSCOMMAND,
     };
 
     const SUBCLASS_ID: usize = 0x5641_554c; // "VAUL"
+
+    /// The page's background as a COLORREF (0x00BBGGRR); the splash's until
+    /// the page reports its own.
+    static FRAME_COLOR: AtomicU32 = AtomicU32::new(colorref(0x0d, 0x0d, 0x0d));
+
+    const fn colorref(r: u8, g: u8, b: u8) -> u32 {
+        (r as u32) | ((g as u32) << 8) | ((b as u32) << 16)
+    }
+
+    pub fn set_frame_color<R: Runtime>(window: &WebviewWindow<R>, (r, g, b): (u8, u8, u8)) {
+        let next = colorref(r, g, b);
+        if FRAME_COLOR.swap(next, Ordering::Relaxed) == next {
+            return;
+        }
+        let Ok(hwnd) = window.hwnd() else { return };
+        // SAFETY: asks Windows to repaint our own window's frame.
+        unsafe { RedrawWindow(hwnd.0, std::ptr::null(), std::ptr::null_mut(), RDW_FRAME | RDW_INVALIDATE) };
+    }
+
+    /// Fills everything outside the client area (the 1px strip) with the frame colour.
+    ///
+    /// SAFETY: `hwnd` is a live window owned by this thread.
+    unsafe fn paint_frame(hwnd: HWND) {
+        let mut window = RECT { left: 0, top: 0, right: 0, bottom: 0 };
+        let mut client = RECT { left: 0, top: 0, right: 0, bottom: 0 };
+        let mut origin = POINT { x: 0, y: 0 };
+        if GetWindowRect(hwnd, &mut window) == 0
+            || GetClientRect(hwnd, &mut client) == 0
+            || ClientToScreen(hwnd, &mut origin) == 0
+        {
+            return;
+        }
+        let dc = GetWindowDC(hwnd);
+        if dc.is_null() {
+            return;
+        }
+        // Window-DC coordinates start at the window's top-left corner.
+        let left = origin.x - window.left;
+        let top = origin.y - window.top;
+        ExcludeClipRect(dc, left, top, left + client.right, top + client.bottom);
+        let whole = RECT { left: 0, top: 0, right: window.right - window.left, bottom: window.bottom - window.top };
+        let brush = CreateSolidBrush(FRAME_COLOR.load(Ordering::Relaxed));
+        if !brush.is_null() {
+            FillRect(dc, &whole, brush);
+            DeleteObject(brush);
+        }
+        ReleaseDC(hwnd, dc);
+    }
 
     /// True for the message a lone Alt tap produces (not Alt+Space or a mnemonic).
     pub fn is_alt_tap_menu(msg: u32, wparam: usize, lparam: isize) -> bool {
@@ -305,6 +390,16 @@ pub mod subclass {
         }
         if msg == WM_NCLBUTTONDOWN && is_stale_caption_drag(msg, wparam, primary_button_down()) {
             DefSubclassProc(hwnd, WM_EXITSIZEMOVE, 0, 0);
+            return 0;
+        }
+        if (msg == WM_NCPAINT || msg == WM_NCACTIVATE) && IsZoomed(hwnd) != 0 {
+            if msg == WM_NCACTIVATE {
+                // lParam -1: update the activation state without repainting the frame.
+                let result = DefSubclassProc(hwnd, msg, wparam, -1);
+                paint_frame(hwnd);
+                return result;
+            }
+            paint_frame(hwnd);
             return 0;
         }
         DefSubclassProc(hwnd, msg, wparam, lparam)
@@ -417,6 +512,15 @@ mod tests {
             serde_json_string(&state),
             r#"{"maximized":true,"focused":false,"fullscreen":false}"#
         );
+    }
+
+    #[test]
+    fn frame_colors_are_hex_rgb() {
+        assert_eq!(parse_hex_color("#0d0d0d"), Some((13, 13, 13)));
+        assert_eq!(parse_hex_color("#FFfF00"), Some((255, 255, 0)));
+        for bad in ["0d0d0d", "#0d0d0", "#0d0d0d0d", "#gg0000", "", "#", "#0d0d0é"] {
+            assert_eq!(parse_hex_color(bad), None, "{bad}");
+        }
     }
 
     fn serde_json_string<T: Serialize>(value: &T) -> String {

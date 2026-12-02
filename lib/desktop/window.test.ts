@@ -155,3 +155,20 @@ describe("snap layouts preference", () => {
     expect(w.getServerSnapLayoutsOnHover()).toBe(false);
   });
 });
+
+describe("cssColorToHex", () => {
+  it("turns opaque computed colours into #rrggbb", async () => {
+    const { cssColorToHex } = await import("./window");
+    expect(cssColorToHex("rgb(13, 13, 13)")).toBe("#0d0d0d");
+    expect(cssColorToHex("rgba(255, 255, 255, 1)")).toBe("#ffffff");
+    expect(cssColorToHex("rgb(7 7 7)")).toBe("#070707");
+  });
+
+  it("rejects transparent and unreadable colours", async () => {
+    const { cssColorToHex } = await import("./window");
+    expect(cssColorToHex("rgba(0, 0, 0, 0)")).toBeNull();
+    expect(cssColorToHex("rgb(1 2 3 / 50%)")).toBeNull();
+    expect(cssColorToHex("oklch(0.2 0 0)")).toBeNull();
+    expect(cssColorToHex("transparent")).toBeNull();
+  });
+});

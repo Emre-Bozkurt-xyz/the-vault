@@ -6,6 +6,7 @@ import {
 } from "next/font/google";
 
 import { DesktopDownloadToasts } from "@/components/desktop/DesktopDownloadToasts";
+import { DesktopFrameColor } from "@/components/desktop/DesktopFrameColor";
 import { DesktopManners } from "@/components/desktop/DesktopManners";
 import { DesktopUpdatePrompt } from "@/components/desktop/DesktopUpdatePrompt";
 import { FallbackTitleBar } from "@/components/desktop/FallbackTitleBar";
@@ -90,6 +91,7 @@ export default function RootLayout({
       <body className="flex min-h-full flex-col">
         <ServiceWorkerRegistrar />
         <DesktopManners />
+        <DesktopFrameColor />
         <FallbackTitleBar />
         <ThemeProvider>{children}</ThemeProvider>
         {/* Root-level so share and public pages can toast too (downloads). */}

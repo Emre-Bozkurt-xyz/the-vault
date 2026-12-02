@@ -1,6 +1,6 @@
 [package]
 name = "vault-desktop"
-version = "0.1.1"
+version = "0.1.2"
 description = "Vault desktop shell"
 edition = "2021"
 publish = false
@@ -32,7 +32,7 @@ webview2-com = "0.39.1"
 windows-core = "0.62"
 # Snap-layout flyout (SendInput), the Alt-tap subclass, Show in folder (shell + COM) and the
 # StartupApproved cleanup (registry). Already in the tree via tao.
-windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_System_Com", "Win32_System_Registry", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_Shell", "Win32_UI_Shell_Common", "Win32_UI_WindowsAndMessaging"] }
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Graphics_Gdi", "Win32_System_Com", "Win32_System_Registry", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_Shell", "Win32_UI_Shell_Common", "Win32_UI_WindowsAndMessaging"] }
 
 [profile.release]
 codegen-units = 1

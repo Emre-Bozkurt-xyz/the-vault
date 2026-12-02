@@ -10,6 +10,7 @@ fn main() {
             "window_close",
             "window_snap_layouts",
             "window_state",
+            "window_set_frame_color",
             "settings_get",
             "settings_set",
             "download_reveal",

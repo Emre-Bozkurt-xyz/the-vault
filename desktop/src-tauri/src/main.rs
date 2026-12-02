@@ -92,6 +92,7 @@ fn main() {
             window_controls::window_close,
             window_controls::window_snap_layouts,
             window_controls::window_state,
+            window_controls::window_set_frame_color,
             settings::settings_get,
             settings::settings_set,
             capture::capture_hide,

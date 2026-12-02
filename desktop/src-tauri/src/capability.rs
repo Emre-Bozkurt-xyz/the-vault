@@ -27,6 +27,7 @@ pub const REMOTE_PERMISSIONS: &[&str] = &[
     "allow-window-close",
     "allow-window-snap-layouts",
     "allow-window-state",
+    "allow-window-set-frame-color",
     "allow-settings-get",
     "allow-settings-set",
     "allow-download-reveal",
