@@ -9,6 +9,7 @@ import {
   getWindowState,
   minimizeWindow,
   showSnapLayouts,
+  snapLayoutsOnHoverEnabled,
   subscribeWindowState,
   toggleMaximizeWindow,
 } from "@/lib/desktop/window";
@@ -38,9 +39,11 @@ export function WindowControls() {
   }
 
   // Windows 11 shows its snap-layout flyout when the pointer rests on the
-  // maximize button; a custom button has to ask the shell for it.
+  // maximize button; a custom button has to ask the shell for it. Opt-in: the
+  // flyout it produces does not behave like the native one (see window.ts).
   function armSnap() {
     cancelSnap();
+    if (!snapLayoutsOnHoverEnabled()) return;
     snapTimer.current = window.setTimeout(() => {
       snapTimer.current = null;
       void showSnapLayouts();

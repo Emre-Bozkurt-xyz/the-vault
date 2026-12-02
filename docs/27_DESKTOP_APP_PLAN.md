@@ -226,10 +226,11 @@ As built (slice 2), where it differs from the sketch above:
   for the window. It works and snapping keeps focus, but it is not native:
   the flyout stays until a choice, a click or Esc rather than closing when the
   pointer leaves, it takes keyboard focus while open, and twice in testing
-  closing it without a choice left another app focused. **Open decision for
-  the owner**: keep it on hover, make it opt-in, or try
-  `tauri-plugin-decorum` (native buttons overlaid on the page). Win+arrow
-  works regardless.
+  closing it without a choice left another app focused. **Decided
+  2026-12-01: opt-in**, off by default, a per-viewer preference
+  (`vault:desktop-snap-hover` in localStorage, toggled from Settings → Desktop
+  app in slice 4). Win+arrow works regardless; `tauri-plugin-decorum` (native
+  buttons overlaid on the page) remains the alternative if this is not enough.
 - **Drag regions**: empty strip space, the icon rail's empty space and the
   fallback bar carry `data-tauri-drag-region` (empty value = only that element;
   `"deep"` = its subtree; buttons, links and `role="tab"` never drag).

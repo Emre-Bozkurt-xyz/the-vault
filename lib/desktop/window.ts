@@ -26,6 +26,22 @@ export const WINDOW_STATE_EVENT = "window-state";
 /** How long the pointer rests on the maximize button before the snap flyout. */
 export const SNAP_LAYOUTS_DELAY_MS = 500;
 
+/**
+ * Snap layouts on hover is opt-in (Settings → Desktop app): asking Windows for
+ * its snap flyout from a web-drawn button works through a Win+Z keystroke, and
+ * the flyout then stays open until dismissed, unlike the native one. A
+ * per-viewer preference in this browser profile, off by default.
+ */
+export const SNAP_ON_HOVER_STORAGE_KEY = "vault:desktop-snap-hover";
+
+export function snapLayoutsOnHoverEnabled(): boolean {
+  try {
+    return window.localStorage.getItem(SNAP_ON_HOVER_STORAGE_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
+
 export const minimizeWindow = () => desktopInvoke<void>("window_minimize");
 export const toggleMaximizeWindow = () => desktopInvoke<void>("window_toggle_maximize");
 export const closeWindow = () => desktopInvoke<void>("window_close");

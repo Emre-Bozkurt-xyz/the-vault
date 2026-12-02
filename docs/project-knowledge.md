@@ -41,7 +41,7 @@ Open work by area (tracker phase → plan):
 | Dictionary and definitions | 21 / `20_…`, `21_DEFINITION_AUTHORING_AND_PREVIEWS_PLAN.md` | Original slices implemented; the plan-21 authoring/preview follow-up is proposed |
 | MCP integration | 15 / `15_MCP_INTEGRATION_PLAN.md` | Phases 1-3 implemented; Phase 4 (rate limits, consent polish, `assistant` version reason, observability) left |
 | Den embed bridge | 20 / `DEN_EMBED_BRIDGE.md` | §A-§C implemented; not yet exercised against a real Den client |
-| Desktop app (Windows) | 29 / `27_DESKTOP_APP_PLAN.md` | Slices 1-3 done 2026-12-01 (shell, browser sign-in, merged title bar and desktop shortcuts); tray, quick capture, downloads and release left; snap-layout behaviour awaits an owner decision |
+| Desktop app (Windows) | 29 / `27_DESKTOP_APP_PLAN.md` | Slices 1-3 done 2026-12-01 (shell, browser sign-in, merged title bar and desktop shortcuts); tray, quick capture, downloads and release left |
 | Settings, extension browser, CSS snippets, PWA | 13, 17, 19, 22 | Mostly done; see each phase's `[~]` rows |
 
 §19 lists the next tasks in order.

@@ -88,11 +88,18 @@ test.describe("desktop shell", () => {
     );
   });
 
-  test("resting on maximize asks for the snap layouts once", async ({ page, seedDoc }) => {
+  test("resting on maximize asks for the snap layouts only once opted in", async ({ page, seedDoc }) => {
     await openDoc(page, await seedDoc("snap", "# Snap\n"));
     const maximize = captionButtons(page).nth(1);
     await clearRecordedCalls(page);
 
+    // Off by default.
+    await maximize.hover();
+    await page.waitForTimeout(800);
+    expect(await recordedCommands(page, "window_snap_layouts")).toHaveLength(0);
+    await page.mouse.move(300, 300);
+
+    await page.evaluate(() => window.localStorage.setItem("vault:desktop-snap-hover", "1"));
     await maximize.hover();
     await page.waitForTimeout(250);
     expect(await recordedCommands(page, "window_snap_layouts")).toHaveLength(0);
