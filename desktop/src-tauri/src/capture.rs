@@ -162,7 +162,7 @@ fn create<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<WebviewWindow<R>> {
         builder = builder.user_agent(&ua);
     }
 
-    builder = crate::shell_hooks(builder, app, target);
+    builder = crate::shell_hooks(builder, app, target, OFFLINE_PAGE);
     let window = builder.build()?;
 
     #[cfg(windows)]
@@ -324,7 +324,7 @@ pub fn capture_open_main<R: Runtime>(app: AppHandle<R>) {
 /// WebView2 hooks Tauri does not expose: knowing whether the capture page
 /// itself loaded, and Esc when it did not.
 #[cfg(windows)]
-mod hooks {
+pub(crate) mod hooks {
     use tauri::{Manager, Runtime, Url, WebviewWindow};
     use webview2_com::Microsoft::Web::WebView2::Win32::{
         ICoreWebView2NavigationCompletedEventArgs2, COREWEBVIEW2_KEY_EVENT_KIND,

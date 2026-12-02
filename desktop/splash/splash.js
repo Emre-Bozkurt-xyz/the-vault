@@ -1,37 +1,76 @@
 // The shell's only local page: paint at once, check that Vault is reachable,
 // then hand the window over to the site. No framework, no build step.
+//
+// The site also sends the window back here when a page it loads is a server
+// error Vault didn't render (Cloudflare's 502 while the server is down; see
+// desktop_marker.js), with `?return=<path>` so it comes back to the same page.
 (function () {
   "use strict";
 
   var HEALTH_TIMEOUT_MS = 6000;
+  var RETRY_EVERY_MS = 10000;
   var root = document.querySelector(".splash");
   var target = null;
+  var retryTimer = null;
+
+  // Only a same-site path ("/docs/…"), never another origin ("//evil", "https:").
+  var returnPath = (function () {
+    var value = new URLSearchParams(location.search).get("return");
+    return value && value.charAt(0) === "/" && value.charAt(1) !== "/" && value.charAt(1) !== "\\"
+      ? value
+      : "/workspace";
+  })();
 
   function setState(state) {
     root.dataset.state = state;
   }
 
+  // A page that errors while Vault itself is healthy would bounce between the
+  // site and this splash forever. After a bounce (`?return=`), the splash opens
+  // the site by itself at most once per 30 seconds; Retry always opens it.
+  var bounced = new URLSearchParams(location.search).has("return");
+  var BOUNCE_KEY = "vault:splash-returned";
+  var BOUNCE_WINDOW_MS = 30000;
+
+  function mayOpen(force) {
+    if (!bounced) return true;
+    var last = 0;
+    try {
+      last = Number(sessionStorage.getItem(BOUNCE_KEY)) || 0;
+    } catch (error) {
+      last = 0;
+    }
+    if (!force && Date.now() - last < BOUNCE_WINDOW_MS) return false;
+    try {
+      sessionStorage.setItem(BOUNCE_KEY, String(Date.now()));
+    } catch (error) {
+      // Without storage the guard is off; the retry delay still spaces it out.
+    }
+    return true;
+  }
+
   function openVault() {
     if (!target) return;
     // replace(): the splash never stays in the webview's history.
-    location.replace(target + "/workspace");
+    location.replace(target + returnPath);
   }
 
-  // An opaque (no-cors) response is enough: it proves the server answered.
-  // Only a network failure or the timeout counts as unreachable.
+  // The server must answer the health check with a success status. Cloudflare's
+  // own error page (the server or tunnel is down) is not Vault answering, and
+  // the health route lets this page read its status (CORS for the splash's
+  // origin), so anything but `ok` counts as unreachable.
   function isReachable() {
     var controller = new AbortController();
     var timer = setTimeout(function () {
       controller.abort();
     }, HEALTH_TIMEOUT_MS);
     return fetch(target + "/api/health", {
-      mode: "no-cors",
       cache: "no-store",
       signal: controller.signal,
     })
       .then(
-        function () {
-          return true;
+        function (response) {
+          return response.ok;
         },
         function () {
           return false;
@@ -42,23 +81,29 @@
       });
   }
 
-  function check() {
+  function check(force) {
+    clearTimeout(retryTimer);
     if (!target) {
       location.reload();
       return;
     }
-    setState("opening");
+    if (root.dataset.state !== "offline") setState("opening");
     isReachable().then(function (ok) {
-      if (ok) {
+      if (ok && mayOpen(force === true)) {
         openVault();
-      } else {
-        setState("offline");
-        document.getElementById("retry").focus();
+        return;
       }
+      var first = root.dataset.state !== "offline";
+      setState("offline");
+      if (first) document.getElementById("retry").focus();
+      // Keep trying quietly: the server is often just restarting.
+      retryTimer = setTimeout(check, RETRY_EVERY_MS);
     });
   }
 
-  document.getElementById("retry").addEventListener("click", check);
+  document.getElementById("retry").addEventListener("click", function () {
+    check(true);
+  });
   document.getElementById("open-cached").addEventListener("click", function () {
     // The site's service worker serves whatever it has cached.
     openVault();

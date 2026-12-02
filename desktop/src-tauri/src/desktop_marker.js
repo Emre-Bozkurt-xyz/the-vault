@@ -33,4 +33,26 @@
   // This early, <html> may not exist yet; and React may replace it later.
   // Only direct children of the document are observed, so this stays cheap.
   new MutationObserver(mark).observe(document, { childList: true });
+
+  // A server error page that Vault did not render (Cloudflare's 502 while the
+  // server or tunnel is down) has no desktop title bar, so the frameless
+  // window could not even be moved or closed. Hand the window back to the
+  // splash, which shows "can't be reached" with its own title bar, retries,
+  // and returns to this page once Vault answers. Vault's own error pages are
+  // Next pages (they load /_next/ scripts) and keep the title bar.
+  var LOCAL_ORIGIN = "__VAULT_LOCAL_ORIGIN__";
+  // This window's own "can't be reached" page: the splash for the main
+  // window, the small offline page for the quick-capture popup.
+  var ERROR_PAGE = LOCAL_ORIGIN + "/__VAULT_ERROR_PAGE__";
+  if (location.origin === LOCAL_ORIGIN || window !== window.top) return;
+  function serverErrorPage() {
+    var entries = performance.getEntriesByType ? performance.getEntriesByType("navigation") : [];
+    var status = entries.length ? entries[0].responseStatus : 0;
+    return status >= 500 && !document.querySelector('script[src*="/_next/"]');
+  }
+  document.addEventListener("DOMContentLoaded", function () {
+    if (!serverErrorPage()) return;
+    var here = location.pathname + location.search + location.hash;
+    location.replace(ERROR_PAGE + "?return=" + encodeURIComponent(here));
+  });
 })();

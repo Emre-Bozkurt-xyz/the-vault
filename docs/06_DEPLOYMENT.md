@@ -543,6 +543,17 @@ cat "$BACKUP_FILE" | docker compose exec -T vault-postgres psql \
 
 ## 15. Common Failure Modes
 
+### Everything on the mini-PC is down except Portainer and cloudflared
+
+Docker itself restarted (on 2026-12-02 `dockerd` 29.2.0 segfaulted inside
+BuildKit while a deploy built the images) and brought back only containers
+whose restart policy is `always`. Vault's services use `restart: always` since
+then (`docker-compose.production.yml`), and the other stacks on the box were
+switched with `docker update --restart always` (their own compose files still
+say `unless-stopped`, so a recreate from those repos reverts it). To recover by
+hand: `docker ps -a`, then `docker start` the databases first, then the apps.
+`journalctl -u docker` around the time shows why the daemon restarted.
+
 ### App loads but login fails
 
 Check:

@@ -13,6 +13,7 @@ mod settings;
 mod shortcut;
 mod startup;
 mod tray;
+mod unreachable;
 mod updates;
 mod user_agent;
 mod window_controls;
@@ -147,13 +148,15 @@ fn register_scheme<R: Runtime>(app: &AppHandle<R>) {
 }
 
 /// What every shell window gets (main and capture): the `data-desktop`
-/// marker, the navigation guard (only the target origin and the splash load
+/// marker (which also sends a server error page Vault didn't render to
+/// `error_page`, a page in `splash/`), the navigation guard (only the target origin and the splash load
 /// in the app; other web links go to the system browser, anything else is
 /// dropped), no second windows, and native downloads.
 pub(crate) fn shell_hooks<'a, R: Runtime, M: Manager<R>>(
     builder: WebviewWindowBuilder<'a, R, M>,
     app: &AppHandle<R>,
     target: Url,
+    error_page: &str,
 ) -> WebviewWindowBuilder<'a, R, M> {
     let version = app.package_info().version.to_string();
     let downloads_origin = target.origin();
@@ -162,7 +165,10 @@ pub(crate) fn shell_hooks<'a, R: Runtime, M: Manager<R>>(
     let popup_app = app.clone();
     builder
         .initialization_script(
-            include_str!("desktop_marker.js").replace("__VAULT_DESKTOP_VERSION__", &version),
+            include_str!("desktop_marker.js")
+                .replace("__VAULT_DESKTOP_VERSION__", &version)
+                .replace("__VAULT_LOCAL_ORIGIN__", navigation::LOCAL_ORIGIN)
+                .replace("__VAULT_ERROR_PAGE__", error_page),
         )
         .on_navigation(move |url| match guard.decide(url) {
             Decision::Allow => true,
@@ -208,13 +214,16 @@ fn create_main_window<R: Runtime>(app: &AppHandle<R>, target: Url, hidden: bool)
     let builder = WebviewWindowBuilder::from_config(app, &config)?
         // The taskbar and Alt+Tab name: "Vault", or "Vault Dev" for debug builds.
         .title(app.package_info().name.clone());
-    let window = shell_hooks(builder, app, target).build()?;
+    let window = shell_hooks(builder, app, target.clone(), "index.html").build()?;
 
     #[cfg(windows)]
     {
         user_agent::apply(&window, &version)?;
         window_controls::subclass::install(&window);
+        unreachable::install(&window, target);
     }
+    #[cfg(not(windows))]
+    let _ = target;
     window_controls::track_state(&window);
     window_controls::track_blur(&window);
     let handle = window.clone();
