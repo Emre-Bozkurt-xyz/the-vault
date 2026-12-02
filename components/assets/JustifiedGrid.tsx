@@ -36,7 +36,11 @@ export function JustifiedGrid({ entries }: { entries: JustifiedEntry[] }) {
     // see the fallback. Whole pixels, so sub-pixel jitter doesn't re-pack.
     const observer = new ResizeObserver(([entry]) => setWidth(Math.floor(entry.contentRect.width)));
     observer.observe(node);
-    return () => observer.disconnect();
+    const releaseGutter = holdStableGutter(scrollParent(node));
+    return () => {
+      observer.disconnect();
+      releaseGutter();
+    };
   }, []);
 
   const layout = useMemo(() => {
@@ -90,4 +94,43 @@ export function JustifiedGrid({ entries }: { entries: JustifiedEntry[] }) {
       ))}
     </div>
   );
+}
+
+/**
+ * The nearest ancestor that scrolls vertically (the workspace `<main>`), or
+ * the page's own scroller.
+ */
+function scrollParent(node: HTMLElement): HTMLElement {
+  for (let parent = node.parentElement; parent; parent = parent.parentElement) {
+    const { overflowY } = getComputedStyle(parent);
+    if (overflowY === "auto" || overflowY === "scroll") return parent;
+  }
+  return (document.scrollingElement as HTMLElement | null) ?? document.documentElement;
+}
+
+const gutterHolds = new WeakMap<HTMLElement, { count: number; previous: string }>();
+
+/**
+ * Keeps the scrollbar's space reserved on `scroller` while a mosaic is shown.
+ * The mosaic's height follows its width, so with a classic (space-taking)
+ * scrollbar a library just over one screen tall could loop: the scrollbar
+ * appears, the width shrinks, the rows re-pack shorter, the scrollbar goes,
+ * the width grows, and so on, flickering every frame. A stable gutter keeps
+ * the width the same either way. Overlay scrollbars reserve nothing.
+ */
+function holdStableGutter(scroller: HTMLElement) {
+  const hold = gutterHolds.get(scroller);
+  if (hold) hold.count += 1;
+  else {
+    gutterHolds.set(scroller, { count: 1, previous: scroller.style.scrollbarGutter });
+    scroller.style.scrollbarGutter = "stable";
+  }
+  return () => {
+    const current = gutterHolds.get(scroller);
+    if (!current) return;
+    current.count -= 1;
+    if (current.count > 0) return;
+    gutterHolds.delete(scroller);
+    scroller.style.scrollbarGutter = current.previous;
+  };
 }

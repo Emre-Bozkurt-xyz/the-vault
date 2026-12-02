@@ -577,7 +577,10 @@ function RestoreFlow({
         ) : null}
 
         {result.stillMissing.length > 0 ? (
-          <Section title="Still missing" hint="Look for these in your backups, then restore them the same way.">
+          <Section
+            title="Still missing"
+            hint="Look for these in your backups, then restore them the same way. For a copy that was renamed or re-saved, select the file in the library and use Restore from a file in its Details panel."
+          >
             <ul className="grid max-h-56 gap-0.5 overflow-y-auto rounded-md border border-border/60 p-1">
               {result.stillMissing.map((asset) => (
                 <li key={asset.id} className="px-2 py-1">

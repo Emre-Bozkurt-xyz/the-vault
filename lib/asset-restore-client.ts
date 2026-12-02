@@ -24,13 +24,16 @@ export async function fetchMissingAssets(signal?: AbortSignal): Promise<MissingA
   return payload.missing;
 }
 
-export type RestoreResult = { id: string; kind: string; renditionsReset: boolean };
+export type RestoreResult = { id: string; kind: string; renditionsReset: boolean; replaced: boolean };
 
-/** Restores one asset from `file`. Throws with the server's message on refusal. */
+/**
+ * Restores one asset from `file`. Throws with the server's message on refusal.
+ * `replace` ("Restore from a file") lets the size and format differ.
+ */
 export async function restoreMissingAsset(
   asset: Pick<MissingAsset, "id">,
   file: Blob,
-  options: { signal?: AbortSignal; onProgress?: (progress: UploadProgress) => void } = {},
+  options: { signal?: AbortSignal; onProgress?: (progress: UploadProgress) => void; replace?: boolean } = {},
 ): Promise<RestoreResult> {
   const base = `/api/assets/missing/${encodeURIComponent(asset.id)}/upload`;
   options.onProgress?.({ phase: "starting", loadedBytes: 0, totalBytes: file.size });
@@ -40,6 +43,7 @@ export async function restoreMissingAsset(
     const form = new FormData();
     form.set("head", file.slice(0, Math.min(HEAD_BYTES, file.size)));
     form.set("size", String(file.size));
+    if (options.replace) form.set("replace", "1");
     const response = await fetch(base, { method: "POST", body: form, signal: options.signal });
     const payload = (await response.json().catch(() => null)) as
       | { token?: string; partSizeBytes?: number; partCount?: number; error?: string }

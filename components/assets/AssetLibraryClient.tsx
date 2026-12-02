@@ -56,6 +56,7 @@ import { KIND_LABELS, LibraryToolbar, NewFloatingButton, type KindFilter } from 
 import { MediaItemView } from "@/components/assets/MediaItemViews";
 import { MediaViewer } from "@/components/assets/MediaViewer";
 import { MissingFilesBanner } from "@/components/assets/MissingFilesBanner";
+import { RestoreFromFileDialog } from "@/components/assets/RestoreFromFileDialog";
 import { RestoreMissingDialog } from "@/components/assets/RestoreMissingDialog";
 import { ShareLinkDialog, type ShareTarget } from "@/components/assets/ShareLinkDialog";
 import { UploadTray } from "@/components/assets/UploadTray";
@@ -219,6 +220,8 @@ export function AssetLibraryClient({
   const { missing, refresh: refreshMissing } = useMissingAssets();
   const missingIds = useMemo(() => new Set(missing.map((asset) => asset.id)), [missing]);
   const [restoreOpen, setRestoreOpen] = useState(false);
+  // "Restore from a file" for one missing asset (its Details panel).
+  const [restoreFromFile, setRestoreFromFile] = useState<AssetLibraryItem | null>(null);
   // Bumped after a restore so thumbnails that failed before load again.
   const [restoreGeneration, setRestoreGeneration] = useState(0);
   const [menuTarget, setMenuTarget] = useState<ContextTarget>({ kind: "background" });
@@ -1218,6 +1221,17 @@ export function AssetLibraryClient({
           return latest;
         }}
       />
+      <RestoreFromFileDialog
+        target={restoreFromFile}
+        onOpenChange={(open) => {
+          if (!open) setRestoreFromFile(null);
+        }}
+        onRestored={() => {
+          void refreshMissing();
+          dispatchAssetsChanged();
+          setRestoreGeneration((current) => current + 1);
+        }}
+      />
       <ConfirmDialog
         open={binWarning !== null}
         onOpenChange={(open) => {
@@ -1342,6 +1356,8 @@ export function AssetLibraryClient({
           onOpenFolder={() => showInFolder(selected)}
           onShare={() => share({ kind: "asset", id: selected.id, name: selected.displayName })}
           onSaved={mergeSaved}
+          missing={missingIds.has(selected.id)}
+          onRestoreFromFile={() => setRestoreFromFile(selected)}
         />
       );
     }

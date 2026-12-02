@@ -421,7 +421,7 @@ describe.skipIf(!databaseUrl)("restore missing files (database)", () => {
       const before = await readAsset(target.id);
 
       const outcome = await fullRestore(ownerId, target.id, png);
-      expect(outcome).toEqual({ id: target.id, kind: "image", renditionsReset: true });
+      expect(outcome).toEqual({ id: target.id, kind: "image", renditionsReset: true, replaced: false });
 
       expect(bucket.objects.get(target.storageKey)?.body.equals(png)).toBe(true);
       expect(bucket.writes).toEqual([target.storageKey]);
@@ -584,6 +584,7 @@ describe.skipIf(!databaseUrl)("restore missing files (database)", () => {
         id: target.id,
         kind: "video",
         renditionsReset: true,
+        replaced: false,
       });
       const after = await readAsset(target.id);
       expect(after).toMatchObject({ status: "trashed", renditionStatus: "none", renditionVersion: null, durationMs: 12_000 });
@@ -593,8 +594,169 @@ describe.skipIf(!databaseUrl)("restore missing files (database)", () => {
     it("restores a PDF, which has no renditions to reset", async () => {
       const pdf = Buffer.from("%PDF-1.4\n1 0 obj\n<<>>\nendobj\ntrailer\n<<>>\n%%EOF\n");
       const target = await seed({ body: pdf, kind: "pdf", mimeType: "application/pdf", ext: "pdf" });
-      await expect(fullRestore(ownerId, target.id, pdf)).resolves.toEqual({ id: target.id, kind: "pdf", renditionsReset: false });
+      await expect(fullRestore(ownerId, target.id, pdf)).resolves.toEqual({ id: target.id, kind: "pdf", renditionsReset: false, replaced: false });
       expect(bucket.objects.get(target.storageKey)?.body.equals(pdf)).toBe(true);
+    });
+  });
+
+  describe("restore from a file (replace)", () => {
+    async function replaceWith(assetId: string, body: Buffer, userId = ownerId) {
+      const plan = await restore.startAssetRestore({
+        userId,
+        assetId,
+        sizeBytes: body.byteLength,
+        head: body.subarray(0, Math.min(64 * 1024, body.byteLength)),
+        replace: true,
+      });
+      putParts(plan.token, body, plan.partSizeBytes);
+      return { plan, outcome: await restore.completeAssetRestore({ userId, assetId, token: plan.token }) };
+    }
+
+    async function setUsed(bytes: number, quota = 1e9) {
+      await db
+        .update(schema.users)
+        .set({ storageUsedBytes: bytes, storageQuotaOverrideBytes: quota })
+        .where(orm.eq(schema.users.id, ownerId));
+    }
+
+    beforeEach(async () => {
+      await setUsed(USED_BYTES);
+    });
+
+    it("takes a different-sized copy: the row and the quota follow it, names and places stay", async () => {
+      const bigger = await sharp({ create: { width: 80, height: 60, channels: 3, background: "#123456" } })
+        .png({ compressionLevel: 0 })
+        .toBuffer();
+      expect(bigger.byteLength).not.toBe(png.byteLength);
+      const target = await seed({
+        extra: {
+          renditionStatus: "ready",
+          renditionVersion: 3,
+          width: 40,
+          height: 30,
+          takenAt: new Date("2025-07-01T10:00:00.000Z"),
+          checksumSha256: "a".repeat(64),
+          visibility: "public",
+          altText: "Sunset",
+        },
+      });
+      const before = await readAsset(target.id);
+
+      const { outcome } = await replaceWith(target.id, bigger);
+      expect(outcome).toEqual({ id: target.id, kind: "image", renditionsReset: true, replaced: true });
+      expect(bucket.objects.get(target.storageKey)?.body.equals(bigger)).toBe(true);
+      expect(bucket.deletes).toEqual([]);
+
+      const after = await readAsset(target.id);
+      expect(after).toMatchObject({
+        displayName: before.displayName,
+        originalFilename: before.originalFilename,
+        folderId: before.folderId,
+        storageKey: before.storageKey,
+        visibility: "public",
+        altText: "Sunset",
+        status: "ready",
+        sizeBytes: bigger.byteLength,
+        mimeType: "image/png",
+        checksumSha256: createHash("sha256").update(bigger).digest("hex"),
+        width: null,
+        height: null,
+        takenAt: null,
+        renditionStatus: "none",
+        renditionVersion: null,
+      });
+      expect(await usedBytes()).toBe(USED_BYTES + bigger.byteLength - png.byteLength);
+      expect(scheduled.renditions).toEqual([target.id]);
+    });
+
+    it("takes another format of the same kind, and a smaller file gives quota back", async () => {
+      const original = await sharp({ create: { width: 80, height: 60, channels: 3, background: "#336699" } })
+        .png({ compressionLevel: 0 })
+        .toBuffer();
+      const jpeg = await sharp({ create: { width: 40, height: 30, channels: 3, background: "#336699" } }).jpeg().toBuffer();
+      expect(jpeg.byteLength).toBeLessThan(original.byteLength);
+      const target = await seed({ body: original });
+
+      await replaceWith(target.id, jpeg);
+      expect(await readAsset(target.id)).toMatchObject({
+        sizeBytes: jpeg.byteLength,
+        mimeType: "image/jpeg",
+        detectedMimeType: "image/jpeg",
+        fileExtension: "jpg",
+      });
+      expect(await usedBytes()).toBe(USED_BYTES - (original.byteLength - jpeg.byteLength));
+    });
+
+    it("still refuses another kind of file, before anything is written", async () => {
+      const target = await seed();
+      const pdf = Buffer.from("%PDF-1.4\n1 0 obj\n<<>>\nendobj\ntrailer\n<<>>\n%%EOF\n");
+      const refusal = await rejection(replaceWith(target.id, pdf));
+      expect(refusal).toMatchObject({ status: 415, code: "TYPE_MISMATCH", message: "The original is an image, and this file isn't." });
+      expect(bucket.uploads.size).toBe(0);
+      expect(bucket.writes).toEqual([]);
+    });
+
+    it("never overwrites a file that is present", async () => {
+      const target = await seed({ stored: true });
+      expect(await rejection(replaceWith(target.id, otherPng))).toMatchObject({ status: 409, code: "ALREADY_PRESENT" });
+      expect(bucket.objects.get(target.storageKey)?.etag).toBe('"original"');
+    });
+
+    it("refuses past the quota up front, and removes its write when the quota fills during the upload", async () => {
+      const bigger = Buffer.concat([png, Buffer.alloc(5000)]);
+      const target = await seed();
+      await setUsed(1000, 1000 + 4000);
+      expect(await rejection(replaceWith(target.id, bigger))).toMatchObject({ status: 413, code: "QUOTA_EXCEEDED" });
+      expect(bucket.uploads.size).toBe(0);
+
+      await setUsed(1000);
+      const plan = await restore.startAssetRestore({
+        userId: ownerId,
+        assetId: target.id,
+        sizeBytes: bigger.byteLength,
+        head: bigger.subarray(0, Math.min(64 * 1024, bigger.byteLength)),
+        replace: true,
+      });
+      putParts(plan.token, bigger, plan.partSizeBytes);
+      await setUsed(1000, 1000 + 4000);
+      expect(
+        await rejection(restore.completeAssetRestore({ userId: ownerId, assetId: target.id, token: plan.token })),
+      ).toMatchObject({ status: 413, code: "QUOTA_EXCEEDED" });
+      expect(bucket.objects.has(target.storageKey)).toBe(false);
+      expect(bucket.deletes).toEqual([target.storageKey]);
+      expect(await readAsset(target.id)).toMatchObject({ sizeBytes: png.byteLength });
+      expect(await usedBytes()).toBe(1000);
+    });
+
+    it("leaves the row alone when the file is identical to the recorded original", async () => {
+      const target = await seed({
+        extra: { checksumSha256: createHash("sha256").update(png).digest("hex"), width: 40, height: 30 },
+      });
+      const before = await readAsset(target.id);
+      const { outcome } = await replaceWith(target.id, png);
+      expect(outcome.replaced).toBe(false);
+      expect(await readAsset(target.id)).toMatchObject({ width: 40, height: 30, sizeBytes: before.sizeBytes });
+      expect((await readAsset(target.id)).updatedAt.toISOString()).toBe(before.updatedAt.toISOString());
+    });
+
+    it("binds the replacement size into the token", async () => {
+      const bigger = Buffer.concat([png, Buffer.alloc(10)]);
+      const target = await seed();
+      const plan = await restore.startAssetRestore({
+        userId: ownerId,
+        assetId: target.id,
+        sizeBytes: bigger.byteLength,
+        head: bigger.subarray(0, Math.min(64 * 1024, bigger.byteLength)),
+        replace: true,
+      });
+      const [upload, size, mac] = plan.token.split(".");
+      expect(Number(size)).toBe(bigger.byteLength);
+      for (const token of [`${upload}.${bigger.byteLength + 1}.${mac}`, `${upload}.${mac}`]) {
+        expect(await rejection(restore.completeAssetRestore({ userId: ownerId, assetId: target.id, token }))).toMatchObject({
+          status: 404,
+        });
+      }
+      expect(bucket.writes).toEqual([]);
     });
   });
 

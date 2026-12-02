@@ -3,6 +3,8 @@ import { describe, expect, it } from "vitest";
 import { STORED_ASSET_STATUSES } from "@/lib/asset-lifecycle";
 import {
   RESTORABLE_ASSET_STATUSES,
+  checkReplacementFile,
+  formatLabel,
   diffMissingAssets,
   isRestorableKey,
   matchRestoreFiles,
@@ -242,5 +244,51 @@ describe("missingListText", () => {
     expect(text).toContain("2 files still missing");
     expect(text).toContain("a.png\t12 bytes\tTrips / 2025");
     expect(text).toContain("b.png (uploaded as IMG_1.PNG)\t3 bytes\tAll files (in the Bin)");
+  });
+});
+
+describe("checkReplacementFile", () => {
+  const png = { kind: "image" as const, mimeType: "image/png", sizeBytes: 2_000_000 };
+
+  it("passes the same size and format with nothing to confirm (a renamed copy)", () => {
+    expect(checkReplacementFile(png, { name: "Screenshot 2.png", size: 2_000_000, type: "image/png" })).toEqual({
+      ok: true,
+      likelySame: true,
+      differences: [],
+    });
+  });
+
+  it("names a different size or format, for an are-you-sure", () => {
+    const check = checkReplacementFile(png, { name: "shot.jpg", size: 2_500_000, type: "image/jpeg" });
+    expect(check).toMatchObject({ ok: true, likelySame: false });
+    expect(check.ok && check.differences).toEqual([
+      "It's a JPEG file; the original was PNG.",
+      "It's 2.4 MB; the original was 1.9 MB (25% larger).",
+    ]);
+    const smaller = checkReplacementFile(png, { name: "a.png", size: 1_990_000, type: "image/png" });
+    expect(smaller.ok && smaller.differences).toEqual(["It's 1.9 MB; the original was 1.9 MB (slightly smaller)."]);
+  });
+
+  it("refuses another kind of file, but lets an unknown browser type through to the server", () => {
+    expect(checkReplacementFile(png, { name: "a.pdf", size: 10, type: "application/pdf" })).toEqual({
+      ok: false,
+      reason: "The original is an image. Choose an image to replace it.",
+    });
+    expect(checkReplacementFile(png, { name: "a.heic", size: 2_000_000, type: "" })).toMatchObject({ ok: true, likelySame: true });
+    expect(checkReplacementFile(png, { name: "a.png", size: 0, type: "image/png" })).toMatchObject({ ok: false });
+  });
+
+  it("takes any type for a plain file, comparing only the size", () => {
+    const zip = { kind: "file" as const, mimeType: "application/zip", sizeBytes: 500 };
+    expect(checkReplacementFile(zip, { name: "b.7z", size: 500, type: "application/x-7z-compressed" })).toMatchObject({
+      ok: true,
+      likelySame: true,
+    });
+  });
+
+  it("labels formats briefly", () => {
+    expect(formatLabel("image/jpeg")).toBe("JPEG");
+    expect(formatLabel("video/quicktime")).toBe("MOV");
+    expect(formatLabel("application/pdf")).toBe("PDF");
   });
 });

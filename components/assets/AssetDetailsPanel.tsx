@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
-import { ChevronRight, Download, Folder, Loader2, MoreHorizontal, MousePointerClick, X } from "lucide-react";
+import { ChevronRight, Download, FileWarning, Folder, Loader2, MoreHorizontal, MousePointerClick, Upload, X } from "lucide-react";
 
 import { AssetUsageList, useAssetUsage } from "@/components/assets/AssetUsage";
 
@@ -12,7 +12,7 @@ import { formatDay, formatDuration } from "@/components/assets/MediaItemViews";
 import { RenditionImage } from "@/components/assets/RenditionImage";
 import { assetTypeLabel } from "@/components/assets/asset-ui";
 import { TagAutocompleteInput } from "@/components/tag-autocomplete-input";
-import { buttonVariants } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
@@ -42,6 +42,8 @@ export function AssetDetails({
   onOpenFolder,
   onShare,
   onSaved,
+  missing = false,
+  onRestoreFromFile,
 }: {
   asset: AssetLibraryItem;
   /** Where it lives; null = the library root. */
@@ -54,6 +56,10 @@ export function AssetDetails({
   onOpenFolder: () => void;
   onShare: () => void;
   onSaved: (asset: AssetLibraryItem) => void;
+  /** Its contents are gone from storage (incident 2026-12-02). */
+  missing?: boolean;
+  /** Opens "Restore from a file" for it. */
+  onRestoreFromFile?: () => void;
 }) {
   // Local drafts follow the asset while untouched, so a rename from the menu
   // or a refresh shows up, but never overwrite what is being typed.
@@ -166,6 +172,27 @@ export function AssetDetails({
       >
         <AssetPreview asset={asset} />
       </button>
+
+      {missing ? (
+        <section
+          aria-label="File missing"
+          className="grid gap-2 rounded-md border border-amber-500/40 bg-amber-500/10 p-3"
+        >
+          <p className="flex items-center gap-1.5 text-sm font-medium">
+            <FileWarning className="size-4 shrink-0" />
+            File missing
+          </p>
+          <p className="text-xs text-muted-foreground">
+            Its contents are no longer in storage. Restore them from your copy; the name doesn&apos;t need to match.
+          </p>
+          {onRestoreFromFile ? (
+            <Button type="button" variant="outline" size="sm" className="justify-self-start" onClick={onRestoreFromFile}>
+              <Upload data-icon="inline-start" />
+              Restore from a file…
+            </Button>
+          ) : null}
+        </section>
+      ) : null}
 
       <div className="flex items-start gap-1">
         <Input

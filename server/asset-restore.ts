@@ -2,10 +2,10 @@ import "server-only";
 
 import { createHmac, timingSafeEqual } from "node:crypto";
 
-import { and, desc, eq, inArray, isNull } from "drizzle-orm";
+import { and, desc, eq, inArray, isNull, sql } from "drizzle-orm";
 
 import { db } from "@/db";
-import { assetFolders, assets } from "@/db/schema";
+import { assetFolders, assets, users, type AssetKind } from "@/db/schema";
 import { folderPath } from "@/lib/asset-folders";
 import { RENDITION_NAMES, renditionKey } from "@/lib/asset-renditions";
 import {
@@ -36,6 +36,7 @@ import {
 import { DIRECT_UPLOAD_HEAD_BYTES, MAX_PART_URLS_PER_REQUEST } from "@/server/asset-uploads";
 import { AssetError, classifyAssetBytes } from "@/server/assets";
 import { getDeploymentId, readBucketDeploymentId } from "@/server/bucket-identity";
+import { effectiveStorageQuotaSql } from "@/server/user-tiers";
 
 /**
  * "Restore missing files" (incident 2026-12-02: every bucket object deleted,
@@ -64,15 +65,28 @@ import { getDeploymentId, readBucketDeploymentId } from "@/server/bucket-identit
  *   Afterwards only the rendition columns are reset, so thumbnails and video
  *   posters (derived from the bytes, deleted along with them) are made again.
  *
+ * "Restore from a file" (`replace: true`, one asset at a time from its
+ * Details panel) is for copies that no longer match: a re-saved screenshot, a
+ * re-exported photo. Everything above holds (missing files only, never
+ * overwrite, never delete) except that the file need not be the same size or
+ * format: it must still be the same kind (an image for an image) and within
+ * the upload limits. Once it has landed and been verified, the row takes its
+ * size, format and checksum, its dimensions are cleared, the owner's storage
+ * use changes by the size difference (refused past their quota), and
+ * renditions are made again. Names, folders, sharing and ids still stay.
+ *
  * The multipart upload's state is the bucket's own (its UploadId), handed to
- * the browser inside an HMAC-signed token bound to the user and the asset, so
- * no schema change is needed and a token can't be replayed against another
- * asset. The lock is in-process: Vault runs as a single app instance.
+ * the browser inside an HMAC-signed token bound to the user and the asset (and,
+ * for a replacement, its size), so no schema change is needed and a token
+ * can't be replayed against another asset. The lock is in-process: Vault runs
+ * as a single app instance.
  */
 
 const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const TOKEN_CONTEXT = "vault-asset-restore:v1:";
-const tokenPattern = /^[A-Za-z0-9_-]{1,2048}\.[A-Za-z0-9_-]{22}$/;
+// `<uploadId>.<mac>` restores the original; `<uploadId>.<size>.<mac>` is a
+// replacement, whose size is not the row's and so travels signed.
+const tokenPattern = /^[A-Za-z0-9_-]{1,2048}(?:\.\d{1,13})?\.[A-Za-z0-9_-]{22}$/;
 
 export type RestorePlan = { token: string; partSizeBytes: number; partCount: number };
 
@@ -81,6 +95,8 @@ export type RestoreOutcome = {
   kind: string;
   /** Whether thumbnails/posters were reset so they are made again. */
   renditionsReset: boolean;
+  /** A different file stood in ("Restore from a file"): size and format updated. */
+  replaced: boolean;
 };
 
 function notFound() {
@@ -184,6 +200,8 @@ async function loadRestorableAsset(userId: string, assetId: string) {
       sizeBytes: assets.sizeBytes,
       kind: assets.kind,
       mimeType: assets.mimeType,
+      detectedMimeType: assets.detectedMimeType,
+      fileExtension: assets.fileExtension,
       status: assets.status,
       checksumSha256: assets.checksumSha256,
       renditionStatus: assets.renditionStatus,
@@ -270,60 +288,138 @@ async function headMatchesRecord(asset: RestorableAsset, head: Buffer) {
   }
 }
 
-function signToken(userId: string, assetId: string, uploadId: string) {
+/** What a token carries: the bucket's upload, and a replacement's size. */
+type RestoreTarget = { uploadId: string; replaceSizeBytes: number | null };
+
+function signToken(userId: string, assetId: string, target: RestoreTarget) {
   const secret = process.env.AUTH_SECRET;
   if (!secret) throw new Error("AUTH_SECRET is not set.");
+  const replace = target.replaceSizeBytes === null ? "" : `:replace:${target.replaceSizeBytes}`;
   const mac = createHmac("sha256", secret)
-    .update(`${TOKEN_CONTEXT}${userId.toLowerCase()}:${assetId.toLowerCase()}:${uploadId}`)
+    .update(`${TOKEN_CONTEXT}${userId.toLowerCase()}:${assetId.toLowerCase()}:${target.uploadId}${replace}`)
     .digest()
     .subarray(0, 16)
     .toString("base64url");
-  return `${Buffer.from(uploadId, "utf8").toString("base64url")}.${mac}`;
+  const size = target.replaceSizeBytes === null ? "" : `.${target.replaceSizeBytes}`;
+  return `${Buffer.from(target.uploadId, "utf8").toString("base64url")}${size}.${mac}`;
 }
 
-/** The bucket UploadId inside a token, if this user signed it for this asset. */
-function readToken(token: unknown, userId: string, assetId: string) {
+/** What a token holds, if this user signed it for this asset. */
+function readToken(token: unknown, userId: string, assetId: string): RestoreTarget {
   if (typeof token !== "string" || !tokenPattern.test(token)) throw notFound();
-  const uploadId = Buffer.from(token.split(".")[0], "base64url").toString("utf8");
+  const segments = token.split(".");
+  const uploadId = Buffer.from(segments[0], "base64url").toString("utf8");
   if (!uploadId) throw notFound();
-  const expected = Buffer.from(signToken(userId, assetId, uploadId));
+  const replaceSizeBytes = segments.length === 3 ? Number(segments[1]) : null;
+  if (replaceSizeBytes !== null && !(Number.isSafeInteger(replaceSizeBytes) && replaceSizeBytes > 0)) {
+    throw notFound();
+  }
+  const target = { uploadId, replaceSizeBytes };
+  const expected = Buffer.from(signToken(userId, assetId, target));
   const given = Buffer.from(token);
   if (expected.length !== given.length || !timingSafeEqual(expected, given)) throw notFound();
-  return uploadId;
+  return target;
+}
+
+const KIND_ARTICLE: Record<AssetKind, string> = {
+  image: "an image",
+  video: "a video",
+  pdf: "a PDF",
+  file: "a file",
+};
+
+function replacementTypeMismatch(kind: AssetKind) {
+  return new AssetError(
+    kind === "file"
+      ? "This isn't the same kind of file as the original."
+      : `The original is ${KIND_ARTICLE[kind]}, and this file isn't.`,
+    415,
+    "TYPE_MISMATCH",
+  );
+}
+
+/**
+ * What a replacement's bytes are, when they may stand in for `asset`: the
+ * same kind (an image for an image) within the upload limits for that kind.
+ * The format may differ (a PNG for a JPEG); the row takes the new one.
+ */
+async function classifyReplacement(asset: RestorableAsset, head: Buffer, sizeBytes: number) {
+  let detected;
+  try {
+    detected = await classifyAssetBytes({
+      head,
+      sizeBytes,
+      filename: asset.originalFilename,
+      allowAnyFileType: asset.kind === "file",
+    });
+  } catch (error) {
+    if (error instanceof AssetError && error.code !== "FILE_TOO_LARGE") throw replacementTypeMismatch(asset.kind);
+    throw error;
+  }
+  if (detected.kind !== asset.kind) throw replacementTypeMismatch(asset.kind);
+  return detected;
+}
+
+/** Refuses up front when growing by `deltaBytes` would pass the owner's quota. */
+async function requireStorageRoom(userId: string, deltaBytes: number) {
+  if (deltaBytes <= 0) return;
+  const [row] = await db
+    .select({ id: users.id })
+    .from(users)
+    .where(and(eq(users.id, userId), sql`${users.storageUsedBytes} + ${deltaBytes} <= ${effectiveStorageQuotaSql()}`))
+    .limit(1);
+  if (!row) throw new AssetError("Storage quota exceeded.", 413, "QUOTA_EXCEEDED");
 }
 
 /**
  * Starts restoring one asset from a file of `sizeBytes` whose first bytes are
- * `head`. Refuses before anything is written when the size differs from the
- * row, the head is not the same kind of file, or the key already has an object.
+ * `head`. Refuses before anything is written when the head is not the same
+ * kind of file or the key already has an object, and also when restoring the
+ * original and the size differs from the row, or when a replacement
+ * (`replace`) is over the upload limits or the owner's quota.
  */
 export async function startAssetRestore(input: {
   userId: string;
   assetId: string;
   sizeBytes: number;
   head: Buffer;
+  /** "Restore from a file": any size and format of the same kind. */
+  replace?: boolean;
 }): Promise<RestorePlan> {
   const asset = await requireRestorableAsset(input.userId, input.assetId);
+  const replace = input.replace === true;
+  const sizeBytes = replace ? input.sizeBytes : asset.sizeBytes;
 
-  if (input.sizeBytes !== asset.sizeBytes) {
+  if (replace) {
+    if (!Number.isSafeInteger(sizeBytes) || sizeBytes <= 0) {
+      throw new AssetError("Choose a non-empty file.", 400, "EMPTY_FILE");
+    }
+    if (sizeBytes > ASSET_LIMITS.maxUploadBytes) {
+      throw new AssetError("File is too large.", 413, "FILE_TOO_LARGE");
+    }
+  } else if (input.sizeBytes !== asset.sizeBytes) {
     throw new AssetError("This file is a different size from the original.", 422, "SIZE_MISMATCH");
   }
-  if (input.head.byteLength !== Math.min(DIRECT_UPLOAD_HEAD_BYTES, asset.sizeBytes)) {
+  if (input.head.byteLength !== Math.min(DIRECT_UPLOAD_HEAD_BYTES, sizeBytes)) {
     throw new AssetError("Upload header does not match the file size.", 400, "BAD_HEAD");
   }
-  if (!(await headMatchesRecord(asset, input.head))) {
+
+  let contentType = asset.kind === "file" ? "application/octet-stream" : asset.mimeType;
+  if (replace) {
+    const detected = await classifyReplacement(asset, input.head, sizeBytes);
+    if (asset.kind !== "file") contentType = detected.mimeType;
+    await requireStorageRoom(input.userId, sizeBytes - asset.sizeBytes);
+  } else if (!(await headMatchesRecord(asset, input.head))) {
     throw new AssetError("This isn't the same type of file as the original.", 415, "TYPE_MISMATCH");
   }
 
   await requireOwnBucket();
   await requireKeyEmpty(asset.storageKey);
 
-  const uploadId = await startMultipart(
-    asset.storageKey,
-    asset.kind === "file" ? "application/octet-stream" : asset.mimeType,
-  );
-  const plan = planMultipartUpload(asset.sizeBytes);
-  return { token: signToken(input.userId, asset.id, uploadId), ...plan };
+  const uploadId = await startMultipart(asset.storageKey, contentType);
+  const plan = planMultipartUpload(sizeBytes);
+  const token = signToken(input.userId, asset.id, { uploadId, replaceSizeBytes: replace ? sizeBytes : null });
+  return { token, ...plan };
 }
 
 /** Presigned PUT URLs for some parts of the caller's restore upload. */
@@ -334,8 +430,8 @@ export async function presignAssetRestoreParts(input: {
   partNumbers: number[];
 }) {
   const asset = await requireRestorableAsset(input.userId, input.assetId);
-  const uploadId = readToken(input.token, input.userId, asset.id);
-  const { partCount } = planMultipartUpload(asset.sizeBytes);
+  const { uploadId, replaceSizeBytes } = readToken(input.token, input.userId, asset.id);
+  const { partCount } = planMultipartUpload(replaceSizeBytes ?? asset.sizeBytes);
   const unique = [...new Set(input.partNumbers)];
 
   if (unique.length === 0 || unique.length > MAX_PART_URLS_PER_REQUEST) {
@@ -367,9 +463,11 @@ export async function completeAssetRestore(input: {
 }): Promise<RestoreOutcome> {
   return withAssetLock(input.assetId.toLowerCase(), async () => {
     const asset = await requireRestorableAsset(input.userId, input.assetId);
-    const uploadId = readToken(input.token, input.userId, asset.id);
+    const { uploadId, replaceSizeBytes } = readToken(input.token, input.userId, asset.id);
+    const replace = replaceSizeBytes !== null;
+    const sizeBytes = replaceSizeBytes ?? asset.sizeBytes;
     const key = asset.storageKey;
-    const plan = planMultipartUpload(asset.sizeBytes);
+    const plan = planMultipartUpload(sizeBytes);
     const abandon = () => abortMultipart({ key, uploadId }).catch(() => undefined);
 
     let parts;
@@ -381,7 +479,7 @@ export async function completeAssetRestore(input: {
       }
       throw error;
     }
-    if (!partsCoverFile(parts, { ...plan, sizeBytes: asset.sizeBytes })) {
+    if (!partsCoverFile(parts, { ...plan, sizeBytes })) {
       await abandon();
       throw new AssetError("Upload is incomplete.", 409, "UPLOAD_INCOMPLETE");
     }
@@ -409,6 +507,7 @@ export async function completeAssetRestore(input: {
     }
     // From here on the object at `key` is the one this restore wrote.
     let ownEtag = writtenEtag;
+    let replaced = false;
 
     try {
       const stored = await getObjectState(key);
@@ -416,26 +515,55 @@ export async function completeAssetRestore(input: {
         throw new AssetError("The upload did not land. Try again.", 502, "RESTORE_NOT_STORED");
       }
       ownEtag = writtenEtag ?? stored.etag;
-      if (stored.sizeBytes !== asset.sizeBytes) {
-        throw new AssetError("The stored file is a different size from the original.", 422, "SIZE_MISMATCH");
-      }
-
-      const head = await readObjectHead(key, Math.min(DIRECT_UPLOAD_HEAD_BYTES, asset.sizeBytes));
-      if (!(await headMatchesRecord(asset, head))) {
-        throw new AssetError("This isn't the same type of file as the original.", 415, "TYPE_MISMATCH");
-      }
-
-      if (asset.checksumSha256 && (await hashObject(key)) !== asset.checksumSha256.toLowerCase()) {
+      if (stored.sizeBytes !== sizeBytes) {
         throw new AssetError(
-          "This file's contents differ from the original, so it was not used.",
+          replace
+            ? "The stored file is a different size from the one chosen."
+            : "The stored file is a different size from the original.",
           422,
-          "CHECKSUM_MISMATCH",
+          "SIZE_MISMATCH",
         );
       }
 
-      // Deleted for good while the upload ran (Bin purge): nothing references it.
-      const current = await loadRestorableAsset(input.userId, asset.id);
-      if (!current || current.storageKey !== key) throw notFound();
+      const head = await readObjectHead(key, Math.min(DIRECT_UPLOAD_HEAD_BYTES, sizeBytes));
+      if (replace) {
+        const detected = await classifyReplacement(asset, head, sizeBytes);
+        const checksum = await hashObject(key);
+        const mimeType = asset.kind === "file" ? asset.mimeType : detected.mimeType;
+        const identical =
+          asset.checksumSha256?.toLowerCase() === checksum &&
+          sizeBytes === asset.sizeBytes &&
+          mimeType === asset.mimeType;
+        if (!identical) {
+          // The row takes the new file's facts. A vanished row (Bin purge) or
+          // a full quota throws here, and the write is removed below.
+          await applyReplacement(input.userId, asset, {
+            sizeBytes,
+            checksum,
+            mimeType,
+            detectedMimeType: asset.kind === "file" ? asset.detectedMimeType : detected.detectedMimeType,
+            fileExtension: asset.kind === "file" ? asset.fileExtension : detected.extension,
+          });
+          replaced = true;
+        }
+      } else {
+        if (!(await headMatchesRecord(asset, head))) {
+          throw new AssetError("This isn't the same type of file as the original.", 415, "TYPE_MISMATCH");
+        }
+        if (asset.checksumSha256 && (await hashObject(key)) !== asset.checksumSha256.toLowerCase()) {
+          throw new AssetError(
+            "This file's contents differ from the original, so it was not used.",
+            422,
+            "CHECKSUM_MISMATCH",
+          );
+        }
+      }
+
+      if (!replaced) {
+        // Deleted for good while the upload ran (Bin purge): nothing references it.
+        const current = await loadRestorableAsset(input.userId, asset.id);
+        if (!current || current.storageKey !== key) throw notFound();
+      }
     } catch (error) {
       const removed = await removeOwnWrite(key, ownEtag);
       if (!removed && error instanceof AssetError) {
@@ -450,20 +578,25 @@ export async function completeAssetRestore(input: {
 
     // The bytes are back and verified; a failure past this point must not
     // report the restore as failed (stale thumbnails also heal on request).
+    if (replaced) {
+      // applyReplacement reset the renditions along with the rest of the row.
+      if (asset.kind === "image" && asset.status === "ready") scheduleRenditionsAfterUpload(asset.id);
+      return { id: asset.id, kind: asset.kind, renditionsReset: true, replaced: true };
+    }
     let renditionsReset = false;
     try {
       renditionsReset = await resetDerivedFromBytes(asset);
     } catch (error) {
       console.error("[asset-restore] restored, but could not reset renditions", { assetId: asset.id, error });
     }
-    return { id: asset.id, kind: asset.kind, renditionsReset };
+    return { id: asset.id, kind: asset.kind, renditionsReset, replaced: false };
   });
 }
 
 /** Abandons the caller's unfinished restore upload. Never deletes an object. */
 export async function abortAssetRestore(input: { userId: string; assetId: string; token: string }) {
   const asset = await requireRestorableAsset(input.userId, input.assetId);
-  const uploadId = readToken(input.token, input.userId, asset.id);
+  const { uploadId } = readToken(input.token, input.userId, asset.id);
   await abortMultipart({ key: asset.storageKey, uploadId }).catch(() => undefined);
 }
 
@@ -494,6 +627,73 @@ async function removeOwnWrite(key: string, etag: string | null) {
     console.error("[asset-restore] could not remove a failed restore", { key, error });
     return false;
   }
+}
+
+/**
+ * Points the row at a replacement's bytes, in one transaction: the owner's
+ * storage use changes by the size difference (refused past the quota), and
+ * the row takes the new size, format and checksum. Dimensions, `taken_at` and
+ * duration described the old bytes, so they are cleared and renditions reset;
+ * making renditions (or the video poster) fills them in again. Matches only
+ * the row as it was read (same key and size, still restorable), so a Bin
+ * purge or another change during the upload refuses instead.
+ */
+async function applyReplacement(
+  userId: string,
+  asset: RestorableAsset,
+  next: { sizeBytes: number; checksum: string; mimeType: string; detectedMimeType: string; fileExtension: string },
+) {
+  await db.transaction(async (tx) => {
+    const deltaBytes = next.sizeBytes - asset.sizeBytes;
+    if (deltaBytes !== 0) {
+      const changed = await tx
+        .update(users)
+        .set({
+          storageUsedBytes:
+            deltaBytes > 0
+              ? sql`${users.storageUsedBytes} + ${deltaBytes}`
+              : sql`greatest(${users.storageUsedBytes} - ${-deltaBytes}, 0)`,
+          updatedAt: new Date(),
+        })
+        .where(
+          and(
+            eq(users.id, userId),
+            deltaBytes > 0 ? sql`${users.storageUsedBytes} + ${deltaBytes} <= ${effectiveStorageQuotaSql()}` : undefined,
+          ),
+        )
+        .returning({ id: users.id });
+      if (changed.length === 0) throw new AssetError("Storage quota exceeded.", 413, "QUOTA_EXCEEDED");
+    }
+
+    const updated = await tx
+      .update(assets)
+      .set({
+        sizeBytes: next.sizeBytes,
+        checksumSha256: next.checksum,
+        mimeType: next.mimeType,
+        detectedMimeType: next.detectedMimeType,
+        fileExtension: next.fileExtension,
+        width: null,
+        height: null,
+        takenAt: null,
+        durationMs: null,
+        renditionStatus: "none",
+        renditionVersion: null,
+        updatedAt: new Date(),
+      })
+      .where(
+        and(
+          eq(assets.id, asset.id),
+          eq(assets.ownerId, userId),
+          eq(assets.storageKey, asset.storageKey),
+          eq(assets.sizeBytes, asset.sizeBytes),
+          inArray(assets.status, [...RESTORABLE_ASSET_STATUSES]),
+          isNull(assets.deletedAt),
+        ),
+      )
+      .returning({ id: assets.id });
+    if (updated.length === 0) throw notFound();
+  });
 }
 
 /**

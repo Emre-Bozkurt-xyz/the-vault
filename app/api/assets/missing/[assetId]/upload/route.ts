@@ -10,10 +10,12 @@ export const runtime = "nodejs";
 type RouteContext = { params: Promise<{ assetId: string }> };
 
 /**
- * Starts restoring one missing file: multipart `{ head, size }`, where `head`
+ * Starts restoring one missing file: multipart `{ head, size, replace? }`, where `head`
  * is the file's first bytes (up to 64 KiB). Refused before anything is
  * written unless the asset is the caller's, its file is really missing, the
- * size equals the original's and the head is the same kind of file.
+ * size equals the original's and the head is the same kind of file. With
+ * `replace=1` ("Restore from a file") the size and format may differ, within
+ * the same kind, the upload limits and the owner's quota.
  */
 export async function POST(request: Request, context: RouteContext) {
   try {
@@ -35,6 +37,7 @@ export async function POST(request: Request, context: RouteContext) {
       assetId,
       sizeBytes,
       head: Buffer.from(await head.arrayBuffer()),
+      replace: formData?.get("replace") === "1",
     });
 
     return NextResponse.json(plan, { status: 201 });

@@ -197,6 +197,88 @@ function baseName(name: string) {
 }
 
 // ---------------------------------------------------------------------------
+// "Restore from a file": one missing asset, any file the user picks (browser)
+// ---------------------------------------------------------------------------
+
+export type ReplacementCheck =
+  /** Can't stand in at all (a PDF for an image). The server refuses it too. */
+  | { ok: false; reason: string }
+  | {
+      ok: true;
+      /** Same size and format: very likely the original, renamed. */
+      likelySame: boolean;
+      /** What differs, worded for an "are you sure" ("2.4 MB instead of 1.9 MB"). Empty when nothing does. */
+      differences: string[];
+    };
+
+const KIND_WORDS: Record<AssetKind, string> = { image: "an image", video: "a video", pdf: "a PDF", file: "a file" };
+
+/** The kind a browser-reported type suggests, or null when it can't tell. */
+function kindFromBrowserType(type: string): AssetKind | null {
+  if (!type) return null;
+  if (type.startsWith("image/")) return "image";
+  if (type.startsWith("video/")) return "video";
+  if (type === "application/pdf") return "pdf";
+  return "file";
+}
+
+/** "PNG", "JPEG", "MOV": a short name for a MIME type. */
+export function formatLabel(mimeType: string) {
+  const named: Record<string, string> = { "video/quicktime": "MOV", "image/svg+xml": "SVG", "application/pdf": "PDF" };
+  if (named[mimeType]) return named[mimeType];
+  const subtype = mimeType.split("/")[1] ?? mimeType;
+  return subtype.replace(/^x-/, "").toUpperCase();
+}
+
+/**
+ * Whether `file` may replace a missing asset's contents, and what differs.
+ * The browser's type comes from the file's extension, so it is only a first
+ * look: an unknown type passes here, and the server checks the bytes either
+ * way (same kind, upload limits, quota). Any difference in size or format is
+ * a soft warning, for the user to confirm.
+ */
+export function checkReplacementFile(
+  asset: { kind: AssetKind; mimeType: string; sizeBytes: number },
+  file: { name: string; size: number; type: string },
+): ReplacementCheck {
+  if (file.size <= 0) return { ok: false, reason: "This file is empty." };
+
+  const kind = kindFromBrowserType(file.type);
+  if (asset.kind !== "file" && kind !== null && kind !== asset.kind) {
+    return { ok: false, reason: `The original is ${KIND_WORDS[asset.kind]}. Choose ${KIND_WORDS[asset.kind]} to replace it.` };
+  }
+
+  const differences: string[] = [];
+  const sameFormat = asset.kind === "file" || !file.type || file.type === asset.mimeType;
+  if (!sameFormat) {
+    differences.push(`It's a ${formatLabel(file.type)} file; the original was ${formatLabel(asset.mimeType)}.`);
+  }
+  if (file.size !== asset.sizeBytes) {
+    const change = (file.size - asset.sizeBytes) / asset.sizeBytes;
+    const percent = Math.abs(change) * 100;
+    const amount = percent < 1 ? "slightly" : `${percent < 10 ? percent.toFixed(1) : Math.round(percent)}%`;
+    differences.push(
+      `It's ${formatBytesShort(file.size)}; the original was ${formatBytesShort(asset.sizeBytes)} (${amount} ${change > 0 ? "larger" : "smaller"}).`,
+    );
+  }
+
+  return { ok: true, likelySame: differences.length === 0, differences };
+}
+
+/** Like `formatBytes`, but exact bytes below 1 KB; kept here to stay dependency-free. */
+function formatBytesShort(bytes: number) {
+  if (bytes < 1024) return `${bytes} bytes`;
+  const units = ["KB", "MB", "GB"];
+  let value = bytes / 1024;
+  let unit = 0;
+  while (value >= 1024 && unit < units.length - 1) {
+    value /= 1024;
+    unit += 1;
+  }
+  return `${value < 10 ? value.toFixed(1) : Math.round(value)} ${units[unit]}`;
+}
+
+// ---------------------------------------------------------------------------
 // Server-side verification and follow-up
 // ---------------------------------------------------------------------------
 
