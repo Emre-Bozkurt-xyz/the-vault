@@ -15,7 +15,7 @@ short=${sha:0:7}
 workflow=deploy.yml
 
 run_id=""
-for _ in $(seq 1 18); do # up to ~90 s for the run to be created
+for _ in $(seq 1 60); do # up to ~5 min for the run to be created (Actions can be slow to queue)
   run_id=$(gh run list --workflow "$workflow" --commit "$sha" --limit 1 \
     --json databaseId --jq '.[0].databaseId // empty' 2>/dev/null)
   [ -n "$run_id" ] && break
@@ -23,7 +23,7 @@ for _ in $(seq 1 18); do # up to ~90 s for the run to be created
 done
 
 if [ -z "$run_id" ]; then
-  echo "No deploy run for $short after 90 s: the push changed nothing the deploy watches (docs only?), or Actions is slow."
+  echo "No deploy run for $short after 5 min: the push changed nothing the deploy watches (docs only?), or Actions is slow."
   exit 2
 fi
 
