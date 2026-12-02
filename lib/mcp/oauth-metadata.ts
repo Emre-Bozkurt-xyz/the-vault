@@ -7,11 +7,33 @@ const corsHeaders: Record<string, string> = {
 };
 
 /** JSON response with permissive CORS so browser-based MCP clients can read metadata. */
-export function corsJson(body: unknown, status = 200): Response {
+export function corsJson(
+  body: unknown,
+  status = 200,
+  headers: Record<string, string> = {},
+): Response {
   return new Response(JSON.stringify(body), {
     status,
-    headers: { "Content-Type": "application/json", ...corsHeaders },
+    headers: { "Content-Type": "application/json", ...corsHeaders, ...headers },
   });
+}
+
+/**
+ * 429 for the OAuth endpoints: the OAuth error shape clients already parse,
+ * plus `Retry-After` (and exposed to browser clients through CORS).
+ */
+export function corsRateLimited(retryAfterSeconds: number): Response {
+  return corsJson(
+    {
+      error: "temporarily_unavailable",
+      error_description: `Too many requests. Retry in ${retryAfterSeconds} second${retryAfterSeconds === 1 ? "" : "s"}.`,
+    },
+    429,
+    {
+      "Retry-After": String(retryAfterSeconds),
+      "Access-Control-Expose-Headers": "Retry-After",
+    },
+  );
 }
 
 export function corsPreflight(): Response {

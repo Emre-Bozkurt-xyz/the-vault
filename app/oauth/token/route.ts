@@ -9,7 +9,16 @@ import {
   sha256,
   verifyPkce,
 } from "@/lib/mcp/oauth";
-import { corsJson, corsPreflight } from "@/lib/mcp/oauth-metadata";
+import {
+  corsJson,
+  corsPreflight,
+  corsRateLimited,
+} from "@/lib/mcp/oauth-metadata";
+import {
+  checkOAuthRateLimit,
+  requestClientAddress,
+  retryAfterSeconds,
+} from "@/lib/mcp/oauth-rate-limits";
 
 export const runtime = "nodejs";
 
@@ -22,13 +31,18 @@ function tokenResponse(tokens: {
   refreshToken: string;
   expiresIn: number;
 }) {
-  return corsJson({
-    access_token: tokens.accessToken,
-    token_type: "Bearer",
-    expires_in: tokens.expiresIn,
-    refresh_token: tokens.refreshToken,
-    scope: OAUTH_SCOPE,
-  });
+  // RFC 6749 §5.1: token responses must not be cached.
+  return corsJson(
+    {
+      access_token: tokens.accessToken,
+      token_type: "Bearer",
+      expires_in: tokens.expiresIn,
+      refresh_token: tokens.refreshToken,
+      scope: OAUTH_SCOPE,
+    },
+    200,
+    { "Cache-Control": "no-store", Pragma: "no-cache" },
+  );
 }
 
 function oauthError(error: string, description?: string, status = 400) {
@@ -36,12 +50,31 @@ function oauthError(error: string, description?: string, status = 400) {
 }
 
 export async function POST(request: Request) {
+  const byAddress = checkOAuthRateLimit(
+    "tokenPerAddress",
+    requestClientAddress(request.headers),
+  );
+
+  if (!byAddress.ok) {
+    return corsRateLimited(retryAfterSeconds(byAddress));
+  }
+
   let form: FormData;
 
   try {
     form = await request.formData();
   } catch {
     return oauthError("invalid_request", "Body must be form-encoded.");
+  }
+
+  const clientId = String(form.get("client_id") ?? "");
+
+  if (clientId) {
+    const byClient = checkOAuthRateLimit("tokenPerClient", clientId.slice(0, 200));
+
+    if (!byClient.ok) {
+      return corsRateLimited(retryAfterSeconds(byClient));
+    }
   }
 
   const grantType = String(form.get("grant_type") ?? "");

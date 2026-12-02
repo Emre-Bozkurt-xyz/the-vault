@@ -1,34 +1,31 @@
 "use server";
 
-import { eq } from "drizzle-orm";
 import { redirect } from "next/navigation";
-import { z } from "zod";
 
 import { db } from "@/db";
-import { mcpAuthCodes, mcpClients } from "@/db/schema";
+import { mcpAuthCodes } from "@/db/schema";
+import { parseAuthorizationParams } from "@/lib/mcp/authorize-request";
 import {
   OAUTH_SCOPE,
   authCodeTtlSeconds,
   randomToken,
   sha256,
 } from "@/lib/mcp/oauth";
-import { getCurrentUserForAccess } from "@/server/authz";
+import { checkOAuthRateLimit } from "@/lib/mcp/oauth-rate-limits";
+import { requireActiveUser } from "@/server/authz";
+import { resolveAuthorizingClient } from "@/server/mcp-oauth";
 
-const paramsSchema = z.object({
-  client_id: z.string().min(1),
-  redirect_uri: z.string().url(),
-  code_challenge: z.string().min(1),
-  code_challenge_method: z.literal("S256"),
-  scope: z.string().optional(),
-  state: z.string().optional(),
-  resource: z.string().optional(),
-});
+function formValue(formData: FormData, name: string): string | undefined {
+  const value = formData.get(name);
+  return typeof value === "string" ? value : undefined;
+}
 
 /**
- * Finalizes an authorization request. Re-validates the client and redirect URI
- * (never trusting the posted hidden fields), then either issues a one-time PKCE
- * authorization code and redirects back to the client, or returns
- * `access_denied`.
+ * Finalizes an authorization request. Re-validates every posted field and the
+ * client's redirect URI (never trusting the hidden fields), then either issues
+ * a one-time PKCE authorization code and redirects back to the client, or
+ * returns `access_denied`. A request that cannot be trusted to go back to the
+ * client ends on `/oauth/error`, never on a redirect to it.
  *
  * `decision` is bound as a leading argument (via `.bind`) rather than a form
  * field: a submit button that carries `formAction` has its `name`/`value`
@@ -38,34 +35,40 @@ export async function decideAuthorizationAction(
   decision: "approve" | "deny",
   formData: FormData,
 ) {
-  const parsed = paramsSchema.parse({
-    client_id: formData.get("client_id"),
-    redirect_uri: formData.get("redirect_uri"),
-    code_challenge: formData.get("code_challenge"),
-    code_challenge_method: formData.get("code_challenge_method"),
-    scope: formData.get("scope") || undefined,
-    state: formData.get("state") || undefined,
-    resource: formData.get("resource") || undefined,
+  const parsed = parseAuthorizationParams({
+    response_type: "code",
+    client_id: formValue(formData, "client_id"),
+    redirect_uri: formValue(formData, "redirect_uri"),
+    code_challenge: formValue(formData, "code_challenge"),
+    code_challenge_method: formValue(formData, "code_challenge_method"),
+    scope: formValue(formData, "scope"),
+    state: formValue(formData, "state"),
+    resource: formValue(formData, "resource"),
   });
 
-  const [client] = await db
-    .select({ redirectUris: mcpClients.redirectUris })
-    .from(mcpClients)
-    .where(eq(mcpClients.id, parsed.client_id))
-    .limit(1);
-
-  // Refuse to redirect to an unregistered URI — this guards against open redirect.
-  if (!client || !client.redirectUris.includes(parsed.redirect_uri)) {
-    throw new Error("Unknown client or redirect URI.");
+  if (!parsed.ok) {
+    redirect("/oauth/error?reason=invalid_request");
   }
 
-  // Ensures an authenticated session (redirects to /login otherwise).
-  const user = await getCurrentUserForAccess();
+  const { params } = parsed;
+  const client = await resolveAuthorizingClient(params);
 
-  const target = new URL(parsed.redirect_uri);
+  // Refuse to redirect to an unregistered URI: this guards against open redirect.
+  if (!client) {
+    redirect("/oauth/error?reason=invalid_client");
+  }
 
-  if (parsed.state) {
-    target.searchParams.set("state", parsed.state);
+  // Requires a signed-in, non-banned account (redirects to /login otherwise).
+  const user = await requireActiveUser();
+
+  if (!checkOAuthRateLimit("authorize", user.id).ok) {
+    redirect("/oauth/error?reason=rate_limited");
+  }
+
+  const target = new URL(params.redirectUri);
+
+  if (params.state) {
+    target.searchParams.set("state", params.state);
   }
 
   if (decision === "deny") {
@@ -77,13 +80,13 @@ export async function decideAuthorizationAction(
 
   await db.insert(mcpAuthCodes).values({
     codeHash: sha256(code),
-    clientId: parsed.client_id,
+    clientId: params.clientId,
     userId: user.id,
-    redirectUri: parsed.redirect_uri,
-    codeChallenge: parsed.code_challenge,
-    codeChallengeMethod: parsed.code_challenge_method,
-    scope: parsed.scope ?? OAUTH_SCOPE,
-    resource: parsed.resource ?? null,
+    redirectUri: params.redirectUri,
+    codeChallenge: params.codeChallenge,
+    codeChallengeMethod: params.codeChallengeMethod,
+    scope: params.scope ?? OAUTH_SCOPE,
+    resource: params.resource ?? null,
     expiresAt: new Date(Date.now() + authCodeTtlSeconds * 1000),
   });
 

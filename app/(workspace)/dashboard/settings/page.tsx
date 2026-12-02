@@ -9,7 +9,7 @@ import { requireCompletedProfile } from "@/server/profile";
 export default async function SettingsPage({
   searchParams,
 }: {
-  searchParams: Promise<{ connected?: string; error?: string; saved?: string }>;
+  searchParams: Promise<{ connected?: string; error?: string; saved?: string; page?: string }>;
 }) {
   const session = await auth();
 
@@ -18,7 +18,7 @@ export default async function SettingsPage({
   }
 
   const profile = await requireCompletedProfile();
-  const { connected, error, saved } = await searchParams;
+  const { connected, error, saved, page } = await searchParams;
   const data = await loadSettingsData({
     profile: {
       id: profile.id,
@@ -38,7 +38,13 @@ export default async function SettingsPage({
       <div className="flex min-h-[calc(100dvh-8rem)] items-center justify-center text-sm text-muted-foreground">
         Settings are open.
       </div>
-      <SettingsModalFromData data={data} defaultPageId="account" closeHref="/workspace" />
+      <SettingsModalFromData
+        data={data}
+        // Deep link to one page, e.g. `?page=connected-apps`; an unknown
+        // id falls back to the first page.
+        defaultPageId={page ?? "account"}
+        closeHref="/workspace"
+      />
     </>
   );
 }

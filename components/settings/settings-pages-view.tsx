@@ -1,6 +1,7 @@
 "use client";
 
 import { AccountSettingsSection } from "@/components/settings/AccountSettingsSection";
+import { ConnectedAppsSettingsSection } from "@/components/settings/ConnectedAppsSettingsSection";
 import { DesktopSettingsSection } from "@/components/settings/DesktopSettingsSection";
 import { ExtensionBrowserSection } from "@/components/settings/ExtensionBrowserSection";
 import { ExtensionSettingsPage } from "@/components/settings/ExtensionSettingsPage";
@@ -109,6 +110,14 @@ export function buildSettingsPagesFromData(data: SettingsData): SettingsPage[] {
       icon: "desktop",
       desktopOnly: true,
       content: <DesktopSettingsSection />,
+    },
+    {
+      id: "connected-apps",
+      label: "Connected apps",
+      description: "Apps with access to your documents, their recent activity, and revoking them.",
+      group: "core",
+      icon: "connected-apps",
+      content: <ConnectedAppsSettingsSection initialApps={data.connectedApps} />,
     },
     {
       id: "core-features",

@@ -1,6 +1,10 @@
 import { beforeEach, describe, expect, it } from "vitest";
 
-import { checkRateLimit, resetRateLimits } from "@/lib/rate-limit";
+import {
+  checkRateLimit,
+  rateLimitKeyCount,
+  resetRateLimits,
+} from "@/lib/rate-limit";
 
 describe("checkRateLimit", () => {
   beforeEach(() => resetRateLimits());
@@ -26,5 +30,16 @@ describe("checkRateLimit", () => {
     expect(checkRateLimit("a", 1, 1000, 1000).ok).toBe(true);
     expect(checkRateLimit("b", 1, 1000, 1000).ok).toBe(true);
     expect(checkRateLimit("a", 1, 1000, 1000).ok).toBe(false);
+  });
+
+  it("drops expired keys once the map grows large", () => {
+    for (let i = 0; i < 10_000; i += 1) {
+      checkRateLimit(`ip:${i}`, 5, 1000, 1000);
+    }
+    expect(rateLimitKeyCount()).toBe(10_000);
+
+    // A fresh key after every window has expired sweeps the stale ones.
+    checkRateLimit("fresh", 5, 1000, 5000);
+    expect(rateLimitKeyCount()).toBe(1);
   });
 });

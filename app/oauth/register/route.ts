@@ -3,7 +3,20 @@ import { z } from "zod";
 import { db } from "@/db";
 import { mcpClients } from "@/db/schema";
 import { randomToken } from "@/lib/mcp/oauth";
-import { corsJson, corsPreflight } from "@/lib/mcp/oauth-metadata";
+import {
+  MAX_REDIRECT_URIS,
+  checkRedirectUri,
+} from "@/lib/mcp/oauth-clients";
+import {
+  corsJson,
+  corsPreflight,
+  corsRateLimited,
+} from "@/lib/mcp/oauth-metadata";
+import {
+  checkOAuthRateLimit,
+  requestClientAddress,
+  retryAfterSeconds,
+} from "@/lib/mcp/oauth-rate-limits";
 
 export const runtime = "nodejs";
 
@@ -11,7 +24,7 @@ export const runtime = "nodejs";
 // public PKCE clients; we accept the subset of metadata they send and ignore the
 // rest. No client secret is issued.
 const registrationSchema = z.object({
-  redirect_uris: z.array(z.string().url()).min(1),
+  redirect_uris: z.array(z.string()).min(1).max(MAX_REDIRECT_URIS),
   client_name: z.string().max(255).optional(),
   grant_types: z.array(z.string()).optional(),
   response_types: z.array(z.string()).optional(),
@@ -24,6 +37,15 @@ export function OPTIONS() {
 }
 
 export async function POST(request: Request) {
+  const limited = checkOAuthRateLimit(
+    "register",
+    requestClientAddress(request.headers),
+  );
+
+  if (!limited.ok) {
+    return corsRateLimited(retryAfterSeconds(limited));
+  }
+
   let payload: unknown;
 
   try {
@@ -41,10 +63,23 @@ export async function POST(request: Request) {
     return corsJson(
       {
         error: "invalid_client_metadata",
-        error_description: "redirect_uris is required.",
+        error_description: `redirect_uris is required (at most ${MAX_REDIRECT_URIS}).`,
       },
       400,
     );
+  }
+
+  // RFC 7591 §3.2.2: refuse the whole registration if any URI is unsafe, so
+  // the consent screen never has to vouch for one.
+  for (const uri of parsed.data.redirect_uris) {
+    const checked = checkRedirectUri(uri);
+
+    if (!checked.ok) {
+      return corsJson(
+        { error: "invalid_redirect_uri", error_description: checked.reason },
+        400,
+      );
+    }
   }
 
   const clientId = `mcp_${randomToken(18)}`;

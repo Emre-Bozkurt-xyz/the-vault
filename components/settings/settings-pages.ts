@@ -32,6 +32,7 @@ export type SettingsIconKey =
   | "files-assets"
   | "hotkeys"
   | "desktop"
+  | "connected-apps"
   | "core-features"
   | "extensions"
   | "advanced";

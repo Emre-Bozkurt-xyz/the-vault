@@ -1,5 +1,6 @@
 import type { ExtensionSettingsSection } from "@/lib/extension-api";
 import type { Preferences } from "@/lib/settings/preferences";
+import type { ConnectedApp } from "@/server/mcp-connections";
 import type { SnippetSummary } from "@/server/snippets";
 
 /**
@@ -33,6 +34,8 @@ export type SettingsData = {
   accountNotice: { connected?: string; error?: string; saved?: string };
   preferences: Preferences;
   snippets: { list: SnippetSummary[]; applyAuthorStyling: boolean };
+  /** Live OAuth grants (MCP clients, integrations) with in-process usage. */
+  connectedApps: ConnectedApp[];
   extensionCards: ExtensionCard[];
   extensionPages: Array<{
     id: string;

@@ -10,6 +10,7 @@ import type { ExtensionManifest } from "@/lib/extension-api";
 import type { ExtensionServerModule } from "@/lib/extension-api/server";
 import { buildPreferences } from "@/lib/settings/preferences";
 import { listOwnedDocumentOptionsForUser, listOwnedFolderOptionsForUser } from "@/server/extension-documents";
+import { listConnectedAppsForUser } from "@/server/mcp-connections";
 import { listConnectedAuthProviders } from "@/server/profile";
 import {
   getViewerStylingPreference,
@@ -51,6 +52,7 @@ export async function loadSettingsData(input: {
     userSettings,
     snippetList,
     applyAuthorStyling,
+    connectedApps,
   ] = await Promise.all([
     listConnectedAuthProviders(),
     listUserExtensionSettings({
@@ -60,6 +62,7 @@ export async function loadSettingsData(input: {
     listUserSettings({ userId: profile.id }),
     listSnippetsForUser(profile.id),
     getViewerStylingPreference(profile.id),
+    listConnectedAppsForUser(profile.id),
   ]);
   const preferences = buildPreferences(userSettings);
   const storedByExtension = new Map(
@@ -102,6 +105,7 @@ export async function loadSettingsData(input: {
     accountNotice: input.accountNotice ?? {},
     preferences,
     snippets: { list: snippetList, applyAuthorStyling },
+    connectedApps,
     extensionCards: serverExtensionEntries.map(
       ({ manifest, server }): ExtensionCard => ({
         id: manifest.id,

@@ -183,8 +183,10 @@ then calls the existing permission-checked `server/documents.ts` functions.
 1. User pastes `https://vault.ems-place.com/api/mcp` into Claude's "add connector."
 2. Claude discovers our OAuth endpoints, opens a browser to `vault.ems-place.com`.
 3. If not already signed in, they see our normal `/login` (Google/GitHub).
-4. Consent screen: "Claude wants to access your Vault documents — Allow / Deny."
-5. Allow → window closes → connected.
+4. Consent screen: the app's self-reported name (marked "Name not verified"), where it
+   returns to, what it can do, the signed-in account — Approve / Deny.
+5. Approve → window closes → connected. The app then appears in Settings → Connected
+   apps, where it can be revoked.
 
 ---
 
@@ -204,7 +206,29 @@ then calls the existing permission-checked `server/documents.ts` functions.
   Flip `/api/mcp` from dev-stub to real bearer auth. Gate to hosted / other users.
 - **Phase 4 — Hardening.** Per-token rate limits, consent screen polish, `'assistant'`
   version reason surfaced in history UI, observability, decision on read-from-live vs
-  snapshot while an edit session is hot.
+  snapshot while an edit session is hot. **Done 2026-12-02** except read-while-hot
+  (still open, below):
+  - *Rate limits* are per **grant** (client + user), not per token, because tokens
+    rotate hourly: 120 tool calls a minute, of which at most 30 may write (built-in
+    write tools, and `run_extension_action` when the action `mutates`; an unknown action
+    counts as a write). 30 matches the per-document cap on kept `assistant` versions.
+    `initialize`, `tools/list` and notifications are never limited. A refused call gets
+    a JSON-RPC error with HTTP 200 (code `-32029`, `data.retryAfterSeconds`), so
+    clients report a failed call instead of a broken connection. The OAuth endpoints are
+    limited too: `/oauth/register` 20 per address per hour, `/oauth/token` 60 per
+    address and 30 per `client_id` per minute (429 + `Retry-After`), the consent form
+    20 submissions per user per 10 minutes. Claude's backend calls register and token
+    from shared addresses, hence the generous per-address numbers.
+  - *Consent:* the request and client are validated before login; an unknown client or
+    an unregistered or unsafe redirect URI ends on an error screen, never a redirect.
+    Registration refuses unsafe redirect URIs (`https`; `http` only to loopback; a
+    private-use app scheme; never a fragment, credentials, or a script/file scheme).
+  - *Observability:* one JSON log line per tool call (tool, extension action id,
+    read/write, outcome, user id, client id, duration; never arguments, results, error
+    text or tokens) and an in-memory usage record per grant (counters, last 20 calls),
+    shown on Settings → Connected apps with last-used time and Revoke. No schema
+    change: usage resets on restart, and the newest token's issue time stands in as the
+    durable "last active" hint.
 
 ---
 
@@ -228,7 +252,10 @@ then calls the existing permission-checked `server/documents.ts` functions.
   optionally read live when a session is open (Phase 4).
 - **Concurrency token format:** `updatedAt` vs Y state-vector hash — decide in Phase 2
   when the edit client is concrete.
-- **Rate limiting / abuse:** per-token limits deferred to Phase 4.
+- **Rate limiting / abuse:** done in Phase 4 (per grant, in process; Vault runs as one
+  instance, so a shared store is only needed if that changes).
+- **Token row growth:** every hourly refresh leaves a revoked `mcp_tokens` row behind;
+  nothing prunes them yet.
 - **Scopes:** start with a single `documents` scope; split read/write scopes later if
   needed.
 ```

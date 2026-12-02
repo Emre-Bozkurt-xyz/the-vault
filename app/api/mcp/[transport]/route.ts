@@ -6,12 +6,16 @@ import { registerVaultDocumentWriteTools } from "@/lib/mcp/document-write-tools"
 import { registerVaultExtensionTools } from "@/lib/mcp/extension-tools";
 import { vaultMcpInstructions } from "@/lib/mcp/instructions";
 import { resolveAccessToken } from "@/lib/mcp/oauth";
+import { instrumentMcpTools } from "@/lib/mcp/observability";
+import { refuseOverBudgetToolCalls } from "@/lib/mcp/rate-limits";
 
 // Streamable HTTP MCP endpoint. With this file at `app/api/mcp/[transport]/`
 // and basePath `/api/mcp`, the streamable transport is served at
 // `/api/mcp/mcp`. SSE is disabled (removed from the MCP spec as of 2025-03-26).
 const baseHandler = createMcpHandler(
   (server) => {
+    // Logs and records every tool call (lib/mcp/observability.ts).
+    instrumentMcpTools(server);
     registerVaultDocumentTools(server);
     registerVaultDocumentWriteTools(server);
     registerVaultExtensionTools(server);
@@ -68,7 +72,18 @@ async function verifyToken(
   return undefined;
 }
 
-const handler = withMcpAuth(baseHandler, verifyToken, {
+/**
+ * Refuses a tool call over the grant's per-minute budget (lib/mcp/rate-limits.ts)
+ * with a JSON-RPC error before the MCP server runs it. `withMcpAuth` has already
+ * resolved the bearer and put it on `request.auth`.
+ */
+async function rateLimitedHandler(request: Request): Promise<Response> {
+  const authInfo = (request as Request & { auth?: AuthInfo }).auth;
+  const refusal = await refuseOverBudgetToolCalls(request, authInfo);
+  return refusal ?? baseHandler(request);
+}
+
+const handler = withMcpAuth(rateLimitedHandler, verifyToken, {
   required: true,
   resourceMetadataPath: "/.well-known/oauth-protected-resource",
 });
