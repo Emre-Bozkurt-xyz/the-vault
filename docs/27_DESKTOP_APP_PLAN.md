@@ -3,8 +3,9 @@
 Date: 2026-12-01. Tracker: Phase 29.
 
 **Status: plan agreed with the owner 2026-12-01 (every decision in §2, and the
-questions in §16). Slices 1-3 (the shell, browser sign-in, the merged title
-bar and desktop shortcuts) implemented and verified 2026-12-01; see §15.**
+questions in §16). All seven slices are implemented (2026-12-01); slices 1-3
+are deployed, slices 4-7 are verified in the debug shell and await a push, the
+first installer build and the first published release; see §15.**
 
 ## 1. Goal
 
@@ -371,10 +372,10 @@ overscroll bounce.
 | 1 | Shell | **Done 2026-12-01.** `desktop/` scaffold; splash and offline screen; loads the site; navigation guard; single instance; window state; desktop UA and `data-desktop`; the bridge; ignore rules. Native title bar for now. The CSP/IPC question is answered (§3). Notes for later slices: the main window is built in code (`create: false`) because the navigation hooks need it; new commands need an entry in `build.rs`, a permission in `capabilities/main.json` and the same grant in `grant_debug_target`; the window-state plugin saves size, position and maximized only; "Open cached pages" with nothing cached lands on the webview's error page with no way back |
 | 2 | Sign-in | **Done 2026-12-01.** `/desktop/connect` (consent), `/api/desktop/session` (exchange), `sign_in_start` and the `vault://` link in the shell, the desktop login page, the login-CSRF defences, auth docs, DB and browser tests. Verified end to end in the real debug shell against the local stack. Not yet exercised: a release build, the installer's scheme registration |
 | 3 | Title bar and manners | **Done 2026-12-01.** Undecorated window, caption buttons in the tab strip, the fallback bar, `window_*` commands and the `window-state` event, desktop default shortcuts (Ctrl+W/T/Tab/Shift+Tab/Shift+T, Alt+W kept), reopen closed tab, app-manners CSS, context-menu suppression. Snap layouts work through Win+Z with the caveats in §6 |
-| 4 | Tray and startup | Hide to tray, tray menu, launch at login, the Desktop app settings section |
-| 5 | Quick capture | Global hotkey, the capture window and route |
-| 6 | Downloads | Native download handler, toasts, Show in folder |
-| 7 | Release | Installer, release workflow, updater, a short user guide page |
+| 4 | Tray and startup | **Done 2026-12-01.** Settings file (`settings_get`/`settings_set`, `settings-changed`), tray icon and menu (Open Vault, Quick capture, Launch at login, Quit Vault), close hides to the tray with a one-time Windows notification, launch at login (per-user Run entry, `--hidden`), Settings → Desktop app. The reported launch-at-login state is the real registry state |
+| 5 | Quick capture | **Done 2026-12-01.** Global hotkey from `captureShortcut` (registration failures surface as `captureShortcutError`), the `capture` window (680×180, always on top, on the cursor's monitor, hides on blur/Esc, own capability: only `capture_hide`/`capture_done`/`capture_open_main`), `/desktop/capture` (three states, never redirects), `capture-saved` refreshes task views. **The default Ctrl+Alt+Space is already taken on the owner's machine**; the owner picks another in Settings (open question: change the default?) |
+| 6 | Downloads | **Done 2026-12-01.** Native handler for both windows: straight into Downloads, sanitized unique names, no prompt or flyout; WebView2's "download multiple files?" prompt is auto-allowed for the Vault origin only; `download-started`/`download-finished`, `download_reveal { id }` (ids of this run only, never a path); toasts with Show in folder, bursts folded into one |
+| 7 | Release | **Code done 2026-12-01; not yet exercised.** Updater plugin (GitHub Releases endpoint, public key in the config, `update_check`/`update_install`, a launch check in release builds), `bundle.createUpdaterArtifacts`, `.github/workflows/desktop-release.yml` (tag `desktop-v*` → draft release with installer, `.sig` and `latest.json`; manual run = dry run; `CARGO_TARGET_DIR` pinned inside the workspace on CI), the user guide page. Left: add `TAURI_SIGNING_PRIVATE_KEY` to the repo secrets, build and try the installer, tag `desktop-v0.1.0`, publish the draft, then test a real update with 0.1.1 |
 
 Each slice ends runnable, verified, documented and (web parts) deployed.
 Slices 1-3 make it a usable daily app; 4-7 add the extras.

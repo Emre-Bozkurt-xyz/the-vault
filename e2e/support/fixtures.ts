@@ -25,6 +25,8 @@ type Seeding = {
   seedDoc: (title: string, markdown: string) => Promise<string>;
   /** The document's stored Markdown (what the collab server last saved). */
   storedMarkdown: (id: string) => Promise<string>;
+  /** Turns the Tasks extension on or off for the dev owner; restored afterwards. */
+  setTasks: (enabled: boolean) => Promise<void>;
 };
 
 export const test = base.extend<Seeding>({
@@ -39,6 +41,23 @@ export const test = base.extend<Seeding>({
       return row.id;
     });
     if (created.length) await sql`delete from documents where id in ${sql(created)}`;
+  },
+  setTasks: async ({}, provide) => {
+    const owner = await devOwnerId();
+    const [before] = await sql<{ enabled: boolean }[]>`
+      select enabled from user_extension_settings where user_id = ${owner} and extension_id = 'vault.tasks'`;
+    await provide(async (enabled) => {
+      await sql`
+        insert into user_extension_settings (user_id, extension_id, enabled)
+        values (${owner}, 'vault.tasks', ${enabled})
+        on conflict (user_id, extension_id) do update set enabled = ${enabled}`;
+    });
+    if (before) {
+      await sql`update user_extension_settings set enabled = ${before.enabled}
+        where user_id = ${owner} and extension_id = 'vault.tasks'`;
+    } else {
+      await sql`delete from user_extension_settings where user_id = ${owner} and extension_id = 'vault.tasks'`;
+    }
   },
   storedMarkdown: async ({}, provide) => {
     await provide(async (id) => {

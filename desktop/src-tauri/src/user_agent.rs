@@ -44,6 +44,33 @@ pub fn apply<R: tauri::Runtime>(
     })
 }
 
+/// The User-Agent a webview currently sends (the main window's, suffix
+/// included), for a window that must send the same one from its first
+/// request. Must not be called on the main thread: it waits for it.
+#[cfg(windows)]
+pub fn read<R: tauri::Runtime>(window: &tauri::WebviewWindow<R>) -> Option<String> {
+    use webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2Settings2;
+    use windows_core::{Interface, PWSTR};
+
+    let (tx, rx) = std::sync::mpsc::channel();
+    window
+        .with_webview(move |webview| {
+            // SAFETY: as in `apply`.
+            let ua = unsafe {
+                (|| -> windows_core::Result<String> {
+                    let settings: ICoreWebView2Settings2 =
+                        webview.controller().CoreWebView2()?.Settings()?.cast()?;
+                    let mut current = PWSTR::null();
+                    settings.UserAgent(&mut current)?;
+                    Ok(webview2_com::take_pwstr(current))
+                })()
+            };
+            let _ = tx.send(ua.ok());
+        })
+        .ok()?;
+    rx.recv_timeout(std::time::Duration::from_secs(5)).ok().flatten()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -34,6 +34,8 @@ export const SNAP_LAYOUTS_DELAY_MS = 500;
  */
 export const SNAP_ON_HOVER_STORAGE_KEY = "vault:desktop-snap-hover";
 
+const SNAP_PREF_EVENT = "vault:desktop-snap-pref";
+
 export function snapLayoutsOnHoverEnabled(): boolean {
   try {
     return window.localStorage.getItem(SNAP_ON_HOVER_STORAGE_KEY) === "1";
@@ -41,6 +43,29 @@ export function snapLayoutsOnHoverEnabled(): boolean {
     return false;
   }
 }
+
+/** Turns the opt-in on ("1") or off (key removed) and tells subscribers. */
+export function setSnapLayoutsOnHover(value: boolean): void {
+  try {
+    if (value) window.localStorage.setItem(SNAP_ON_HOVER_STORAGE_KEY, "1");
+    else window.localStorage.removeItem(SNAP_ON_HOVER_STORAGE_KEY);
+  } catch {
+    // Storage blocked: the preference just is not remembered.
+  }
+  window.dispatchEvent(new Event(SNAP_PREF_EVENT));
+}
+
+/** For `useSyncExternalStore`, with `snapLayoutsOnHoverEnabled` as the snapshot. */
+export function subscribeSnapLayoutsOnHover(onChange: () => void): () => void {
+  window.addEventListener(SNAP_PREF_EVENT, onChange);
+  window.addEventListener("storage", onChange);
+  return () => {
+    window.removeEventListener(SNAP_PREF_EVENT, onChange);
+    window.removeEventListener("storage", onChange);
+  };
+}
+
+export const getServerSnapLayoutsOnHover = () => false;
 
 export const minimizeWindow = () => desktopInvoke<void>("window_minimize");
 export const toggleMaximizeWindow = () => desktopInvoke<void>("window_toggle_maximize");

@@ -1,0 +1,17 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "capture",
+  "description": "The quick-capture popup (window `capture`, the production Vault origin only; it never loads local content that needs IPC) may hide itself, report a save and open the main window, and listen for events (capture-shown). Nothing else: none of the main window's commands (settings, window, downloads, sign-in, updates). Keep this list identical to CAPTURE_PERMISSIONS in src/capability.rs (a unit test checks it); debug builds grant the same list to the dev server at runtime, release builds never do.",
+  "local": false,
+  "remote": {
+    "urls": ["https://vault.ems-place.com/*"]
+  },
+  "windows": ["capture"],
+  "permissions": [
+    "allow-capture-hide",
+    "allow-capture-done",
+    "allow-capture-open-main",
+    "core:event:allow-listen",
+    "core:event:allow-unlisten"
+  ]
+}

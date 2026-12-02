@@ -10,6 +10,14 @@ fn main() {
             "window_close",
             "window_snap_layouts",
             "window_state",
+            "settings_get",
+            "settings_set",
+            "download_reveal",
+            "update_check",
+            "update_install",
+            "capture_hide",
+            "capture_done",
+            "capture_open_main",
         ]),
     ))
     .expect("failed to run tauri-build");

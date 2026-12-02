@@ -180,7 +180,10 @@ be scoped to this repo.
 - **Browse at `http://localhost:3000`**, not `127.0.0.1`: under `next dev`
   the latter serves HTML that never hydrates.
 - **Signing in locally**: dev login (`server/dev-auth.ts`) works outside
-  production; the e2e suite uses it (`e2e/support/global-setup.ts`).
+  production; the e2e suite uses it (`e2e/support/global-setup.ts`). A dev
+  login **deletes that user's other sessions**, so signing in as the dev owner
+  anywhere (a browser, the desktop shell) while the e2e suite runs logs the
+  suite out and every remaining spec times out on the login page.
 - **Before `npm run db:migrate`** back up the local database, which may lag
   behind migrations:
   `docker exec vault-postgres pg_dump -U vault vault > backups/local_$(date +%Y%m%d_%H%M%S).sql`

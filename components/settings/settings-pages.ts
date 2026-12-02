@@ -18,6 +18,8 @@ export type SettingsPage = {
   description: string;
   group: "core" | "extensions";
   icon?: SettingsIconKey;
+  /** Listed only inside the Windows desktop app (decided on the client). */
+  desktopOnly?: boolean;
   content: ReactNode;
 };
 
@@ -29,6 +31,7 @@ export type SettingsIconKey =
   | "snippets"
   | "files-assets"
   | "hotkeys"
+  | "desktop"
   | "core-features"
   | "extensions"
   | "advanced";

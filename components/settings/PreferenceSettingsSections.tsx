@@ -771,18 +771,25 @@ function SettingRow({
 export function ToggleControl({
   checked,
   onChange,
+  label,
+  disabled,
 }: {
   checked: boolean;
   onChange: (checked: boolean) => void;
+  /** Accessible name; the settings rows around it are not wired as labels. */
+  label?: string;
+  disabled?: boolean;
 }) {
   return (
     <button
       type="button"
       role="switch"
       aria-checked={checked}
+      aria-label={label}
+      disabled={disabled}
       onClick={() => onChange(!checked)}
       className={[
-        "relative h-6 w-11 shrink-0 rounded-full border transition",
+        "relative h-6 w-11 shrink-0 rounded-full border transition disabled:opacity-60",
         checked
           ? "border-primary bg-primary"
           : "border-border bg-muted",

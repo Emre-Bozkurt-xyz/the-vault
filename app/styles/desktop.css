@@ -203,6 +203,35 @@ html[data-desktop]:not(:has([data-tab-strip])) :is(.sticky.top-0, .sticky.top-px
   }
 }
 
+/* ---- Quick-capture popup (/desktop/capture) ------------------------------ */
+
+/* A 680x180 frameless window: no title bar, no caption buttons, no scrollbars.
+   Placed after the fallback-bar rules so equal specificity resolves here. */
+html[data-desktop]:has([data-capture-window]) {
+  --desktop-bar-h: 0px;
+}
+
+html[data-desktop]:has([data-capture-window]) .vault-fallback-titlebar {
+  display: none;
+}
+
+html:has([data-capture-window]),
+html:has([data-capture-window]) body {
+  overflow: hidden;
+}
+
+/* The popup is hidden right after a save, so its own toast would only flash
+   (and cover the field on an error, which it shows inline instead). In a
+   normal browser tab the toast still appears. */
+html[data-desktop]:has([data-capture-window]) [data-workspace-toast] {
+  display: none;
+}
+
+/* The `#document` picker opens inside a window only 180px tall. */
+[data-capture-window] [role="listbox"] {
+  max-height: 5.75rem;
+}
+
 /* ---- App manners: desktop shell ------------------------------------------ */
 
 /* No text selection on chrome. Document content, inputs and the editor are

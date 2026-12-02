@@ -254,6 +254,10 @@ pub fn handle_second_instance<R: Runtime>(app: &AppHandle<R>, argv: &[String]) {
             handle_link(app, arg);
         }
     }
+    // A login launch (`--hidden`) finding the app already running changes nothing.
+    if crate::startup::wants_hidden(argv.get(1..).unwrap_or_default()) {
+        return;
+    }
     crate::window_controls::focus_main_window(app);
 }
 

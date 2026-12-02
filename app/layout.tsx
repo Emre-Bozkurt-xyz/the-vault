@@ -5,10 +5,13 @@ import {
   Geist_Mono,
 } from "next/font/google";
 
+import { DesktopDownloadToasts } from "@/components/desktop/DesktopDownloadToasts";
 import { DesktopManners } from "@/components/desktop/DesktopManners";
+import { DesktopUpdatePrompt } from "@/components/desktop/DesktopUpdatePrompt";
 import { FallbackTitleBar } from "@/components/desktop/FallbackTitleBar";
 import { ServiceWorkerRegistrar } from "@/components/pwa/ServiceWorkerRegistrar";
 import { ThemeProvider } from "@/components/theme-provider";
+import { WorkspaceToast } from "@/components/workspace/WorkspaceToast";
 import { getSiteUrl } from "@/lib/site-url";
 
 import "katex/dist/katex.min.css";
@@ -89,6 +92,10 @@ export default function RootLayout({
         <DesktopManners />
         <FallbackTitleBar />
         <ThemeProvider>{children}</ThemeProvider>
+        {/* Root-level so share and public pages can toast too (downloads). */}
+        <WorkspaceToast />
+        <DesktopDownloadToasts />
+        <DesktopUpdatePrompt />
       </body>
     </html>
   );

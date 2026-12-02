@@ -1,6 +1,7 @@
 //! `app_info`. The other commands live with their feature (`auth.rs`:
-//! `sign_in_start`; `window_controls.rs`: `window_*`); the full list the remote
-//! origin may call is `capability::REMOTE_PERMISSIONS`. Every command is
+//! `sign_in_start`; `window_controls.rs`: `window_*`; `settings.rs`,
+//! `capture.rs`, `downloads.rs`, `updates.rs`); the lists the remote origin may
+//! call, per window, are in `capability.rs`. Every command is
 //! reachable from the production origin, so none may take a path, run a
 //! program or open a URL the page chooses (plan §4.3, §13).
 

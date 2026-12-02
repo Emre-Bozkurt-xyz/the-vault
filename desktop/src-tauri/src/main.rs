@@ -1,17 +1,25 @@
 // No console window in release builds.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod accelerator;
 mod auth;
 mod capability;
+mod capture;
 mod commands;
 mod config;
+mod downloads;
 mod navigation;
+mod settings;
+mod shortcut;
+mod startup;
+mod tray;
+mod updates;
 mod user_agent;
 mod window_controls;
 
 use navigation::{Decision, Guard};
-use tauri::webview::NewWindowResponse;
-use tauri::{AppHandle, Manager, Runtime, Url, WebviewWindowBuilder};
+use tauri::webview::{NewWindowResponse, PermissionKind, PermissionResponse};
+use tauri::{AppHandle, Manager, Runtime, Url, WebviewWindowBuilder, WindowEvent};
 use tauri_plugin_deep_link::DeepLinkExt;
 use tauri_plugin_opener::OpenerExt;
 use tauri_plugin_window_state::StateFlags;
@@ -47,18 +55,35 @@ fn main() {
             auth::handle_second_instance(app, &argv)
         }))
         .plugin(
-            // Not VISIBLE or DECORATIONS: visibility belongs to the app (tray,
-            // slice 4) and a saved `decorated: true` would bring the native
-            // title bar back.
+            // Not VISIBLE or DECORATIONS: visibility belongs to the app (tray)
+            // and a saved `decorated: true` would bring the native title bar
+            // back. The capture popup is placed on every show instead.
             tauri_plugin_window_state::Builder::default()
                 .with_state_flags(StateFlags::SIZE | StateFlags::POSITION | StateFlags::MAXIMIZED)
+                .with_denylist(&[capture::CAPTURE_WINDOW])
                 .build(),
         )
         .plugin(tauri_plugin_deep_link::init())
         .plugin(tauri_plugin_opener::init())
+        // Used from Rust only (the tray hint). Remote content is granted none
+        // of these plugins' commands.
+        .plugin(tauri_plugin_notification::init())
+        .plugin(
+            tauri_plugin_autostart::Builder::new()
+                .arg(startup::HIDDEN_ARG)
+                .build(),
+        )
+        .plugin(tauri_plugin_global_shortcut::Builder::new().build())
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .manage(Target(target.clone()))
         .manage(auth::SignIn::default())
         .manage(window_controls::StateTracker::default())
+        .manage(window_controls::Quitting::default())
+        .manage(window_controls::LastBlur::default())
+        .manage(capture::CaptureState::default())
+        .manage(shortcut::Registered::default())
+        .manage(downloads::Downloads::default())
+        .manage(updates::PendingUpdate::default())
         .invoke_handler(tauri::generate_handler![
             commands::app_info,
             auth::sign_in_start,
@@ -67,12 +92,34 @@ fn main() {
             window_controls::window_close,
             window_controls::window_snap_layouts,
             window_controls::window_state,
+            settings::settings_get,
+            settings::settings_set,
+            capture::capture_hide,
+            capture::capture_done,
+            capture::capture_open_main,
+            downloads::download_reveal,
+            updates::update_check,
+            updates::update_install,
         ])
         .setup(move |app| {
-            register_scheme(app.handle());
+            let handle = app.handle();
+            app.manage(settings::SettingsStore::load(settings::settings_path(handle)));
+            register_scheme(handle);
             #[cfg(debug_assertions)]
             grant_debug_target(app, &target)?;
-            create_main_window(app.handle(), target)?;
+            startup::refresh(handle);
+            let hidden = startup::start_hidden(handle);
+            create_main_window(handle, target, hidden)?;
+            if let Err(err) = tray::create(handle) {
+                // Without a tray a hidden window could never come back.
+                eprintln!("[vault] could not create the tray icon: {err}");
+                handle.state::<settings::SettingsStore>().update(|s| s.close_to_tray = false);
+                window_controls::focus_main_window(handle);
+            }
+            shortcut::apply(handle);
+            capture::preload(handle);
+            #[cfg(not(debug_assertions))]
+            updates::check_after_launch(handle);
             Ok(())
         })
         .run(context)
@@ -93,25 +140,21 @@ fn register_scheme<R: Runtime>(app: &AppHandle<R>) {
     }
 }
 
-/// Builds the main window from its `tauri.conf.json` entry (`create: false`
-/// there, because the navigation hooks can only be attached in code).
-fn create_main_window<R: Runtime>(app: &AppHandle<R>, target: Url) -> tauri::Result<()> {
-    let config = app
-        .config()
-        .app
-        .windows
-        .iter()
-        .find(|w| w.label == MAIN_WINDOW)
-        .expect("tauri.conf.json defines the main window")
-        .clone();
+/// What every shell window gets (main and capture): the `data-desktop`
+/// marker, the navigation guard (only the target origin and the splash load
+/// in the app; other web links go to the system browser, anything else is
+/// dropped), no second windows, and native downloads.
+pub(crate) fn shell_hooks<'a, R: Runtime, M: Manager<R>>(
+    builder: WebviewWindowBuilder<'a, R, M>,
+    app: &AppHandle<R>,
+    target: Url,
+) -> WebviewWindowBuilder<'a, R, M> {
     let version = app.package_info().version.to_string();
+    let downloads_origin = target.origin();
     let guard = Guard::new(target);
     let nav_app = app.clone();
     let popup_app = app.clone();
-
-    let window = WebviewWindowBuilder::from_config(app, &config)?
-        // The taskbar and Alt+Tab name: "Vault", or "Vault Dev" for debug builds.
-        .title(app.package_info().name.clone())
+    builder
         .initialization_script(
             include_str!("desktop_marker.js").replace("__VAULT_DESKTOP_VERSION__", &version),
         )
@@ -123,12 +166,43 @@ fn create_main_window<R: Runtime>(app: &AppHandle<R>, target: Url) -> tauri::Res
             }
             Decision::Block => false,
         })
-        // window.open and target="_blank" never get a second app window (plan D7).
+        // window.open and target="_blank" never get another app window (plan D7).
         .on_new_window(move |url, _features| {
             open_externally(&popup_app, &url);
             NewWindowResponse::Deny
         })
-        .build()?;
+        .on_download(downloads::handle)
+        // The site's bulk download is a run of plain downloads; without this
+        // WebView2 stops after the first and asks "Download multiple files?".
+        // Only for the Vault origin; every other permission keeps WebView2's
+        // default handling.
+        .on_permission_request(move |webview, kind| {
+            let on_target = webview.url().is_ok_and(|url| url.origin() == downloads_origin);
+            if kind == PermissionKind::AutomaticDownloads && on_target {
+                PermissionResponse::Allow
+            } else {
+                PermissionResponse::Default
+            }
+        })
+}
+
+/// Builds the main window from its `tauri.conf.json` entry (`create: false`
+/// there, because the navigation hooks can only be attached in code).
+fn create_main_window<R: Runtime>(app: &AppHandle<R>, target: Url, hidden: bool) -> tauri::Result<()> {
+    let config = app
+        .config()
+        .app
+        .windows
+        .iter()
+        .find(|w| w.label == MAIN_WINDOW)
+        .expect("tauri.conf.json defines the main window")
+        .clone();
+    let version = app.package_info().version.to_string();
+
+    let builder = WebviewWindowBuilder::from_config(app, &config)?
+        // The taskbar and Alt+Tab name: "Vault", or "Vault Dev" for debug builds.
+        .title(app.package_info().name.clone());
+    let window = shell_hooks(builder, app, target).build()?;
 
     #[cfg(windows)]
     {
@@ -136,11 +210,21 @@ fn create_main_window<R: Runtime>(app: &AppHandle<R>, target: Url) -> tauri::Res
         window_controls::subclass::install(&window);
     }
     window_controls::track_state(&window);
+    window_controls::track_blur(&window);
+    let handle = window.clone();
+    window.on_window_event(move |event| {
+        if let WindowEvent::CloseRequested { api, .. } = event {
+            window_controls::handle_close_request(&handle, api);
+        }
+    });
 
     // The window starts hidden so the window-state plugin can restore its
-    // geometry (during `build`) before anything is on screen.
-    window.show()?;
-    window.set_focus()?;
+    // geometry (during `build`) before anything is on screen. A login launch
+    // (`--hidden`) leaves it in the tray.
+    if !hidden {
+        window.show()?;
+        window.set_focus()?;
+    }
     Ok(())
 }
 
@@ -171,7 +255,8 @@ fn ensure_dev_identity<R: Runtime>(context: &mut tauri::Context<R>) {
 }
 
 /// Debug builds only: gives the dev server (or a `VAULT_DESKTOP_URL` override)
-/// the same grant production has in `capabilities/main.json`. Done at runtime
+/// the same grants production has in `capabilities/main.json` and
+/// `capabilities/capture.json`, each for its own window. Done at runtime
 /// so the grant does not exist in a release binary at all.
 #[cfg(debug_assertions)]
 fn grant_debug_target<R: Runtime, M: Manager<R>>(manager: &M, target: &Url) -> tauri::Result<()> {
@@ -179,14 +264,22 @@ fn grant_debug_target<R: Runtime, M: Manager<R>>(manager: &M, target: &Url) -> t
     if target.origin() == production.origin() {
         return Ok(());
     }
-    let capability = capability::REMOTE_PERMISSIONS.iter().fold(
-        tauri::ipc::CapabilityBuilder::new("debug-target")
-            .remote(format!("{}/*", target.origin().ascii_serialization()))
-            .local(false)
-            .window(MAIN_WINDOW),
-        |builder, permission| builder.permission(*permission),
-    );
-    manager.add_capability(capability)
+    let remote = format!("{}/*", target.origin().ascii_serialization());
+    let grant = |id: &str, window: &str, permissions: &[&str]| {
+        permissions.iter().fold(
+            tauri::ipc::CapabilityBuilder::new(id)
+                .remote(remote.clone())
+                .local(false)
+                .window(window),
+            |builder, permission| builder.permission(*permission),
+        )
+    };
+    manager.add_capability(grant("debug-target", MAIN_WINDOW, capability::REMOTE_PERMISSIONS))?;
+    manager.add_capability(grant(
+        "debug-target-capture",
+        capture::CAPTURE_WINDOW,
+        capability::CAPTURE_PERMISSIONS,
+    ))
 }
 
 /// Debug builds only: the splash's CSP (`tauri.conf.json`) lets it reach

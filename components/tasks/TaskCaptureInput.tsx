@@ -25,10 +25,13 @@ export function TaskCaptureInput({
   size = "panel",
   autoFocus = false,
   onCaptured,
+  onFailed,
 }: {
   size?: "panel" | "dialog";
   autoFocus?: boolean;
   onCaptured?: () => void;
+  /** The save was refused or failed; the field keeps its text. */
+  onFailed?: (error: string) => void;
 }) {
   const [text, setText] = useState("");
   const [target, setTarget] = useState<{ id: string; title: string } | null>(null);
@@ -64,6 +67,8 @@ export function TaskCaptureInput({
       setText("");
       setTarget(null);
       onCaptured?.();
+    } else {
+      onFailed?.(result.error);
     }
     inputRef.current?.focus();
   };

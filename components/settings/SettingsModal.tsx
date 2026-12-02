@@ -1,12 +1,13 @@
 "use client";
 
-import { useState, type ReactNode } from "react";
+import { useMemo, useState, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import {
   Blocks,
   FileImage,
   Keyboard,
   MonitorCog,
+  MonitorSmartphone,
   Paintbrush,
   Settings2,
   SlidersHorizontal,
@@ -15,6 +16,7 @@ import {
   Wrench,
 } from "lucide-react";
 
+import { useIsDesktop } from "@/components/desktop/use-desktop";
 import { SettingsNavigationContext } from "@/components/settings/settings-navigation";
 import type {
   SettingsIconKey,
@@ -37,6 +39,7 @@ const icons: Record<SettingsIconKey, typeof UserRound> = {
   snippets: Sparkles,
   "files-assets": FileImage,
   hotkeys: Keyboard,
+  desktop: MonitorSmartphone,
   "core-features": Settings2,
   extensions: Blocks,
   advanced: Wrench,
@@ -60,7 +63,7 @@ type SettingsModalProps = {
 };
 
 export function SettingsModal({
-  pages,
+  pages: allPages,
   status = "ready",
   defaultPageId,
   activePageId: controlledPageId,
@@ -70,6 +73,11 @@ export function SettingsModal({
   closeHref,
 }: SettingsModalProps) {
   const router = useRouter();
+  const isDesktop = useIsDesktop();
+  const pages = useMemo(
+    () => (isDesktop ? allPages : allPages.filter((candidate) => !candidate.desktopOnly)),
+    [allPages, isDesktop],
+  );
   const [uncontrolledOpen, setUncontrolledOpen] = useState(true);
   const [uncontrolledPageId, setUncontrolledPageId] = useState(
     defaultPageId ?? pages[0]?.id ?? "",

@@ -1,0 +1,170 @@
+name: Desktop release
+
+# Builds the Windows desktop shell (desktop/, Tauri v2) on a GitHub-hosted runner.
+#   - Push a tag `desktop-v<version>` (e.g. desktop-v0.1.0): builds the NSIS installer and
+#     creates a DRAFT GitHub Release with the installer, its .sig and latest.json attached.
+#     The owner publishes the draft by hand; the updater only sees published releases.
+#   - Run it manually (workflow_dispatch): dry run. Builds and uploads the installer as a
+#     workflow artifact; no release, no tag needed.
+# Unrelated to deploy.yml: that workflow only runs on pushes to master that touch the web
+# app's paths, and neither this file nor a desktop-v* tag matches them.
+
+on:
+  push:
+    tags:
+      - "desktop-v*"
+  workflow_dispatch:
+
+concurrency:
+  group: desktop-release-${{ github.ref }}
+  cancel-in-progress: false
+
+# Least privilege: read by default; only the build job may write (create the draft release).
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build Windows installer
+    runs-on: windows-latest
+    timeout-minutes: 60
+    permissions:
+      contents: write
+    env:
+      # Cargo's .cargo/config.toml sets target-dir = "../../../vault-desktop-target", which on a
+      # runner resolves to D:\a\<repo>\vault-desktop-target, one level ABOVE the checkout
+      # (GITHUB_WORKSPACE is D:\a\<repo>\<repo>). That works for building but sits outside the
+      # workspace where the cache step does not look. The env var wins over the config file
+      # (cargo, the Tauri CLI and tauri-action all honour it), so pin the target inside the
+      # workspace, at a path that is already gitignored and that rust-cache caches by default.
+      CARGO_TARGET_DIR: ${{ github.workspace }}\desktop\src-tauri\target
+      CARGO_TERM_COLOR: always
+    defaults:
+      run:
+        shell: bash
+
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Node
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "22" # same major as the web app's Dockerfile
+          cache: npm
+          cache-dependency-path: desktop/package-lock.json
+
+      - name: Check the tag matches the app version
+        id: version
+        env:
+          REF_TYPE: ${{ github.ref_type }}
+          REF_NAME: ${{ github.ref_name }}
+        working-directory: desktop
+        run: |
+          set -euo pipefail
+          # Version the app declares: tauri.conf.json "version" if set (it overrides),
+          # otherwise Cargo.toml's [package] version, which is what Tauri falls back to.
+          APP_VERSION="$(node -e '
+            const fs = require("fs");
+            const conf = JSON.parse(fs.readFileSync("src-tauri/tauri.conf.json", "utf8"));
+            const cargo = fs.readFileSync("src-tauri/Cargo.toml", "utf8");
+            const m = cargo.match(/^version\s*=\s*"([^"]+)"/m);
+            const v = conf.version || (m && m[1]);
+            if (!v) { console.error("No app version found"); process.exit(1); }
+            process.stdout.write(v);
+          ')"
+          echo "app_version=$APP_VERSION" >> "$GITHUB_OUTPUT"
+          echo "App version: $APP_VERSION"
+
+          if [ "$REF_TYPE" = "tag" ]; then
+            TAG_VERSION="${REF_NAME#desktop-v}"
+            if [ "$TAG_VERSION" != "$APP_VERSION" ]; then
+              echo "::error::Tag '$REF_NAME' is version $TAG_VERSION but the app is version $APP_VERSION. Bump desktop/src-tauri/Cargo.toml (and tauri.conf.json / desktop/package.json if they carry a version), commit, then tag again."
+              exit 1
+            fi
+          else
+            echo "Not a tag run (dry run); skipping the tag comparison."
+          fi
+
+      - name: Check the updater signing key is set
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+        run: |
+          # The password secret may legitimately be empty; the key itself may not be.
+          if [ -z "$TAURI_SIGNING_PRIVATE_KEY" ]; then
+            echo "::error::Secret TAURI_SIGNING_PRIVATE_KEY is not set. Without it the installer's .sig and latest.json cannot be produced."
+            exit 1
+          fi
+
+      - name: Set up Rust (stable)
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+          rustc --version
+          cargo --version
+
+      - name: Cache Rust build
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: desktop/src-tauri # target dir = CARGO_TARGET_DIR above, rust-cache's default
+
+      - name: Install desktop dependencies
+        working-directory: desktop
+        run: npm ci
+
+      # Windows code signing (Authenticode) is deliberately absent for now (plan D3: the
+      # installer ships unsigned, one SmartScreen click-through). When it is added, configure
+      # bundle.windows.signCommand (or certificateThumbprint) in tauri.conf.json and put the
+      # certificate / signing-service credentials in secrets here, before the build step.
+      # This is separate from the updater key below, which only signs update payloads.
+      - name: Build installer and (on a tag) draft the release
+        id: tauri
+        uses: tauri-apps/tauri-action@1deb371b0cd8bd54025b384f1cd735e725c4060f # v1.0.0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          # Updater signing key. The key has an empty password, so the secret may be unset.
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        with:
+          # Runs `npm run tauri build` inside desktop/. Release builds never pass the
+          # tauri.dev.conf.json overlay (only the dev scripts do), so this is the real app:
+          # identifier com.ems-place.vault, scheme vault://.
+          projectPath: desktop
+          # Tag runs: create or reuse the release for this tag and attach everything.
+          # Dry runs (no tag): tagName is empty, so no release and no latest.json; the
+          # installer is kept as a workflow artifact instead.
+          tagName: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
+          releaseName: Vault for Windows ${{ steps.version.outputs.app_version }}
+          releaseBody: |
+            Windows installer for the Vault desktop app. It installs for your user only and is
+            not code-signed yet, so Windows SmartScreen asks you to choose More info, then
+            Run anyway. Existing installs update themselves once this release is published.
+          generateReleaseNotes: true
+          releaseDraft: true
+          prerelease: false
+          uploadUpdaterJson: true
+          updaterJsonPreferNsis: true
+          uploadUpdaterSignatures: true
+          uploadWorkflowArtifacts: ${{ github.ref_type != 'tag' }}
+
+      - name: Check the draft release has everything the updater needs
+        if: github.ref_type == 'tag'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_ID: ${{ steps.tauri.outputs.releaseId }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          # A draft is not reachable by tag name, so look it up by id.
+          ASSETS="$(gh api "repos/$REPO/releases/$RELEASE_ID" --jq '.assets[].name')"
+          echo "$ASSETS"
+          missing=0
+          for pattern in '-setup\.exe$' '-setup\.exe\.sig$' '^latest\.json$'; do
+            if ! echo "$ASSETS" | grep -Eq "$pattern"; then
+              echo "::error::Release is missing an asset matching $pattern"
+              missing=1
+            fi
+          done
+          exit "$missing"

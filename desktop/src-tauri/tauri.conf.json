@@ -41,11 +41,21 @@
       "desktop": {
         "schemes": ["vault"]
       }
+    },
+    "updater": {
+      "endpoints": [
+        "https://github.com/Emre-Bozkurt-xyz/the-vault/releases/latest/download/latest.json"
+      ],
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IEQyMzA2N0UxMDg1REJFMkQKUldRdHZsMEk0V2N3MHJRdGpVOTJoSml0bVc1L1ZkZmd5QmlTU0IvN3dNdFc0TjUyNi9ya3NOc2UK",
+      "windows": {
+        "installMode": "passive"
+      }
     }
   },
   "bundle": {
     "active": true,
     "targets": ["nsis"],
+    "createUpdaterArtifacts": true,
     "icon": [
       "icons/32x32.png",
       "icons/128x128.png",

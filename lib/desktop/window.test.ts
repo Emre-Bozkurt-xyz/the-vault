@@ -123,3 +123,35 @@ describe("window state store", () => {
     off();
   });
 });
+
+describe("snap layouts preference", () => {
+  it("round-trips the localStorage flag and notifies subscribers", async () => {
+    const store = new Map<string, string>();
+    const listeners = new Set<() => void>();
+    vi.stubGlobal("window", {
+      localStorage: {
+        getItem: (k: string) => store.get(k) ?? null,
+        setItem: (k: string, v: string) => void store.set(k, v),
+        removeItem: (k: string) => void store.delete(k),
+      },
+      addEventListener: (_: string, l: () => void) => listeners.add(l),
+      removeEventListener: (_: string, l: () => void) => listeners.delete(l),
+      dispatchEvent: () => {
+        for (const l of [...listeners]) l();
+        return true;
+      },
+    });
+    const w = await load();
+    expect(w.snapLayoutsOnHoverEnabled()).toBe(false);
+    const changed = vi.fn();
+    const off = w.subscribeSnapLayoutsOnHover(changed);
+    w.setSnapLayoutsOnHover(true);
+    expect(store.get(w.SNAP_ON_HOVER_STORAGE_KEY)).toBe("1");
+    expect(w.snapLayoutsOnHoverEnabled()).toBe(true);
+    w.setSnapLayoutsOnHover(false);
+    expect(store.has(w.SNAP_ON_HOVER_STORAGE_KEY)).toBe(false);
+    expect(changed).toHaveBeenCalledTimes(2);
+    off();
+    expect(w.getServerSnapLayoutsOnHover()).toBe(false);
+  });
+});

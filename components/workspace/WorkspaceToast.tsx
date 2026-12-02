@@ -9,7 +9,11 @@ import {
 } from "@/lib/workspace-toast";
 import { cn } from "@/lib/utils";
 
-/** Renders `showWorkspaceToast` messages at the bottom of the workspace. */
+/**
+ * Renders `showWorkspaceToast` messages at the bottom of the page. Mounted by
+ * the root layout (not the workspace shell) so share and public pages can toast
+ * too: the desktop app's download notices land there.
+ */
 export function WorkspaceToast() {
   const [toast, setToast] = useState<(WorkspaceToastDetail & { id: number }) | null>(null);
   const [busy, setBusy] = useState(false);
@@ -36,6 +40,7 @@ export function WorkspaceToast() {
   return (
     <div
       role="status"
+      data-workspace-toast
       aria-live="polite"
       className={cn(
         "fixed bottom-16 left-1/2 z-[90] flex max-w-[min(32rem,calc(100vw-2rem))] -translate-x-1/2 items-center gap-3 rounded-lg border border-border/80 bg-popover px-3 py-2 text-sm text-popover-foreground shadow-lg md:bottom-6",

@@ -4,7 +4,9 @@
 //! handling; resizing from the edges is native (tao keeps the resize frame of
 //! an undecorated window that has a shadow).
 
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
+use std::time::{Duration, Instant};
 
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, EventTarget, Manager, Runtime, WebviewWindow, WindowEvent};
@@ -109,10 +111,99 @@ pub fn window_close<R: Runtime>(window: WebviewWindow<R>) {
     close_window(&window);
 }
 
-/// What the close button does. Slice 4 makes this hide to the tray (D5);
-/// for now closing the only window quits the app.
+/// What the close button does: a normal close request, which
+/// `handle_close_request` turns into hide-to-tray or quit (D5), exactly as
+/// for Alt+F4 or the taskbar's Close window.
 pub fn close_window<R: Runtime>(window: &WebviewWindow<R>) {
     log_err("close", window.close());
+}
+
+/// Set by Quit Vault, so no close request on the way out is turned into a hide.
+#[derive(Default)]
+pub struct Quitting(AtomicBool);
+
+/// Quits the app (tray: Quit Vault). Never swallowed by close-to-tray.
+pub fn quit<R: Runtime>(app: &AppHandle<R>) {
+    app.state::<Quitting>().0.store(true, Ordering::SeqCst);
+    app.exit(0);
+}
+
+/// The main window's close requests: hide to the tray when `closeToTray` is
+/// on (showing the one-time hint the first time), otherwise quit.
+pub fn handle_close_request<R: Runtime>(window: &WebviewWindow<R>, api: &tauri::CloseRequestApi) {
+    let app = window.app_handle();
+    if app.state::<Quitting>().0.load(Ordering::SeqCst) {
+        return;
+    }
+    let store = app.state::<crate::settings::SettingsStore>();
+    if !store.get().close_to_tray {
+        quit(app);
+        return;
+    }
+    api.prevent_close();
+    log_err("hide", window.hide());
+    if !store.get().tray_hint_shown {
+        store.update(|s| s.tray_hint_shown = true);
+        show_tray_hint(app);
+    }
+}
+
+/// The one-time Windows notification after the first hide to the tray.
+fn show_tray_hint<R: Runtime>(app: &AppHandle<R>) {
+    use tauri_plugin_notification::NotificationExt;
+    let result = app
+        .notification()
+        .builder()
+        .title(app.package_info().name.clone())
+        .body("Vault is still running. Find it in the tray; change this in Settings → Desktop app.")
+        .show();
+    if let Err(err) = result {
+        eprintln!("[vault] could not show the tray notification: {err}");
+    }
+}
+
+/// When the main window last lost focus. Clicking the tray icon takes focus
+/// from the window before the click arrives, so "was it focused?" has to look
+/// a moment back.
+#[derive(Default)]
+pub struct LastBlur(Mutex<Option<Instant>>);
+
+const TRAY_CLICK_GRACE: Duration = Duration::from_millis(600);
+
+/// Records focus changes of the main window (for `toggle_main_window`).
+pub fn track_blur<R: Runtime>(window: &WebviewWindow<R>) {
+    let handle = window.clone();
+    window.on_window_event(move |event| {
+        if let WindowEvent::Focused(false) = event {
+            *handle.state::<LastBlur>().0.lock().unwrap_or_else(|e| e.into_inner()) = Some(Instant::now());
+        }
+    });
+}
+
+/// Whether the main window counts as in front for a tray click: visible, not
+/// minimized, and focused now or until just before the click.
+pub fn main_window_in_front<R: Runtime>(app: &AppHandle<R>) -> bool {
+    let Some(window) = app.get_webview_window(crate::MAIN_WINDOW) else { return false };
+    if !window.is_visible().unwrap_or(false) || window.is_minimized().unwrap_or(false) {
+        return false;
+    }
+    if window.is_focused().unwrap_or(false) {
+        return true;
+    }
+    let last = *app.state::<LastBlur>().0.lock().unwrap_or_else(|e| e.into_inner());
+    last.is_some_and(|at| at.elapsed() < TRAY_CLICK_GRACE)
+}
+
+/// Tray left click: hide the main window if it is in front, else show it.
+/// `in_front` is sampled when the button goes down.
+pub fn toggle_main_window<R: Runtime>(app: &AppHandle<R>, in_front: bool) {
+    if in_front {
+        if let Some(window) = app.get_webview_window(crate::MAIN_WINDOW) {
+            log_err("hide", window.hide());
+        }
+    } else {
+        focus_main_window(app);
+    }
 }
 
 /// Opens the Windows 11 snap-layout flyout for this window, which Windows only
@@ -187,7 +278,7 @@ pub mod subclass {
         // it (setup runs on the main thread); the procedure holds no state.
         let ok = unsafe { SetWindowSubclass(hwnd.0, Some(subclass_proc), SUBCLASS_ID, 0) };
         if ok == 0 {
-            eprintln!("[vault] could not subclass the main window");
+            eprintln!("[vault] could not subclass the {} window", window.label());
         }
     }
 

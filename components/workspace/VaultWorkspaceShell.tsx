@@ -37,7 +37,7 @@ import {
 } from "@/components/workspace/WorkspaceCommandPalette";
 import { WorkspaceTabBar } from "@/components/workspace/WorkspaceTabBar";
 import { useScrollMemory } from "@/components/workspace/use-scroll-memory";
-import { WorkspaceToast } from "@/components/workspace/WorkspaceToast";
+import { CaptureSavedRefresh } from "@/components/desktop/CaptureSavedRefresh";
 import { LiveTaskEvents } from "@/components/tasks/LiveTaskEvents";
 import { MoveTasksDialogHost } from "@/components/tasks/MoveTasksDialog";
 import { QuickAddTaskDialogHost } from "@/components/tasks/QuickAddTaskDialog";
@@ -562,10 +562,10 @@ export function VaultWorkspaceShell({
       ) : null}
 
       <WorkspaceCommandPalette />
-      <WorkspaceToast />
       {tasksEnabled ? (
         <>
           <LiveTaskEvents />
+          <CaptureSavedRefresh />
           <MoveTasksDialogHost />
           <QuickAddTaskDialogHost />
         </>

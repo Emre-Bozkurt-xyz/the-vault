@@ -1,6 +1,7 @@
 "use client";
 
 import { AccountSettingsSection } from "@/components/settings/AccountSettingsSection";
+import { DesktopSettingsSection } from "@/components/settings/DesktopSettingsSection";
 import { ExtensionBrowserSection } from "@/components/settings/ExtensionBrowserSection";
 import { ExtensionSettingsPage } from "@/components/settings/ExtensionSettingsPage";
 import {
@@ -99,6 +100,15 @@ export function buildSettingsPagesFromData(data: SettingsData): SettingsPage[] {
       group: "core",
       icon: "hotkeys",
       content: <HotkeysSettingsSection preferences={preferences.hotkeys} />,
+    },
+    {
+      id: "desktop",
+      label: "Desktop app",
+      description: "Tray, launch at login, quick capture and updates for the Windows app.",
+      group: "core",
+      icon: "desktop",
+      desktopOnly: true,
+      content: <DesktopSettingsSection />,
     },
     {
       id: "core-features",
