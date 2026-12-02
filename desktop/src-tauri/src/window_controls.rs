@@ -125,6 +125,10 @@ pub struct Quitting(AtomicBool);
 /// Quits the app (tray: Quit Vault). Never swallowed by close-to-tray.
 pub fn quit<R: Runtime>(app: &AppHandle<R>) {
     app.state::<Quitting>().0.store(true, Ordering::SeqCst);
+    // A downloaded update installs now; on success the process ends here.
+    if crate::updates::install_on_quit(app) {
+        return;
+    }
     app.exit(0);
 }
 
@@ -219,6 +223,7 @@ pub fn window_snap_layouts<R: Runtime>(window: WebviewWindow<R>) {
 
 /// Shows, un-minimizes and focuses the main window.
 pub fn focus_main_window<R: Runtime>(app: &AppHandle<R>) {
+    app.state::<crate::updates::Schedule>().window_shown();
     if let Some(window) = app.get_webview_window(crate::MAIN_WINDOW) {
         let _ = window.unminimize();
         let _ = window.show();

@@ -1,6 +1,10 @@
 /**
- * App updates (docs/27_DESKTOP_APP_PLAN.md §11). The shell checks on launch and
- * announces a find with `update-available`; Settings can also ask on demand.
+ * App updates (docs/27_DESKTOP_APP_PLAN.md §11). The shell checks in the
+ * background (at launch, hourly, and when the window comes back from the tray),
+ * downloads what it finds and announces it with `update-ready`, or with
+ * `update-available` when the download failed (and from shells before 0.1.3,
+ * which only checked at launch). A ready update also installs when Vault is
+ * quit. Settings can check on demand.
  */
 
 import { desktopInvoke, desktopListen } from "./bridge";
@@ -13,6 +17,7 @@ export interface UpdateCheckResult {
 }
 
 export const UPDATE_AVAILABLE_EVENT = "update-available";
+export const UPDATE_READY_EVENT = "update-ready";
 
 function text(value: unknown): string | null {
   return typeof value === "string" && value.trim() ? value : null;
@@ -30,11 +35,19 @@ export async function checkForUpdate(): Promise<UpdateCheckResult | null> {
   };
 }
 
-/** Downloads, installs and restarts. May never return. */
+/** Installs (downloading first unless the shell already has it) and restarts. May never return. */
 export const installUpdate = () => desktopInvoke<null>("update_install");
 
 export function onUpdateAvailable(handler: (version: string) => void): () => void {
   return desktopListen<{ version?: unknown }>(UPDATE_AVAILABLE_EVENT, (payload) => {
+    const version = text(payload?.version);
+    if (version) handler(version);
+  });
+}
+
+/** A new version is downloaded and verified: restarting installs it. */
+export function onUpdateReady(handler: (version: string) => void): () => void {
+  return desktopListen<{ version?: unknown }>(UPDATE_READY_EVENT, (payload) => {
     const version = text(payload?.version);
     if (version) handler(version);
   });

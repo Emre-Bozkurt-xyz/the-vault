@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { checkForUpdate, installUpdate, onUpdateAvailable } from "@/lib/desktop/updates";
+import { checkForUpdate, installUpdate, onUpdateAvailable, onUpdateReady } from "@/lib/desktop/updates";
 import { hideCapture, finishCapture, openMainFromCapture, onCaptureSaved, onCaptureShown } from "@/lib/desktop/capture";
 
 afterEach(() => vi.unstubAllGlobals());
@@ -43,6 +43,19 @@ describe("updates", () => {
     shell.emit("update-available", { version: "1.2.3" });
     shell.emit("update-available", {});
     expect(seen).toEqual(["1.2.3"]);
+  });
+
+  it("hears update-ready (downloaded in the background) separately", async () => {
+    const shell = stubShell();
+    const ready: string[] = [];
+    const available: string[] = [];
+    onUpdateReady((v) => ready.push(v));
+    onUpdateAvailable((v) => available.push(v));
+    await Promise.resolve();
+    shell.emit("update-ready", { version: "0.1.3" });
+    shell.emit("update-ready", { version: " " });
+    expect(ready).toEqual(["0.1.3"]);
+    expect(available).toEqual([]);
   });
 });
 

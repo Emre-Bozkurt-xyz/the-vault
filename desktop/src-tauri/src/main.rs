@@ -25,6 +25,9 @@ use tauri_plugin_opener::OpenerExt;
 use tauri_plugin_window_state::StateFlags;
 
 pub const MAIN_WINDOW: &str = "main";
+/// What the window-state plugin saves for the main window (also saved by hand
+/// before an update installer ends the process).
+pub const WINDOW_STATE_FLAGS: StateFlags = StateFlags::SIZE.union(StateFlags::POSITION).union(StateFlags::MAXIMIZED);
 
 /// Debug builds' identity (`tauri.dev.conf.json`): its own single-instance
 /// lock, WebView2 profile, window-state file and deep-link scheme, so a debug
@@ -59,7 +62,7 @@ fn main() {
             // and a saved `decorated: true` would bring the native title bar
             // back. The capture popup is placed on every show instead.
             tauri_plugin_window_state::Builder::default()
-                .with_state_flags(StateFlags::SIZE | StateFlags::POSITION | StateFlags::MAXIMIZED)
+                .with_state_flags(WINDOW_STATE_FLAGS)
                 .with_denylist(&[capture::CAPTURE_WINDOW])
                 .build(),
         )
@@ -84,6 +87,8 @@ fn main() {
         .manage(shortcut::Registered::default())
         .manage(downloads::Downloads::default())
         .manage(updates::PendingUpdate::default())
+        .manage(updates::ReadyUpdate::default())
+        .manage(updates::Schedule::default())
         .invoke_handler(tauri::generate_handler![
             commands::app_info,
             auth::sign_in_start,
@@ -120,7 +125,7 @@ fn main() {
             shortcut::apply(handle);
             capture::preload(handle);
             #[cfg(not(debug_assertions))]
-            updates::check_after_launch(handle);
+            updates::run_in_background(handle);
             Ok(())
         })
         .run(context)

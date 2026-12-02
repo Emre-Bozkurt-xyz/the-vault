@@ -2,62 +2,80 @@
 
 import { useEffect } from "react";
 
-import { installUpdate, onUpdateAvailable } from "@/lib/desktop/updates";
+import { installUpdate, onUpdateAvailable, onUpdateReady } from "@/lib/desktop/updates";
 import { showWorkspaceToast } from "@/lib/workspace-toast";
 
-// Once per app run: the shell checks once at launch, but a page reload in the
-// same run would otherwise ask again after the user dismissed it.
+// What this app run has already shown ("ready:0.1.3"): the shell announces a
+// version once per run, but a page reload would otherwise show it again after
+// the user dismissed it.
 const SHOWN_KEY = "vault:desktop-update-prompted";
 
-function alreadyPrompted(): boolean {
+let shownThisLoad: string | null = null;
+
+function alreadyShown(key: string): boolean {
+  if (shownThisLoad === key) return true;
   try {
-    return window.sessionStorage.getItem(SHOWN_KEY) === "1";
+    return window.sessionStorage.getItem(SHOWN_KEY) === key;
   } catch {
     return false;
   }
 }
 
-function markPrompted() {
+function markShown(key: string) {
+  shownThisLoad = key;
   try {
-    window.sessionStorage.setItem(SHOWN_KEY, "1");
+    window.sessionStorage.setItem(SHOWN_KEY, key);
   } catch {
-    // Falls back to the in-memory flag below.
+    // The in-memory flag above still covers this page load.
   }
 }
 
-let promptedThisLoad = false;
+async function install() {
+  await installUpdate();
+  // Only reached when the shell did not restart: the install failed.
+  showWorkspaceToast({
+    message: "The update didn't install. Try again from Settings > Desktop app.",
+    tone: "error",
+  });
+}
 
 /**
- * "Vault 0.2.0 is available" with an Install and restart action
- * (docs/27_DESKTOP_APP_PLAN.md §11): one quiet toast when the shell's launch
- * check finds an update. Mounted by the root layout; nothing happens outside
- * the desktop app.
+ * The update toast (docs/27_DESKTOP_APP_PLAN.md §11). Usually the shell has
+ * already downloaded the new version ("update-ready"): "Vault 0.2.0 is ready"
+ * with Restart to update, and it installs by itself when Vault is quit. If the
+ * download failed, or the shell predates background downloads, it is
+ * "available" with Install and restart. Mounted by the root layout; nothing
+ * happens outside the desktop app.
  */
 export function DesktopUpdatePrompt() {
-  useEffect(
-    () =>
-      onUpdateAvailable((version) => {
-        if (promptedThisLoad || alreadyPrompted()) return;
-        promptedThisLoad = true;
-        markPrompted();
-        showWorkspaceToast({
-          message: `Vault ${version} is available`,
-          durationMs: 20000,
-          action: {
-            label: "Install and restart",
-            run: async () => {
-              await installUpdate();
-              // Only reached when the shell did not restart: the install failed.
-              showWorkspaceToast({
-                message: "The update didn't install. Try again from Settings > Desktop app.",
-                tone: "error",
-              });
-            },
-          },
-        });
-      }),
-    [],
-  );
+  useEffect(() => {
+    const stopReady = onUpdateReady((version) => {
+      const key = `ready:${version}`;
+      if (alreadyShown(key)) return;
+      markShown(key);
+      showWorkspaceToast({
+        message: `Vault ${version} is ready. It installs when you quit Vault, or restart now.`,
+        durationMs: 30000,
+        action: { label: "Restart to update", run: install },
+      });
+    });
+    const stopAvailable = onUpdateAvailable((version) => {
+      // A version already announced as ready needs no second toast.
+      if (alreadyShown(`ready:${version}`)) return;
+      const key = `available:${version}`;
+      if (alreadyShown(key)) return;
+      markShown(key);
+      showWorkspaceToast({
+        message: `Vault ${version} is available`,
+        durationMs: 20000,
+        action: { label: "Install and restart", run: install },
+      });
+    });
+    return () => {
+      stopReady();
+      stopAvailable();
+    };
+  }, []);
 
   return null;
 }

@@ -1,6 +1,6 @@
 {
   "name": "vault-desktop",
-  "version": "0.1.2",
+  "version": "0.1.3",
   "private": true,
   "description": "Windows desktop shell for Vault (Tauri v2). Not part of the web app's build.",
   "scripts": {

@@ -183,10 +183,19 @@ drive download tests over raw CDP instead.
 The updater (`tauri-plugin-updater`) reads
 `https://github.com/Emre-Bozkurt-xyz/the-vault/releases/latest/download/latest.json`
 and verifies each download with the public key in `tauri.conf.json`
-(`plugins.updater`). Release builds check once per launch in the background;
-Settings → Desktop app checks on demand. `update_install` runs the NSIS
-installer in passive mode with `/UPDATE`, which closes the app, updates it in
-place and starts it again.
+(`plugins.updater`). Release builds check in the background
+(`updates::run_in_background`): once the main window has reached the site,
+then every hour, and again on reopening from the tray once 15 minutes have
+passed (`check_due`). A new version is downloaded and verified straight away
+and the page gets `update-ready` ("Vault x.y.z is ready", Restart to update);
+a failed download sends `update-available` (Install and restart) instead. Each
+version is announced once per run. Settings → Desktop app checks on demand.
+`update_install` runs the NSIS installer in passive mode with `/UPDATE`, which
+closes the app, updates it in place and starts it again; it uses the
+background download when it has one. Quitting Vault (tray Quit, or a close
+that quits) with a downloaded update installs it without restarting
+(`install_on_quit`). Both save the window state first, because the installer
+ends the process before the normal shutdown.
 
 The version has one source: `version` in `src-tauri/Cargo.toml` (Tauri uses
 it when `tauri.conf.json` has none; `package.json`'s is not used). To cut a

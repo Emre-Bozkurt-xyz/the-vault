@@ -353,7 +353,7 @@ function AboutRows() {
   return (
     <Row
       title="About"
-      description={version ? `Vault for Windows ${version}` : "Vault for Windows"}
+      description={`${version ? `Vault for Windows ${version}` : "Vault for Windows"}. Updates download in the background and install when you quit.`}
     >
       <span className="text-sm text-muted-foreground" role="status" aria-live="polite">
         {status}
