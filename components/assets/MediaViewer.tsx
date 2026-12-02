@@ -8,6 +8,7 @@ import {
   Download,
   ExternalLink,
   File as FileIcon,
+  FileQuestion,
   FileText,
   Film,
   Info,
@@ -46,6 +47,8 @@ export function MediaViewer({
   onVideoReady,
   onVideoUnplayable,
   closeOnBack = false,
+  isMissing,
+  onRestoreMissing,
 }: {
   items: AssetLibraryItem[];
   index: number;
@@ -66,6 +69,10 @@ export function MediaViewer({
    * history entry (`?open=`); on for pages without one (the share page).
    */
   closeOnBack?: boolean;
+  /** Whether a file's contents are gone from storage (the library knows). */
+  isMissing?: (asset: AssetLibraryItem) => boolean;
+  /** Opens "Restore missing files" (the library only). */
+  onRestoreMissing?: () => void;
 }) {
   const asset = items[index] ?? null;
   const [showInfo, setShowInfo] = useState(false);
@@ -172,6 +179,8 @@ export function MediaViewer({
                   onToggleZoom={toggleZoom}
                   onSwipe={go}
                   onDismiss={onClose}
+                  missing={isMissing?.(asset) ?? false}
+                  onRestoreMissing={onRestoreMissing}
                 />
                 <NavButton side="left" disabled={index === 0} onClick={() => go(-1)} />
                 <NavButton side="right" disabled={index === items.length - 1} onClick={() => go(1)} />
@@ -259,9 +268,13 @@ function Stage({
   onToggleZoom,
   onSwipe,
   onDismiss,
+  missing = false,
+  onRestoreMissing,
 }: {
   asset: AssetLibraryItem;
   allowOriginals: boolean;
+  missing?: boolean;
+  onRestoreMissing?: () => void;
   onVideoReady?: (asset: AssetLibraryItem, video: HTMLVideoElement) => void;
   onVideoUnplayable?: (asset: AssetLibraryItem) => void;
   zoomed: boolean;
@@ -285,6 +298,31 @@ function Stage({
           ? asset.url
           : null
         : asset.displayUrl;
+
+  if (missing) {
+    return (
+      <div {...gestures} className="absolute inset-0 flex touch-none items-center justify-center p-4">
+        <div className="grid max-w-sm place-items-center gap-4 rounded-xl border border-white/15 bg-white/5 px-8 py-10 text-center">
+          <FileQuestion className="size-12 text-white/70" />
+          <div>
+            <p className="break-words font-medium">File missing</p>
+            <p className="mt-1 text-xs text-white/60">
+              The contents of {asset.displayName} are no longer in storage. Restore it from your copy and everything that uses it works again.
+            </p>
+          </div>
+          {onRestoreMissing ? (
+            <button
+              type="button"
+              onClick={onRestoreMissing}
+              className="rounded-md bg-white px-3 py-1.5 text-sm font-medium text-black transition hover:bg-white/90"
+            >
+              Restore files
+            </button>
+          ) : null}
+        </div>
+      </div>
+    );
+  }
 
   if (asset.kind === "video" && !failed) {
     return (

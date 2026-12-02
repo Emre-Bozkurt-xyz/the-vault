@@ -1,0 +1,52 @@
+/*
+ * Scrollbars, Chromium only.
+ *
+ * Chromium's default (and WebView2's, in the desktop app) is a wide grey gutter
+ * with arrow buttons. Firefox's default overlay scrollbar is already thin and
+ * quiet, and Firefox ignores `::-webkit-scrollbar`, so it keeps its own.
+ *
+ * A thin rounded thumb floating in a transparent track, drawn in the theme's
+ * foreground colour so it suits every theme: 6 px at rest, 8 px under the
+ * pointer, a little stronger while dragged. The transparent border is what
+ * makes the thumb narrower than its 12 px hit area.
+ *
+ * In the base layer so components can still hide a scrollbar
+ * (`scrollbar-width: none` or `::-webkit-scrollbar { display: none }`). Note
+ * that Chromium drops these pseudo-elements for any element that sets
+ * `scrollbar-color` or a non-hiding `scrollbar-width`; don't set those.
+ */
+@layer base {
+  ::-webkit-scrollbar {
+    width: 12px;
+    height: 12px;
+    background: transparent;
+  }
+
+  ::-webkit-scrollbar-track,
+  ::-webkit-scrollbar-corner {
+    background: transparent;
+  }
+
+  ::-webkit-scrollbar-button {
+    display: none;
+  }
+
+  ::-webkit-scrollbar-thumb {
+    border: 3px solid transparent;
+    border-radius: 999px;
+    background-clip: padding-box;
+    background-color: color-mix(in oklab, var(--foreground) 22%, transparent);
+    min-height: 32px;
+    min-width: 32px;
+  }
+
+  ::-webkit-scrollbar-thumb:hover {
+    border-width: 2px;
+    background-color: color-mix(in oklab, var(--foreground) 36%, transparent);
+  }
+
+  ::-webkit-scrollbar-thumb:active {
+    border-width: 2px;
+    background-color: color-mix(in oklab, var(--foreground) 48%, transparent);
+  }
+}

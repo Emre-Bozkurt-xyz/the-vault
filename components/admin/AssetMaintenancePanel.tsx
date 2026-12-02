@@ -1,5 +1,6 @@
 import { Play, Sparkles } from "lucide-react";
 
+import { OrphanCleanupForm } from "@/components/admin/OrphanCleanupForm";
 import { Button } from "@/components/ui/button";
 import type { AssetMaintenanceResult } from "@/lib/asset-maintenance";
 import { ASSET_LIMITS } from "@/lib/config/asset-limits";
@@ -14,7 +15,7 @@ export function AssetMaintenancePanel({
   ranAt: Date | null;
   startedAt: Date | null;
   result: AssetMaintenanceResult | null;
-  /** Whether this process runs it daily (production with R2 configured). */
+  /** Whether this process runs it daily (production, `ASSET_MAINTENANCE=on`). */
   scheduled: boolean;
 }) {
   const running = startedAt !== null;
@@ -28,11 +29,12 @@ export function AssetMaintenancePanel({
             <h2 className="text-lg font-semibold">Storage cleanup</h2>
           </div>
           <p className="max-w-3xl text-sm text-muted-foreground">
-            Deleting an asset removes its file from storage right away. This
-            cleanup catches what that can miss: files whose delete failed, files of
-            deleted accounts, and uploads that died halfway. It also permanently
-            removes records of assets deleted more than{" "}
-            {ASSET_LIMITS.deletedAssetRetentionDays} days ago.{" "}
+            Empties the Bin of items binned more than {ASSET_LIMITS.binRetentionDays} days
+            ago, removes records of assets deleted more than{" "}
+            {ASSET_LIMITS.deletedAssetRetentionDays} days ago, and makes missing thumbnails.
+            It also reports stored files that no asset refers to, but never deletes them
+            on its own: that is the button below, after you review the count. Nothing runs
+            unless this database and the storage bucket carry the same deployment marker.{" "}
             {scheduled ? "It runs once a day." : "Automatic runs are off on this server."}
           </p>
         </div>
@@ -55,13 +57,11 @@ export function AssetMaintenancePanel({
             <Stat label="Thumbnails made" value={result.renditionsGenerated ?? 0} />
             <Stat label="Records purged" value={result.purgedRows} />
             <Stat label="Files checked" value={result.scannedObjects} />
-            <Stat label="Orphans removed" value={result.deletedObjects} />
-            <Stat
-              label="Failed deletes"
-              value={result.failedDeletes}
-              tone={result.failedDeletes > 0 ? "warn" : undefined}
-            />
+            <Stat label="Unreferenced files" value={result.orphanObjects ?? 0} />
           </dl>
+          {result.orphanObjects && !result.error ? (
+            <OrphanCleanupForm orphanObjects={result.orphanObjects} orphanBytes={result.orphanBytes ?? 0} />
+          ) : null}
           {result.error ? (
             <p className="text-xs text-destructive">Stopped early: {result.error}</p>
           ) : null}

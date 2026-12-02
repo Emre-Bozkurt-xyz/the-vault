@@ -55,6 +55,8 @@ import { LibraryShortcutsDialog } from "@/components/assets/LibraryShortcutsDial
 import { KIND_LABELS, LibraryToolbar, NewFloatingButton, type KindFilter } from "@/components/assets/LibraryToolbar";
 import { MediaItemView } from "@/components/assets/MediaItemViews";
 import { MediaViewer } from "@/components/assets/MediaViewer";
+import { MissingFilesBanner } from "@/components/assets/MissingFilesBanner";
+import { RestoreMissingDialog } from "@/components/assets/RestoreMissingDialog";
 import { ShareLinkDialog, type ShareTarget } from "@/components/assets/ShareLinkDialog";
 import { UploadTray } from "@/components/assets/UploadTray";
 import { moveAssetsToBin } from "@/components/assets/asset-bin-actions";
@@ -70,6 +72,7 @@ import {
 import { collectDroppedFiles, filesFromDirectoryInput, uploadDroppedTree } from "@/components/assets/folder-drop";
 import { useAssetUploads } from "@/components/assets/useAssetUploads";
 import { useBulkDownload } from "@/components/assets/useBulkDownload";
+import { useMissingAssets } from "@/components/assets/useMissingAssets";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
@@ -211,6 +214,13 @@ export function AssetLibraryClient({
   // Whether this page pushed the viewer's history entry (then closing goes Back).
   const viewerPushed = useRef(false);
   const healedPosters = useRef(new Set<string>());
+  // Files whose contents are gone from storage (incident 2026-12-02): a banner
+  // offers to restore them, and their tiles say "File missing".
+  const { missing, refresh: refreshMissing } = useMissingAssets();
+  const missingIds = useMemo(() => new Set(missing.map((asset) => asset.id)), [missing]);
+  const [restoreOpen, setRestoreOpen] = useState(false);
+  // Bumped after a restore so thumbnails that failed before load again.
+  const [restoreGeneration, setRestoreGeneration] = useState(0);
   const [menuTarget, setMenuTarget] = useState<ContextTarget>({ kind: "background" });
 
   // Selection: a link can select one asset through `?asset=`; clicks here
@@ -961,7 +971,7 @@ export function AssetLibraryClient({
     </EmptyState>
   ) : visibleAssets.length + folderTiles.length > 0 ? (
     <MediaItemView
-      key={`${place}|${currentFolderId ?? "root"}|${query}|${kindFilter}|${visibilityFilter}|${sortMode}|${view}`}
+      key={`${place}|${currentFolderId ?? "root"}|${query}|${kindFilter}|${visibilityFilter}|${sortMode}|${view}|${restoreGeneration}`}
       view={view}
       assets={visibleAssets}
       folders={folderTiles}
@@ -978,6 +988,7 @@ export function AssetLibraryClient({
       onItemDragStart={(asset, event) => startMediaDrag(event, dragPayloadFor("asset", asset.id))}
       locationOf={spansFolders ? locationOf : undefined}
       sharedIds={sharedAssetIds}
+      missingIds={missingIds}
     />
   ) : place === "shared" ? (
     <EmptyState
@@ -1018,6 +1029,8 @@ export function AssetLibraryClient({
             </p>
           </div>
         ) : null}
+
+        <MissingFilesBanner count={missing.length} onRestore={() => setRestoreOpen(true)} />
 
         <header className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
           <div className="flex min-w-0 items-center gap-1">
@@ -1194,6 +1207,17 @@ export function AssetLibraryClient({
         }}
       />
       <LibraryShortcutsDialog open={shortcutsOpen} onOpenChange={setShortcutsOpen} />
+      <RestoreMissingDialog
+        open={restoreOpen}
+        onOpenChange={setRestoreOpen}
+        missing={missing}
+        onFinished={async () => {
+          const latest = await refreshMissing();
+          dispatchAssetsChanged();
+          setRestoreGeneration((current) => current + 1);
+          return latest;
+        }}
+      />
       <ConfirmDialog
         open={binWarning !== null}
         onOpenChange={(open) => {
@@ -1231,6 +1255,11 @@ export function AssetLibraryClient({
           }}
           onClose={closeViewer}
           locationOf={locationOf}
+          isMissing={(asset) => missingIds.has(asset.id)}
+          onRestoreMissing={() => {
+            closeViewer();
+            setRestoreOpen(true);
+          }}
           onVideoReady={(asset, video) => {
             // A video whose poster wasn't captured at upload (a busy machine, a
             // closed tab) gets one now, from the frame on screen.

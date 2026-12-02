@@ -14,7 +14,7 @@ import {
 } from "@/db/schema";
 import { STORED_ASSET_STATUSES } from "@/lib/asset-lifecycle";
 import { uploadLimitMiBSchema } from "@/lib/upload-limits";
-import { runAssetMaintenance } from "@/server/asset-maintenance";
+import { deleteOrphanedAssetObjects, runAssetMaintenance } from "@/server/asset-maintenance";
 import {
   adminDeleteAsset,
   recalculateUserStorage,
@@ -261,4 +261,42 @@ export async function runAssetMaintenanceAction() {
   await requireAdmin();
   await runAssetMaintenance({ trigger: "manual" });
   revalidatePath(ADMIN_ASSETS_PATH);
+}
+
+export type OrphanCleanupState = { message: string; tone: "ok" | "error" } | null;
+
+const orphanCleanupSchema = z.object({
+  expectedCount: z.coerce.number().int().min(0),
+  confirm: z.literal("on"),
+});
+
+/**
+ * Deletes storage objects no asset references, after the admin reviewed the
+ * count the last cleanup reported and ticked the confirmation. Every guard in
+ * `deleteOrphanedAssetObjects` / `checkOrphanDeletion` still applies.
+ */
+export async function deleteOrphanedAssetObjectsAction(
+  _previous: OrphanCleanupState,
+  formData: FormData,
+): Promise<OrphanCleanupState> {
+  await requireAdmin();
+  const parsed = orphanCleanupSchema.safeParse({
+    expectedCount: formData.get("expectedCount"),
+    confirm: formData.get("confirm"),
+  });
+  if (!parsed.success) {
+    return { tone: "error", message: "Tick the confirmation first." };
+  }
+  const outcome = await deleteOrphanedAssetObjects({ expectedCount: parsed.data.expectedCount });
+  revalidatePath(ADMIN_ASSETS_PATH);
+  if (!outcome.ok) {
+    return { tone: "error", message: outcome.reason };
+  }
+  return {
+    tone: outcome.failed > 0 ? "error" : "ok",
+    message:
+      outcome.failed > 0
+        ? `Deleted ${outcome.deleted} orphaned files; ${outcome.failed} could not be deleted.`
+        : `Deleted ${outcome.deleted} orphaned files.`,
+  };
 }

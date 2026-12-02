@@ -57,6 +57,9 @@ export function getR2Client() {
   cachedClient = new S3Client({
     region: "auto",
     endpoint: config.endpoint,
+    // Path-style requests work on R2 and are required by the local MinIO
+    // bucket (docker-compose.yml), whose endpoint is a bare localhost.
+    forcePathStyle: true,
     credentials: {
       accessKeyId: config.accessKeyId,
       secretAccessKey: config.secretAccessKey,
@@ -280,7 +283,7 @@ export async function readAssetObjectHead(key: string, bytes: number) {
 
 /** Every object under `prefix`, following ListObjectsV2 paging. */
 export async function listAssetObjects(prefix: string) {
-  const objects: { key: string; lastModified: Date | null }[] = [];
+  const objects: { key: string; lastModified: Date | null; size: number | null }[] = [];
   let token: string | undefined;
 
   do {
@@ -294,7 +297,11 @@ export async function listAssetObjects(prefix: string) {
 
     for (const object of page.Contents ?? []) {
       if (object.Key) {
-        objects.push({ key: object.Key, lastModified: object.LastModified ?? null });
+        objects.push({
+          key: object.Key,
+          lastModified: object.LastModified ?? null,
+          size: object.Size ?? null,
+        });
       }
     }
 

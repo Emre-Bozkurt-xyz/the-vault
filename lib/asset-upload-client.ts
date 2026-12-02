@@ -106,7 +106,27 @@ async function uploadDirect(file: File, options: UploadOptions): Promise<Uploade
   }>("/api/assets/uploads", { method: "POST", body: startForm }, options);
 
   const { uploadId, partSizeBytes, partCount } = started;
-  const base = `/api/assets/uploads/${encodeURIComponent(uploadId)}`;
+  const completed = await runMultipartUpload<{ asset: UploadedAsset }>(
+    file,
+    { base: `/api/assets/uploads/${encodeURIComponent(uploadId)}`, partSizeBytes, partCount },
+    options,
+  );
+  return completed.asset;
+}
+
+/**
+ * The part loop shared by direct uploads and "restore missing files": PUTs
+ * every part to presigned URLs fetched from `${base}/parts`, POSTs
+ * `${base}/complete` and resolves with its JSON. On any failure it sends
+ * `DELETE ${base}` (each server side makes that idempotent) and rethrows.
+ */
+export async function runMultipartUpload<T>(
+  file: Blob,
+  plan: { base: string; partSizeBytes: number; partCount: number },
+  options: Pick<UploadOptions, "bearerToken" | "signal" | "onProgress"> = {},
+): Promise<T> {
+  const total = file.size;
+  const { base, partSizeBytes, partCount } = plan;
 
   try {
     const loadedByPart = new Map<number, number>();
@@ -142,16 +162,11 @@ async function uploadDirect(file: File, options: UploadOptions): Promise<Uploade
     );
 
     options.onProgress?.({ phase: "finishing", loadedBytes: total, totalBytes: total });
-    const completed = await requestJson<{ asset: UploadedAsset }>(
-      `${base}/complete`,
-      { method: "POST" },
-      options,
-    );
-
-    return completed.asset;
+    return await requestJson<T>(`${base}/complete`, { method: "POST" }, options);
   } catch (error) {
-    // Releases the quota reservation and aborts the R2 side. Idempotent, so
-    // safe even when the server already tore the upload down.
+    // Aborts the R2 side (and, for a direct upload, releases its quota
+    // reservation). Idempotent, so safe even when the server already tore the
+    // upload down.
     void fetch(base, {
       method: "DELETE",
       headers: authHeaders(options),

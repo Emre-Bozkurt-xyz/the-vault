@@ -770,6 +770,10 @@ Important rules:
   unrestricted-uploads grant is on (their override, else their tier's; since
   `0038`) can create one, and it is always served as a sandboxed
   `octet-stream` download.
+- `deployment_settings.deployment_id` (uuid, migration 0042, 2026-12-02) is
+  this database's identity; the asset bucket stores the same id in
+  `system/vault-deployment.json`, and nothing that deletes stored files runs
+  unless they match.
 - Per-upload size caps live in `deployment_settings` (added 2026-10-13,
   migration `0029_clear_golden_guardian.sql`), a single-row table for
   deployment-wide settings admins edit at runtime:

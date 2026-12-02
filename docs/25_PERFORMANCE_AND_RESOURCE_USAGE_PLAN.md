@@ -445,7 +445,10 @@ revocation. Virtualized lists must retain keyboard and screen-reader access.
 
 Use a production build on a disposable local/staging dataset. Development HMR,
 the extension playground, and the build above are not production UI benchmarks.
-Set `ASSET_MAINTENANCE=off` for a local profiling server using a shared bucket;
+**Never profile against a shared or production bucket** (2026-12-02: a local
+production build with the production R2 credentials deleted the live bucket).
+Local work uses the `storage` service; the cleanup is now opt-in
+(`ASSET_MAINTENANCE=on`) and marker-guarded. Historical note:
 do not accidentally start cleanup against real storage. Preserve authentication
 and exercise genuine permission helpers rather than bypassing them in runtime
 code. Never put document bodies, cookies, or tokens in performance logs.

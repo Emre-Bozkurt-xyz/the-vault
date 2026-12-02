@@ -4,30 +4,39 @@ import { and, inArray, isNull, lt, or, sql } from "drizzle-orm";
 
 import { db } from "@/db";
 import { assets, deploymentSettings } from "@/db/schema";
-import { REFERENCED_ASSET_STATUSES, binPurgeCutoff } from "@/lib/asset-lifecycle";
+import { binPurgeCutoff } from "@/lib/asset-lifecycle";
 import {
   ASSET_KEY_PREFIX,
+  checkOrphanDeletion,
   selectOrphanKeys,
   type AssetMaintenanceResult,
 } from "@/lib/asset-maintenance";
+import { isReferencedRenditionKey } from "@/lib/asset-renditions";
 import { ASSET_LIMITS } from "@/lib/config/asset-limits";
 import { deleteAssetObject, listAssetObjects } from "@/lib/storage/r2";
 import { purgeExpiredBinFolders } from "@/server/asset-folders";
 import { purgeExpiredBinAssets } from "@/server/assets";
 import { backfillRenditions } from "@/server/asset-renditions";
+import { assetMaintenanceOptedIn } from "@/server/asset-maintenance-scheduler";
+import { readBucketDeploymentId, verifyBucketIdentity } from "@/server/bucket-identity";
 
 /**
- * Daily asset cleanup. This run:
+ * Daily asset cleanup. First it checks that the bucket belongs to this
+ * database (`verifyBucketIdentity`); if not, it stops before touching storage.
+ * Then it:
  *
- * 1. empties the Bin of anything binned more than `binRetentionDays` ago —
- *    deleted for good: bytes removed, quota released (`purgeExpiredBinAssets`);
+ * 1. empties the Bin of anything binned more than `binRetentionDays` ago:
+ *    deleted for good, bytes removed, quota released (`purgeExpiredBinAssets`).
+ *    This is the ONLY automatic deletion of stored files: the owner chose to
+ *    delete each of these;
  * 2. hard-deletes `deleted`/`failed` rows past `deletedAssetRetentionDays`
- *    (their tags, links and view counts cascade); and
- * 3. lists the bucket under `users/` and deletes objects that no `ready`,
- *    `pending` or `trashed` asset references and that are older than
- *    `orphanGraceMs` — failed deletes, deleted accounts' files, single-request
- *    uploads that died after writing, and renditions of purged assets or of a
- *    superseded `RENDITION_VERSION`; then
+ *    (database rows only; their tags, links and view counts cascade);
+ * 3. lists the bucket under `users/` and REPORTS objects no asset row
+ *    references (`orphanObjects`, `orphanBytes`). It never deletes them: on
+ *    2026-12-02 this step, run by a production build on a laptop whose
+ *    database did not match the bucket, deleted every live file. Removing
+ *    orphans is `deleteOrphanedAssetObjects`, an admin action with its own
+ *    guards; then
  * 4. renders thumbnails for images that have none yet (older uploads, or all
  *    of them after a version bump), a bounded batch per run.
  *
@@ -68,48 +77,25 @@ export async function runAssetMaintenance(input: {
   };
 
   try {
-    result.binPurged = await purgeExpiredBin(now);
-    result.purgedRows = await purgeExpiredRows(now);
+    // Nothing below may touch storage unless the bucket is this database's.
+    // Only the production server (ASSET_MAINTENANCE=on) claims an unmarked one.
+    const identity = await verifyBucketIdentity({ claimIfMissing: assetMaintenanceOptedIn() });
+    if (!identity.ok) {
+      result.error = identity.reason;
+    } else {
+      result.binPurged = await purgeExpiredBin(now);
+      result.purgedRows = await purgeExpiredRows(now);
 
-    // List first, then read references: an asset row is always inserted
-    // before its object is written, so no listed original can be missing from
-    // the read. Renditions are written before their row says `ready`; the
-    // grace period is what covers one listed mid-render.
-    const objects = await listAssetObjects(ASSET_KEY_PREFIX);
-    result.scannedObjects = objects.length;
+      const scan = await scanOrphans(now);
+      result.scannedObjects = scan.scannedObjects;
+      result.orphanObjects = scan.orphans.length;
+      result.orphanBytes = scan.orphans.reduce((sum, object) => sum + (object.size ?? 0), 0);
 
-    const live = await db
-      .select({
-        id: assets.id,
-        ownerId: assets.ownerId,
-        storageKey: assets.storageKey,
-        renditionStatus: assets.renditionStatus,
-        renditionVersion: assets.renditionVersion,
-      })
-      .from(assets)
-      .where(inArray(assets.status, [...REFERENCED_ASSET_STATUSES]));
-    const orphans = selectOrphanKeys({
-      objects,
-      referencedKeys: new Set(live.map((row) => row.storageKey)),
-      liveRenditions: new Map(live.map((row) => [row.id, row])),
-      now,
-      graceMs: ASSET_LIMITS.orphanGraceMs,
-    });
-
-    for (let index = 0; index < orphans.length; index += DELETE_CONCURRENCY) {
-      const batch = orphans.slice(index, index + DELETE_CONCURRENCY);
-      const settled = await Promise.allSettled(batch.map((key) => deleteAssetObject(key)));
-
-      for (const outcome of settled) {
-        if (outcome.status === "fulfilled") result.deletedObjects += 1;
-        else result.failedDeletes += 1;
-      }
+      result.renditionsGenerated = await backfillRenditions({
+        limit: RENDITION_BACKFILL_LIMIT,
+        deadline: Date.now() + RENDITION_BACKFILL_MS,
+      });
     }
-
-    result.renditionsGenerated = await backfillRenditions({
-      limit: RENDITION_BACKFILL_LIMIT,
-      deadline: Date.now() + RENDITION_BACKFILL_MS,
-    });
   } catch (error) {
     result.error = error instanceof Error ? error.message : "Asset maintenance failed.";
     console.error("[asset-maintenance] run failed", error);
@@ -208,4 +194,104 @@ async function purgeExpiredRows(now: Date) {
     .returning({ id: assets.id });
 
   return purged.length;
+}
+
+/**
+ * Lists the bucket and works out which objects no asset row references, in
+ * ANY status (a `deleted` or `failed` row still protects its bytes until the
+ * row itself is purged), older than the grace period.
+ */
+async function scanOrphans(now: Date) {
+  // List first, then read references: an asset row is always inserted before
+  // its object is written, so no listed original can be missing from the read.
+  const objects = await listAssetObjects(ASSET_KEY_PREFIX);
+  const rows = await db
+    .select({
+      id: assets.id,
+      ownerId: assets.ownerId,
+      storageKey: assets.storageKey,
+      renditionStatus: assets.renditionStatus,
+      renditionVersion: assets.renditionVersion,
+    })
+    .from(assets);
+  const referencedKeys = new Set(rows.map((row) => row.storageKey));
+  const liveRenditions = new Map(rows.map((row) => [row.id, row]));
+  const orphanKeys = new Set(
+    selectOrphanKeys({
+      objects,
+      referencedKeys,
+      liveRenditions,
+      now,
+      graceMs: ASSET_LIMITS.orphanGraceMs,
+    }),
+  );
+  const referencedObjects = objects.filter(
+    (object) =>
+      referencedKeys.has(object.key) || isReferencedRenditionKey(object.key, liveRenditions),
+  ).length;
+
+  return {
+    scannedObjects: objects.length,
+    referencedObjects,
+    orphans: objects.filter((object) => orphanKeys.has(object.key)),
+  };
+}
+
+export type OrphanDeletionOutcome =
+  | { ok: true; deleted: number; failed: number }
+  | { ok: false; reason: string };
+
+/**
+ * Deletes objects no asset references, for an admin who has reviewed the
+ * count (`expectedCount`, from the last cleanup report). Refuses unless the
+ * bucket carries this database's deployment marker, the count is unchanged,
+ * and it stays within `ORPHAN_DELETE_MAX_SHARE` of the bucket
+ * (`checkOrphanDeletion`). Never runs on a schedule and never claims a bucket.
+ */
+export async function deleteOrphanedAssetObjects(input: {
+  expectedCount: number;
+  now?: Date;
+}): Promise<OrphanDeletionOutcome> {
+  const now = input.now ?? new Date();
+
+  if (!(await claimLease(now, true))) {
+    return { ok: false, reason: "A cleanup is already running. Try again in a few minutes." };
+  }
+
+  try {
+    const identity = await verifyBucketIdentity({ claimIfMissing: false });
+    if (!identity.ok) return { ok: false, reason: identity.reason };
+
+    const bucketDeploymentId = await readBucketDeploymentId();
+    const scan = await scanOrphans(now);
+    const check = checkOrphanDeletion({
+      bucketDeploymentId,
+      databaseDeploymentId: identity.deploymentId,
+      scannedObjects: scan.scannedObjects,
+      referencedObjects: scan.referencedObjects,
+      orphanCount: scan.orphans.length,
+      expectedCount: input.expectedCount,
+    });
+    if (!check.ok) return check;
+
+    let deleted = 0;
+    let failed = 0;
+    for (let index = 0; index < scan.orphans.length; index += DELETE_CONCURRENCY) {
+      const batch = scan.orphans.slice(index, index + DELETE_CONCURRENCY);
+      const settled = await Promise.allSettled(
+        batch.map((object) => deleteAssetObject(object.key)),
+      );
+      for (const outcome of settled) {
+        if (outcome.status === "fulfilled") deleted += 1;
+        else failed += 1;
+      }
+    }
+    console.info("[asset-maintenance] orphan deletion", { deleted, failed });
+    return { ok: true, deleted, failed };
+  } finally {
+    await db
+      .update(deploymentSettings)
+      .set({ assetMaintenanceStartedAt: null })
+      .where(sql`${deploymentSettings.id}`);
+  }
 }

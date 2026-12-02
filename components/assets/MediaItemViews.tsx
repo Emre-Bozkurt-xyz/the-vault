@@ -13,6 +13,7 @@ import {
   ArrowUp,
   Check,
   File as FileIcon,
+  FileQuestion,
   FileText,
   Film,
   Globe2,
@@ -67,6 +68,8 @@ export type MediaItemHandlers = {
   showNames: boolean;
   /** Touch screens: no dragging, so a long-press can select instead. */
   dragDisabled?: boolean;
+  /** Files whose contents are gone from storage: their tiles say so. */
+  missingIds?: ReadonlySet<string>;
 };
 
 // Square cells with the mosaic's hairline gaps (2px on phones, 4px wider).
@@ -295,7 +298,8 @@ function ExposureBadges({
 function PhotoCard({ asset, ...handlers }: MediaItemHandlers & { asset: AssetLibraryItem }) {
   const selected = handlers.selectedIds.has(asset.id);
   const location = handlers.locationOf?.(asset);
-  const visual = isPictured(asset);
+  const missing = handlers.missingIds?.has(asset.id) ?? false;
+  const visual = isPictured(asset) && !missing;
 
   return (
     <div data-asset-card data-asset-id={asset.id} className="group relative size-full select-none">
@@ -303,8 +307,8 @@ function PhotoCard({ asset, ...handlers }: MediaItemHandlers & { asset: AssetLib
         {...itemButtonProps(asset, handlers)}
         className="relative block size-full overflow-hidden rounded-[3px] bg-muted text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring [&_img]:pointer-events-none"
       >
-        <Thumb asset={asset} className="size-full object-cover" />
-        {asset.kind === "video" ? (
+        <Thumb asset={asset} className="size-full object-cover" missing={missing} labelled />
+        {asset.kind === "video" && !missing ? (
           <VideoBadge
             durationMs={asset.durationMs ?? null}
             className={visual && !handlers.showNames ? "transition-opacity group-hover:opacity-0" : undefined}
@@ -340,7 +344,20 @@ function PhotoCard({ asset, ...handlers }: MediaItemHandlers & { asset: AssetLib
 }
 
 /** A thumbnail that fills its box (grid, list, details). */
-function Thumb({ asset, className }: { asset: AssetLibraryItem; className: string }) {
+function Thumb({
+  asset,
+  className,
+  missing = false,
+  labelled = false,
+}: {
+  asset: AssetLibraryItem;
+  className: string;
+  /** The file's contents are gone from storage. */
+  missing?: boolean;
+  /** Big tiles (photo views) spell out "File missing"; small ones show the icon. */
+  labelled?: boolean;
+}) {
+  if (missing) return <MissingTile labelled={labelled} />;
   const tile = <FileTile asset={asset} className="size-full" compact />;
   if (asset.kind !== "image" && asset.kind !== "video") return tile;
   return (
@@ -378,7 +395,7 @@ function ListRow({ asset, ...handlers }: MediaItemHandlers & { asset: AssetLibra
         )}
       >
         <span className="grid size-9 shrink-0 place-items-center overflow-hidden rounded bg-muted">
-          <Thumb asset={asset} className="size-full object-cover" />
+          <Thumb asset={asset} className="size-full object-cover" missing={handlers.missingIds?.has(asset.id)} />
         </span>
         <span className="min-w-0 flex-1 truncate font-medium">{asset.displayName}</span>
         <ExposureIcons asset={asset} handlers={handlers} />
@@ -496,7 +513,7 @@ function DetailsRow({
           className="flex w-full min-w-0 items-center gap-3 rounded text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/60"
         >
           <span className="grid size-10 shrink-0 place-items-center overflow-hidden rounded bg-muted">
-            <Thumb asset={asset} className="size-full object-cover" />
+            <Thumb asset={asset} className="size-full object-cover" missing={handlers.missingIds?.has(asset.id)} />
           </span>
           <span className="truncate font-medium">{asset.displayName}</span>
         </button>
@@ -555,6 +572,19 @@ function SortHeader({
       {label}
       {active ? <Arrow className="size-3" aria-hidden /> : null}
     </button>
+  );
+}
+
+/** Stands in for a file whose contents are gone from storage. */
+function MissingTile({ labelled }: { labelled: boolean }) {
+  return (
+    <span
+      className="flex size-full flex-col items-center justify-center gap-1.5 bg-muted/60 px-2 text-center text-muted-foreground"
+      title="File missing: restore it from your copy"
+    >
+      <FileQuestion className={labelled ? "size-7" : "size-4"} aria-hidden />
+      {labelled ? <span className="text-xs font-medium">File missing</span> : <span className="sr-only">File missing</span>}
+    </span>
   );
 }
 

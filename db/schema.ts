@@ -200,6 +200,13 @@ export const deploymentSettings = pgTable(
     }),
     assetMaintenanceRanAt: timestamp("asset_maintenance_ran_at", { withTimezone: true }),
     assetMaintenanceResult: jsonb("asset_maintenance_result").$type<AssetMaintenanceResult>(),
+    /**
+     * This database's identity. The asset bucket records the same id in a
+     * marker object (`BUCKET_MARKER_KEY`); nothing that deletes stored files
+     * runs unless the two match, so a database pointed at another
+     * deployment's bucket can never delete from it (incident 2026-12-02).
+     */
+    deploymentId: uuid("deployment_id").notNull().defaultRandom(),
     updatedBy: uuid("updated_by").references(() => users.id, {
       onDelete: "set null",
     }),

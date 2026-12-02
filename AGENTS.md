@@ -184,6 +184,17 @@ be scoped to this repo.
   login **deletes that user's other sessions**, so signing in as the dev owner
   anywhere (a browser, the desktop shell) while the e2e suite runs logs the
   suite out and every remaining spec times out on the login page.
+- **Storage is local, always.** `.env.local` points at the `storage` service
+  in `docker-compose.yml` (S3-compatible SeaweedFS on `localhost:8333`;
+  `node scripts/dev-storage.mjs` creates the bucket). Never put production
+  credentials (R2, database, OAuth) on this machine or into an agent's
+  environment, and never point any local process at production storage. On
+  2026-12-02 a production build run here with the production R2 credentials
+  let its scheduled cleanup delete every file in the live bucket.
+- **Production builds run here only to measure**, and only against local
+  storage with `ASSET_MAINTENANCE` unset; a production server starts
+  background jobs (`instrumentation.ts`). When briefing an agent to run one,
+  say so explicitly.
 - **Before `npm run db:migrate`** back up the local database, which may lag
   behind migrations:
   `docker exec vault-postgres pg_dump -U vault vault > backups/local_$(date +%Y%m%d_%H%M%S).sql`

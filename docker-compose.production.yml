@@ -10,6 +10,10 @@ services:
     env_file:
       - path: .env.production
         required: false
+    environment:
+      # The daily asset cleanup runs only where this is explicitly "on": this
+      # server, and nowhere else (see server/asset-maintenance-scheduler.ts).
+      ASSET_MAINTENANCE: "on"
     ports:
       # Bind locally on the mini-PC. Expose publicly only through FRP + VPC Caddy.
       - "127.0.0.1:18210:3000"

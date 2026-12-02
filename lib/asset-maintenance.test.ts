@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { renditionKey, RENDITION_VERSION } from "./asset-renditions";
-import { selectOrphanKeys } from "./asset-maintenance";
+import { checkOrphanDeletion, selectOrphanKeys } from "./asset-maintenance";
 
 const now = new Date("2026-10-14T12:00:00Z");
 const hoursAgo = (hours: number) => new Date(now.getTime() - hours * 60 * 60 * 1000);
@@ -128,5 +128,61 @@ describe("selectOrphanKeys", () => {
         }),
       ).toEqual([]);
     });
+  });
+});
+
+describe("checkOrphanDeletion", () => {
+  const ok = {
+    bucketDeploymentId: "deploy-a",
+    databaseDeploymentId: "deploy-a",
+    scannedObjects: 1000,
+    referencedObjects: 990,
+    orphanCount: 10,
+    expectedCount: 10,
+  };
+
+  it("allows a small, reviewed deletion from this deployment's own bucket", () => {
+    expect(checkOrphanDeletion(ok)).toEqual({ ok: true });
+  });
+
+  it("refuses the 2026-12-02 incident: another database seeing every file as an orphan", () => {
+    const incident = {
+      bucketDeploymentId: null,
+      databaseDeploymentId: "laptop",
+      scannedObjects: 287,
+      referencedObjects: 0,
+      orphanCount: 287,
+      expectedCount: 287,
+    };
+    expect(checkOrphanDeletion(incident).ok).toBe(false);
+    // Even with a forged marker, it is everything and nothing is referenced.
+    expect(checkOrphanDeletion({ ...incident, bucketDeploymentId: "laptop" }).ok).toBe(false);
+  });
+
+  it("refuses a bucket without a marker or with another deployment's", () => {
+    expect(checkOrphanDeletion({ ...ok, bucketDeploymentId: null }).ok).toBe(false);
+    expect(checkOrphanDeletion({ ...ok, bucketDeploymentId: "deploy-b" }).ok).toBe(false);
+  });
+
+  it("refuses when the count changed since it was reviewed", () => {
+    expect(checkOrphanDeletion({ ...ok, expectedCount: 9 }).ok).toBe(false);
+  });
+
+  it("refuses more than a tenth of a large bucket, allows up to 20 in a small one", () => {
+    expect(checkOrphanDeletion({ ...ok, orphanCount: 101, expectedCount: 101 }).ok).toBe(false);
+    expect(checkOrphanDeletion({ ...ok, orphanCount: 100, expectedCount: 100 }).ok).toBe(true);
+    const small = { ...ok, scannedObjects: 30, referencedObjects: 12 };
+    expect(checkOrphanDeletion({ ...small, orphanCount: 18, expectedCount: 18 }).ok).toBe(true);
+    expect(checkOrphanDeletion({ ...small, orphanCount: 21, expectedCount: 21 }).ok).toBe(false);
+  });
+
+  it("refuses when the database references nothing in the bucket", () => {
+    expect(
+      checkOrphanDeletion({ ...ok, scannedObjects: 15, referencedObjects: 0, orphanCount: 15, expectedCount: 15 }).ok,
+    ).toBe(false);
+  });
+
+  it("is a no-op success when there is nothing to delete", () => {
+    expect(checkOrphanDeletion({ ...ok, orphanCount: 0, expectedCount: 0 })).toEqual({ ok: true });
   });
 });

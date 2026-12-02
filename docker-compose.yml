@@ -17,5 +17,28 @@ services:
       timeout: 5s
       retries: 5
 
+  # Local asset storage. Development must never use the production R2 bucket:
+  # on 2026-12-02 a production build run on a laptop with production R2
+  # credentials let its scheduled cleanup delete every file in the live bucket.
+  # SeaweedFS speaks the S3 API, so lib/storage/r2.ts works against it
+  # unchanged; `scripts/dev-storage.mjs` creates the bucket. The
+  # matching R2_* values are in .env.example.
+  storage:
+    image: chrislusf/seaweedfs@sha256:01e431db4f26c46be5c9a038e52931e7a067066b4d1fa3cbf08f720481f8466d
+    container_name: vault-storage
+    restart: unless-stopped
+    # Dev-only credentials (vault-dev / vault-dev-storage), written at start so
+    # nothing is bind-mounted (Docker Desktop on Windows refuses file mounts).
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - >-
+        printf '%s' '{"identities":[{"name":"vault-dev","credentials":[{"accessKey":"vault-dev","secretKey":"vault-dev-storage"}],"actions":["Admin","Read","Write","List","Tagging"]}]}' > /tmp/s3.json &&
+        exec weed server -dir=/data -ip.bind=0.0.0.0 -s3 -s3.port=8333 -s3.config=/tmp/s3.json
+    ports:
+      - "127.0.0.1:8333:8333"
+    volumes:
+      - vault_storage_data:/data
+
 volumes:
   vault_pg_data:
+  vault_storage_data:

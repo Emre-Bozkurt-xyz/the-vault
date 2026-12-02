@@ -1,6 +1,5 @@
 import "server-only";
 
-import { runAssetMaintenance } from "@/server/asset-maintenance";
 
 const FIRST_CHECK_MS = 5 * 60 * 1000;
 const CHECK_EVERY_MS = 60 * 60 * 1000;
@@ -10,14 +9,21 @@ declare global {
 }
 
 /**
- * Whether this server runs the cleanup on its own: production only, and only
- * with R2 configured, since a dev server pointed at a shared bucket must never
- * start deleting objects by itself. `ASSET_MAINTENANCE=off` disables it.
+ * Whether this deployment opted in to running the asset cleanup: only the
+ * production server sets `ASSET_MAINTENANCE=on` (docker-compose.production.yml).
+ * Anything else, including a production build run anywhere else, is off. It
+ * used to be on by default for every production build, and on 2026-12-02 one
+ * run on a laptop deleted every file in the live bucket.
  */
+export function assetMaintenanceOptedIn() {
+  return process.env.ASSET_MAINTENANCE === "on";
+}
+
+/** Whether this server runs the cleanup on its own (opted in, production, R2 set). */
 export function isAssetMaintenanceScheduled() {
   return (
+    assetMaintenanceOptedIn() &&
     process.env.NODE_ENV === "production" &&
-    process.env.ASSET_MAINTENANCE !== "off" &&
     Boolean(process.env.R2_BUCKET && process.env.R2_ENDPOINT)
   );
 }
@@ -35,7 +41,8 @@ export function startAssetMaintenanceSchedule() {
   globalThis.__vaultAssetMaintenanceScheduled = true;
 
   const check = () => {
-    void runAssetMaintenance({ trigger: "schedule" })
+    void import("@/server/asset-maintenance")
+      .then(({ runAssetMaintenance }) => runAssetMaintenance({ trigger: "schedule" }))
       .then((result) => {
         if (result) {
           console.info("[asset-maintenance] scheduled run", result);
