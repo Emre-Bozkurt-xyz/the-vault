@@ -63,11 +63,17 @@ function findScrollParent(element: HTMLElement): HTMLElement | null {
  * why live and read mode used to disagree about the same layout (live
  * re-measured on every keystroke-driven reflow, read never re-measured at all).
  */
+// The last gutter measured in this browser tab. Opening another document
+// usually lands in the same layout, so its outline starts from this instead of
+// from nothing: the in-flow toggle is there on the first frame rather than
+// pushing the title down a frame after the page appears.
+let lastMeasuredGutter: number | null = null;
+
 function useOutlineGutter(
   enabled: boolean,
 ): [number | null, RefObject<HTMLSpanElement | null>] {
   const sentinelRef = useRef<HTMLSpanElement | null>(null);
-  const [gutter, setGutter] = useState<number | null>(null);
+  const [gutter, setGutter] = useState<number | null>(() => lastMeasuredGutter);
 
   useEffect(() => {
     const parent = sentinelRef.current?.parentElement;
@@ -79,7 +85,9 @@ function useOutlineGutter(
       const origin = scrollParent
         ? scrollParent.getBoundingClientRect().left
         : 0;
-      setGutter(parent.getBoundingClientRect().left - origin);
+      const measured = parent.getBoundingClientRect().left - origin;
+      lastMeasuredGutter = measured;
+      setGutter(measured);
     };
     // ResizeObserver fires an initial async callback on observe(), so the first
     // measurement happens off the effect body (no synchronous setState).

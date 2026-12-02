@@ -113,7 +113,7 @@ export default async function WorkspacePublicDocumentPage({
           />
         }
       />
-      <article className="vault-fade-up mx-auto grid min-h-full w-full max-w-[56rem] content-start gap-7 px-4 py-8 md:px-8 md:py-12">
+      <article className="vault-doc-enter mx-auto grid min-h-full w-full max-w-[56rem] content-start gap-7 px-4 py-8 md:px-8 md:py-12">
         <header className="grid gap-5">
           <DocumentPageArt documentId={document.id} icon={pageArt.icon} coverAssetId={pageArt.coverAssetId} />
           <p className="text-[0.68rem] font-semibold uppercase tracking-[0.24em] text-muted-foreground">
@@ -146,7 +146,7 @@ export default async function WorkspacePublicDocumentPage({
         </header>
 
         <div className="border-t border-border/55 pt-6">
-          <DocumentReadingFrame markdown={document.markdown}>
+          <DocumentReadingFrame markdown={document.markdown} inAppLinks>
             <ExtensionOverlaySurface
                 extensions={documentExtensions}
                 links={{ wikiLinks, assetLinks }}

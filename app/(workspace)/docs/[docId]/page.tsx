@@ -2,7 +2,7 @@ import { DocumentBoard } from "@/components/markdown/board/DocumentBoard";
 import { isBoardDocument } from "@/lib/board/markdown-board";
 import { DocumentPageArt } from "@/components/markdown/DocumentPageArt";
 import { parseDocumentAppearance } from "@/lib/content-metadata";
-import { notFound, redirect } from "next/navigation";
+import { notFound } from "next/navigation";
 import Link from "next/link";
 import {
   Archive,
@@ -16,7 +16,6 @@ import {
   Sparkles,
 } from "lucide-react";
 
-import { auth } from "@/auth";
 import { CopyPublicLink } from "@/components/copy-public-link";
 import { DocumentArchiveForm } from "@/components/document-archive-form";
 import { DocumentPublishControl } from "@/components/document-publish-control";
@@ -83,17 +82,14 @@ export default async function DocumentPage({
   params: Promise<{ docId: string }>;
   searchParams: Promise<{ share?: string }>;
 }) {
-  const session = await auth();
-
-  if (!session?.user?.id) {
-    redirect("/login");
-  }
-
+  // Signs in (redirecting to /login without a session), enforces bans and a
+  // completed profile, and is the session user: no separate `auth()` read.
   const profile = await requireCompletedProfile();
+  const userId = profile.id;
   const { docId } = await params;
   const { share: shareLinkId } = await searchParams;
   const document = await getDocumentForUserWithOptionalShareLink(
-    session.user.id,
+    userId,
     docId,
     shareLinkId,
   );
@@ -117,29 +113,32 @@ export default async function DocumentPage({
     editorSetting,
     folderPath,
     inheritedTags,
+    attachedSnippetCss,
+    viewerStyling,
+    snippetAttachments,
   ] =
     await Promise.all([
-      listWikiLinkResolutionsForUser(session.user.id),
+      listWikiLinkResolutionsForUser(userId),
       listOfficialDocWikiLinkResolutions(),
       listPublicWikiLinkResolutions(),
       document.access.canShare
-        ? listDocumentCollaborators(document.id, session.user.id)
+        ? listDocumentCollaborators(document.id, userId)
         : Promise.resolve([]),
       document.access.canShare
-        ? listDocumentFolderCollaborators(document.id, session.user.id)
+        ? listDocumentFolderCollaborators(document.id, userId)
         : Promise.resolve([]),
       document.access.canShare
-        ? getActiveDocumentShareLinkForUser(document.id, session.user.id)
+        ? getActiveDocumentShareLinkForUser(document.id, userId)
         : Promise.resolve(null),
       document.access.canShare
-        ? listFriendsForUser(session.user.id)
+        ? listFriendsForUser(userId)
         : Promise.resolve([]),
       document.access.canEdit
-        ? listDocumentVersionsForUser(document.id, session.user.id)
+        ? listDocumentVersionsForUser(document.id, userId)
         : Promise.resolve([]),
       listAssetResolutionsForDocument(
         document.id,
-        session.user.id,
+        userId,
         document.markdown,
       ),
       document.access.canPublish
@@ -155,13 +154,24 @@ export default async function DocumentPage({
         surface: "workspace",
         document: { id: document.id, markdown: document.markdown },
         canEdit: document.access.canEdit,
-        userId: session.user.id,
+        userId,
       }),
       document.access.canEdit
-        ? getUserSetting({ userId: session.user.id, namespace: "editor", key: "defaults" })
+        ? getUserSetting({ userId, namespace: "editor", key: "defaults" })
         : Promise.resolve(null),
       getFolderPathForUser(document.folderId),
       resolveInheritedTagsForDocument(document.id),
+      // Attached snippet CSS applies to the rendered read view and to the
+      // editor's Read mode (so owners can preview their styling). The global
+      // viewer opt-out only affects other authors' styling in the non-owner
+      // read view.
+      getActiveSnippetCssForDocument(document.id),
+      document.access.canEdit
+        ? Promise.resolve(true)
+        : getViewerStylingPreference(userId),
+      document.access.role === "owner"
+        ? listDocumentSnippetAttachmentsForOwner(userId, document.id)
+        : Promise.resolve(null),
     ]);
   const slashMenuEnabled = buildPreferences(
     editorSetting ? [editorSetting] : [],
@@ -178,25 +188,9 @@ export default async function DocumentPage({
   const markdown = document.markdown;
   const pageArt = parseDocumentAppearance(markdown);
   const collabUrl = process.env.NEXT_PUBLIC_COLLAB_URL ?? null;
-  // Attached snippet CSS applies to the rendered read view and to the editor's
-  // Read mode (so owners can preview their styling). The global viewer opt-out
-  // only affects other authors' styling in the non-owner read view.
-  const attachedSnippetCss = await getActiveSnippetCssForDocument(document.id);
   const cspNonce = attachedSnippetCss ? await getCspNonce() : undefined;
-
-  const applyStyling = document.access.canEdit
-    ? true
-    : await getViewerStylingPreference(session.user.id);
-  const readViewSnippetCss = applyStyling ? attachedSnippetCss : "";
+  const readViewSnippetCss = viewerStyling ? attachedSnippetCss : "";
   const editorSnippetCss = document.access.canEdit ? attachedSnippetCss : "";
-
-  const snippetAttachments =
-    document.access.role === "owner"
-      ? await listDocumentSnippetAttachmentsForOwner(
-          session.user.id,
-          document.id,
-        )
-      : null;
 
   const collabRole = document.access.canEdit
     ? document.access.role === "owner"
@@ -207,11 +201,11 @@ export default async function DocumentPage({
     document.access.canEdit && collabRole && collabUrl
       ? createCollabToken({
           documentId: document.id,
-          userId: session.user.id,
+          userId,
           role: collabRole,
           name: profile.nickname ?? null,
           email: profile.email ?? null,
-          image: session.user.image ?? null,
+          image: profile.image ?? null,
           shareLinkId: shareLinkId ?? null,
         })
       : null;
@@ -275,7 +269,7 @@ export default async function DocumentPage({
           ) : undefined
         }
       />
-      <div className="vault-fade-up min-h-full">
+      <div className="vault-doc-page vault-doc-enter min-h-full">
         {document.access.canEdit ? (
           <MarkdownEditor
             extensions={documentExtensions}
@@ -300,7 +294,7 @@ export default async function DocumentPage({
                     user: {
                       name: profile.nickname ?? profile.email ?? "Vault user",
                       email: profile.email ?? null,
-                      image: session.user.image ?? null,
+                      image: profile.image ?? null,
                     },
                   }
                 : null
@@ -315,7 +309,7 @@ export default async function DocumentPage({
                 {document.title}
               </h1>
             </div>
-            <DocumentReadingFrame markdown={markdown}>
+            <DocumentReadingFrame markdown={markdown} inAppLinks>
               {/* Extension overlays (e.g. stickers) for readers too: rendering
                   follows content, whether or not the reader enabled them. */}
               <ExtensionOverlaySurface

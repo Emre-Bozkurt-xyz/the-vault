@@ -575,3 +575,70 @@ warns. The working shape is a data-returning action plus a client-side
   library pagination; slice 7 items other than the service worker.
 - On a phone, the hidden desktop panel still mounts once during hydration
   (the server render assumes desktop), so it fetches once per full load.
+
+## 8. Tab and document navigation pass (2026-12-02)
+
+Measured on local production builds (`next build` + `next start`, local
+storage, `ASSET_MAINTENANCE` off) with Playwright Chromium at 1440×900, signed
+in by a minted session, eight seeded documents (short notes, two long ones
+with headings, lists, tables and code, one board) open as tabs. Medians of 5
+runs (15 for short-document switches); times in ms from the click/key event to
+the document's text in `.cm-content`. "×4" is CDP CPU throttling.
+
+| Scenario | Before | After | ×4 before | ×4 after |
+|---|---:|---:|---:|---:|
+| Tab switch, short doc: visible | 304 | 140 | 1458 | 736 |
+| Tab switch: typed text lands | 458 | 185 | 2430 | 1002 |
+| Tab switch: main-thread blocking (TBT) | 267 | 17 | 3058 | 1024 |
+| Tab switch, long doc: visible / TBT | 350 / 400 | 159 / 52 | 1537 / 3451 | 775 / 1639 |
+| Close tab (button / Alt+W): next doc visible | 297 / 322 | 142 / 145 | 1201 / 1336 | 817 / 916 |
+| Files panel click → visible | 264 | 140 | | |
+| Live wiki link (Ctrl+click) → visible | 311 | 173 | | |
+| Back / Forward → visible | 148 / 195 | 70 / 82 | | |
+| Read-mode wiki link → visible | 1176 (full reload) | 185 (client nav) | | |
+| Fully opaque after the fade | +620 after visible | +120 | | |
+| `/docs/[docId]` RSC request | 137 | 54 | | |
+
+Causes found (CDP CPU profiles of 8 switches; 3.7 s busy before, 2.1 s after):
+
+1. **`@uiw/react-codemirror` reconfigured the editor on every render.** Its
+   reconfigure effect depends on `basicSetup` and `onChange`, which
+   `MarkdownEditor` passed inline; each reconfigure also mounts a new
+   `EditorView.theme` style module, rewriting the editor's `<style>` and
+   restyling the page. About 1 s of the 3.7 s was this, during document open
+   and on every keystroke. Both are now memoized; the extensions memo no
+   longer depends on the collab session before the editor is collaborative,
+   and `useLiveContributions` starts from modules already loaded.
+2. **A 600 ms fade-and-slide on every document** (`vault-fade-up`): content
+   was readable ~0.6 s after it arrived. Now `.vault-doc-enter`, a 120 ms
+   opacity fade (none under reduced motion).
+3. **No feedback until the page arrived**: the clicked tab turned active only
+   after the new page committed. The tab strip now marks the target tab at
+   once (click, Ctrl+Tab, close, reopen) and Files-panel rows use
+   `useLinkStatus` (`NavPendingMarker`).
+4. **Read-mode links were plain anchors**, so each click reloaded the app.
+5. **Server**: the main Postgres pool had one connection, so the page's
+   "parallel" reads ran in series; a duplicate `auth()` and three awaits after
+   the batch added round trips. Pool now `DATABASE_POOL_MAX` (default 4); page
+   render start 92 → 48 ms (the batch takes ~35 ms; `extensions` and the wiki
+   maps dominate).
+6. **Late layout shifts** uncovered once the fade stopped hiding them: the
+   backlinks chip above the title (16 px) and the outline's inline toggle
+   (61 px, measured a frame late) pushed the page down. The row is now always
+   one line tall and the gutter measurement carries over between documents.
+
+Not changed, measured: tab dragging was already smooth (no long tasks, max
+frame 25-31 ms unthrottled, re-renders confined to the strip, one cookie write
+at the drop); editor chunks are never re-fetched on navigation.
+
+Left (value / risk): the collab swap still builds a second `EditorView` per
+open (~40 ms unthrottled; reconfiguring the local view into the collab one
+would halve creation cost but touches `carryLocalEdits`, high risk); the wiki
+map still parses every readable body per request and ships every entry's
+headings (with 150 extra documents: render start +22 ms, RSC 20 → 40 KB gzip,
+visible +150 ms; prune to referenced keys plus the client completion fetch,
+medium risk); the right panel's sections shift when tasks load; a `loading.tsx`
+skeleton was not added (it would turn private-document 404s into streamed
+200s and flash on ~150 ms switches); `staleTimes`/cache components rejected
+(stale Markdown would flash before the collab sync, and revoked access would
+linger client-side).

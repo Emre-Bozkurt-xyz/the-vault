@@ -1,6 +1,9 @@
 "use client";
 
-import { useMemo, useRef, type ReactNode } from "react";
+import { useMemo, useRef, type MouseEvent, type ReactNode } from "react";
+import { useRouter } from "next/navigation";
+
+import { inAppHrefFromClick } from "@/lib/in-app-link";
 
 import { extractMarkdownHeadingOptions } from "@/lib/wiki-links";
 import { cn } from "@/lib/utils";
@@ -15,6 +18,11 @@ type DocumentReadingFrameProps = {
   contentClassName?: string;
   className?: string;
   stickyTop?: string;
+  /**
+   * Follow the body's links to other pages of the app with the router instead
+   * of a full page load. For surfaces inside the workspace.
+   */
+  inAppLinks?: boolean;
 };
 
 /**
@@ -31,8 +39,19 @@ export function DocumentReadingFrame({
   contentClassName,
   className,
   stickyTop,
+  inAppLinks = false,
 }: DocumentReadingFrameProps) {
   const contentRef = useRef<HTMLDivElement>(null);
+  const router = useRouter();
+  const handleContentClick = inAppLinks
+    ? (event: MouseEvent<HTMLDivElement>) => {
+        const href = inAppHrefFromClick(event);
+        if (href) {
+          event.preventDefault();
+          router.push(href);
+        }
+      }
+    : undefined;
 
   const headings = useMemo<OutlineHeading[]>(
     () => extractMarkdownHeadingOptions(markdown),
@@ -69,7 +88,11 @@ export function DocumentReadingFrame({
         onSelect={handleSelect}
         stickyTop={stickyTop}
       />
-      <div ref={contentRef} className={cn("vault-reading-content", contentClassName)}>
+      <div
+        ref={contentRef}
+        className={cn("vault-reading-content", contentClassName)}
+        onClick={handleContentClick}
+      >
         {children}
       </div>
     </div>

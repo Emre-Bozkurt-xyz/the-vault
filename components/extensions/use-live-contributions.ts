@@ -14,6 +14,10 @@ export type LoadedLiveContribution = {
 // Shared across editors and documents: a module loads once per session, like
 // the host's editor modules.
 const loaded = new Map<string, Promise<LoadedLiveContribution["create"]>>();
+// The same modules once they have arrived, so an editor mounted later (the
+// next document) starts with them instead of rebuilding its configuration a
+// moment after mounting.
+const resolved = new Map<string, LoadedLiveContribution["create"]>();
 
 function loadLive(extensionId: string) {
   let pending = loaded.get(extensionId);
@@ -22,7 +26,10 @@ function loadLive(extensionId: string) {
   )?.live;
 
   if (!pending && contribution) {
-    pending = contribution.load().then((module) => module.default);
+    pending = contribution.load().then((module) => {
+      resolved.set(extensionId, module.default);
+      return module.default;
+    });
     // A failed chunk must be retryable, and must not take the editor down.
     pending.catch(() => loaded.delete(extensionId));
     loaded.set(extensionId, pending);
@@ -43,7 +50,14 @@ export function useLiveContributions(
 ): readonly LoadedLiveContribution[] {
   const [contributions, setContributions] = useState<
     Readonly<Partial<Record<string, LoadedLiveContribution["create"]>>>
-  >({});
+  >(() => {
+    const ready: Partial<Record<string, LoadedLiveContribution["create"]>> = {};
+    for (const extensionId of ids) {
+      const create = resolved.get(extensionId);
+      if (create) ready[extensionId] = create;
+    }
+    return ready;
+  });
   const key = ids.join("|");
 
   useEffect(() => {

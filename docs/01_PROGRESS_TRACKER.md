@@ -712,6 +712,7 @@ Plan: `docs/25_PERFORMANCE_AND_RESOURCE_USAGE_PLAN.md` (2026-10-14). First imple
 | [~] | Slice 5 - Task refresh | 2026-10-14. Per-user coalesced `ensureTaskIndexFresh`; read path skips equal-stamp reindex before parsing (also fixes a stored-text-over-live-text race). Remaining: refresh budget, shared query-block snapshots |
 | [~] | Slice 6 - Bounded lists and images | 2026-10-14. SQL asset summary for the sidebar; linear folder grouping. Remaining: thumbnails, pagination, conditional revalidation |
 | [~] | Slice 7 - Resource bounds | 2026-10-14. Service worker caches versioned and bounded, private pages dropped on sign-out. Remaining: pool sizing, asset-cleanup paging, uploads, MCP search, collab persistence, extension startup, packaging |
+| [x] | Tab and document navigation pass | 2026-12-02. Measured on local production builds (docs/25 §8): editor reconfigure-per-render removed, 120 ms document fade, optimistic active tab and Files rows, client-side Read-mode links, main DB pool `DATABASE_POOL_MAX` (default 4). Tab switch 304 → 140 ms, TBT 267 → 17 ms. Left: second `EditorView` on collab swap, wiki-map pruning |
 
 ## Phase 28 - Media Library, Folders, Bin and Share Links
 

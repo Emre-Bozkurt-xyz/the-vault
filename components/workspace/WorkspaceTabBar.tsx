@@ -94,6 +94,24 @@ export function WorkspaceTabBar({
       id: canonicalActiveHref,
     }),
   );
+  // The tab the user just asked for (a click, Ctrl+Tab, closing the active
+  // tab, reopening one). It shows as active on the next frame, while the page
+  // itself is still on its way; the real active page arriving, or any other
+  // navigation, ends it.
+  const [pendingHref, setPendingHref] = useState<string | null>(null);
+  const [settledActiveHref, setSettledActiveHref] = useState(canonicalActiveHref);
+  if (settledActiveHref !== canonicalActiveHref) {
+    setSettledActiveHref(canonicalActiveHref);
+    setPendingHref(null);
+  }
+  const shownActiveHref = pendingHref ?? canonicalActiveHref;
+  // A navigation that never lands (offline, an error page) must not leave a
+  // tab looking active for good.
+  useEffect(() => {
+    if (!pendingHref) return;
+    const timeout = window.setTimeout(() => setPendingHref(null), 8000);
+    return () => window.clearTimeout(timeout);
+  }, [pendingHref]);
   // Set when a drag begins so the click that fires right after the drop does
   // not navigate the tab's link. Reset on the next pointer down (a fresh
   // gesture), so a real tap is never swallowed.
@@ -211,32 +229,37 @@ export function WorkspaceTabBar({
     });
   }, [canonicalActiveHref, router]);
 
+  function navigateToTab(href: string) {
+    setPendingHref(href);
+    router.push(href);
+  }
+
   function closeTab(tab: WorkspaceTab) {
-    // Remember it for "Reopen closed tab" (outside the updater, which React
-    // may run twice in development).
-    const closedIndex = tabsRef.current.findIndex(
-      (candidate) => candidate.href === tab.href,
-    );
-    if (closedIndex >= 0) {
-      recordClosedTab(tab, closedIndex);
+    // Decided from the freshest list, outside any state updater (React may run
+    // updaters twice in development, which would navigate twice).
+    const currentTabs = tabsRef.current;
+    const index = currentTabs.findIndex((candidate) => candidate.href === tab.href);
+    if (index < 0) {
+      return;
     }
+    // Remember it for "Reopen closed tab".
+    recordClosedTab(tab, index);
 
-    setTabs((currentTabs) => {
-      const index = currentTabs.findIndex((candidate) => candidate.href === tab.href);
-      const nextTabs = currentTabs.filter((candidate) => candidate.href !== tab.href);
-      writeWorkspaceTabsCookie(nextTabs);
+    const nextTabs = currentTabs.filter((candidate) => candidate.href !== tab.href);
+    tabsRef.current = nextTabs;
+    setTabs(nextTabs);
+    writeWorkspaceTabsCookie(nextTabs);
 
-      if (tab.href === canonicalActiveHref) {
-        const nextActive = nextTabs[Math.max(0, index - 1)] ?? nextTabs[0];
-        router.push(nextActive?.href ?? "/workspace");
-      }
-
-      return nextTabs;
-    });
+    // Closing the tab that looks active moves to its neighbour at once: the
+    // neighbour is marked active on the next frame, before its page arrives.
+    if (tab.href === shownActiveHref) {
+      const nextActive = nextTabs[Math.max(0, index - 1)] ?? nextTabs[0];
+      navigateToTab(nextActive?.href ?? "/workspace");
+    }
   }
 
   function closeActiveTab() {
-    const activeTab = tabsRef.current.find((tab) => tab.href === canonicalActiveHref);
+    const activeTab = tabsRef.current.find((tab) => tab.href === shownActiveHref);
     if (activeTab) {
       closeTab(activeTab);
     }
@@ -254,7 +277,7 @@ export function WorkspaceTabBar({
     if (list.length === 0) {
       return;
     }
-    const index = list.findIndex((tab) => tab.href === canonicalActiveHref);
+    const index = list.findIndex((tab) => tab.href === shownActiveHref);
     const target =
       index < 0
         ? direction === 1
@@ -262,8 +285,8 @@ export function WorkspaceTabBar({
           : list.length - 1
         : (index + direction + list.length) % list.length;
     const next = list[target];
-    if (next && next.href !== canonicalActiveHref) {
-      router.push(next.href);
+    if (next && next.href !== shownActiveHref) {
+      navigateToTab(next.href);
     }
   }
 
@@ -281,7 +304,7 @@ export function WorkspaceTabBar({
     tabsRef.current = trimmed;
     setTabs(trimmed);
     writeWorkspaceTabsCookie(trimmed);
-    router.push(entry.tab.href);
+    navigateToTab(entry.tab.href);
   }
 
   // Alt+W by default on the web (Ctrl/Cmd+W belongs to the browser); the other
@@ -368,13 +391,14 @@ export function WorkspaceTabBar({
               <SortableTab
                 key={tab.href}
                 tab={tab}
-                isActive={tab.href === canonicalActiveHref}
+                isActive={tab.href === shownActiveHref}
                 folderPath={folderPathByHref?.get(
                   tab.href.split("?")[0] ?? tab.href,
                 )}
                 pageIcon={iconByHref?.get(tab.href.split("?")[0] ?? tab.href)}
                 justDraggedRef={justDraggedRef}
                 onClose={closeTab}
+                onNavigate={setPendingHref}
               />
             ))}
           </SortableContext>
@@ -400,6 +424,7 @@ function SortableTab({
   pageIcon,
   justDraggedRef,
   onClose,
+  onNavigate,
 }: {
   tab: WorkspaceTab;
   isActive: boolean;
@@ -407,6 +432,8 @@ function SortableTab({
   pageIcon?: string;
   justDraggedRef: RefObject<boolean>;
   onClose: (tab: WorkspaceTab) => void;
+  /** A plain click is about to navigate to this tab. */
+  onNavigate: (href: string) => void;
 }) {
   const Icon = iconByType[tab.type] ?? FileText;
   const {
@@ -494,6 +521,19 @@ function SortableTab({
           // navigate to the tab we just dropped.
           if (justDraggedRef.current) {
             event.preventDefault();
+            return;
+          }
+          // Only a plain click stays in this tab (a modified one opens a new
+          // browser tab or window).
+          if (
+            !isActive &&
+            event.button === 0 &&
+            !event.metaKey &&
+            !event.ctrlKey &&
+            !event.shiftKey &&
+            !event.altKey
+          ) {
+            onNavigate(tab.href);
           }
         }}
         onAuxClick={(event) => {

@@ -80,6 +80,7 @@ import {
   renameFolderAction,
 } from "@/server/folders";
 import { cn } from "@/lib/utils";
+import { NavPendingMarker, navPendingRowClass } from "@/components/workspace/NavPendingMarker";
 import { showWorkspaceToast } from "@/lib/workspace-toast";
 import { setPinnedDocumentsAction } from "@/server/user-settings-actions";
 import { hasNewDocumentDialog, openNewDocumentDialog } from "@/lib/new-document-events";
@@ -1005,6 +1006,7 @@ function DocRow({
       onContextMenu={onContextMenu}
       className={cn(
         "group flex min-w-0 items-center rounded-[5px] pr-1 text-sm text-muted-foreground transition hover:bg-sidebar-accent hover:text-sidebar-accent-foreground",
+        navPendingRowClass,
         activeHref === doc.href &&
           "bg-sidebar-accent text-sidebar-accent-foreground",
       )}
@@ -1032,6 +1034,7 @@ function DocRow({
         {doc.visibility === "public" ? (
           <Globe2 className="size-3 shrink-0 opacity-60" />
         ) : null}
+        <NavPendingMarker />
       </Link>
 
       <DropdownMenu {...rootProps}>
@@ -1208,6 +1211,7 @@ function FlatSection({
               href={item.href}
               className={cn(
                 "group flex min-w-0 items-center gap-2 rounded-[5px] px-2 py-1.5 text-sm text-muted-foreground transition hover:bg-sidebar-accent hover:text-sidebar-accent-foreground",
+                navPendingRowClass,
                 activeHref === item.href &&
                   "bg-sidebar-accent text-sidebar-accent-foreground",
               )}
@@ -1217,6 +1221,7 @@ function FlatSection({
               {item.visibility === "public" ? (
                 <Globe2 className="size-3 shrink-0 opacity-60" />
               ) : null}
+              <NavPendingMarker />
             </Link>
           ))
         ) : (
@@ -1419,12 +1424,14 @@ function ServicesSection({
                             style={{ paddingLeft: 40 }}
                             className={cn(
                               "group flex min-w-0 items-center gap-2 rounded-[5px] py-1.5 pr-2 text-sm text-muted-foreground transition hover:bg-sidebar-accent hover:text-sidebar-accent-foreground",
+                              navPendingRowClass,
                               activeHref === doc.href &&
                                 "bg-sidebar-accent text-sidebar-accent-foreground",
                             )}
                           >
                             <FileText className="size-3.5 shrink-0 opacity-70" />
                             <span className="min-w-0 flex-1 truncate">{doc.title}</span>
+                            <NavPendingMarker />
                           </Link>
                         ))}
                         {group.documents.length === 0 ? (

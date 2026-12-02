@@ -58,9 +58,31 @@
     animation-delay: 0.24s;
   }
 
+  /*
+   * Opening a document (a tab, a link, Back). It runs on every switch, so it is
+   * a short fade with no movement: the page is readable at once instead of
+   * drifting in over most of a second.
+   */
+  @keyframes vault-doc-enter {
+    from {
+      opacity: 0.4;
+    }
+    to {
+      opacity: 1;
+    }
+  }
+
+  .vault-doc-enter {
+    animation: vault-doc-enter 120ms ease-out;
+  }
+
   @media (prefers-reduced-motion: reduce) {
     .vault-fade-up {
       opacity: 1;
+      animation: none;
+    }
+
+    .vault-doc-enter {
       animation: none;
     }
   }

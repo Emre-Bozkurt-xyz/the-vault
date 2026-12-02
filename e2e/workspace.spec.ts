@@ -25,6 +25,21 @@ test("coming back to a tab restores its scroll position and caret", async ({ pag
   expect((await selection(page)).head).toBe(caret.head);
 });
 
+test("a link in Read mode opens the other document without reloading the page", async ({ page, seedDoc }) => {
+  const target = await seedDoc("read link target", "# Target\n\nTarget body.\n");
+  const source = await seedDoc("read link source", "# Source\n\nGo to [[E2E read link target]].\n");
+  await openDoc(page, source);
+  await page.locator('main button[title="Read mode"]').evaluate((button: HTMLButtonElement) => button.click());
+  const link = page.locator(`main a[href="/docs/${target}"]`).first();
+  await expect(link).toBeVisible();
+  // Survives a client-side navigation, not a full page load.
+  await page.evaluate(() => ((window as unknown as { __stay: boolean }).__stay = true));
+  await link.evaluate((anchor: HTMLAnchorElement) => anchor.click());
+  await page.waitForURL(`**/docs/${target}`);
+  await expect(page.locator("main .cm-content")).toContainText("Target body.");
+  expect(await page.evaluate(() => (window as unknown as { __stay?: boolean }).__stay)).toBe(true);
+});
+
 test("text typed the moment a document opens survives the collaboration swap", async ({ page, seedDoc, storedMarkdown }) => {
   const id = await seedDoc("early typing", "# Early\n\nStart.\n");
   await page.goto(`/docs/${id}`, { waitUntil: "domcontentloaded" });

@@ -412,19 +412,31 @@ function applyDocumentChange(
 ): WorkspaceChromeData {
   const updateList = (items: WorkspaceDocumentItem[]) => {
     let found = false;
+    let changed = false;
     const nextItems = items.map((item) => {
       if (item.id !== detail.id) {
         return item;
       }
 
       found = true;
-      return mergeDocumentItem(item, detail);
+      const merged = mergeDocumentItem(item, detail);
+      if (sameDocumentItem(item, merged)) {
+        return item;
+      }
+      changed = true;
+      return merged;
     });
 
-    return { items: nextItems, found };
+    return { items: changed ? nextItems : items, found, changed };
   };
   const owned = updateList(workspace.owned);
   const shared = updateList(workspace.shared);
+
+  // Every opened document re-announces itself; when nothing about it changed,
+  // keep the same lists so the side panels and tab paths do not rebuild.
+  if ((owned.found || shared.found) && !owned.changed && !shared.changed) {
+    return workspace;
+  }
   const shouldBeOwned = detail.role === "owner" || (!owned.found && !shared.found);
   const shouldBeShared =
     detail.role === "editor" || detail.role === "viewer" || shared.found;
@@ -480,6 +492,18 @@ function removeDocumentFromWorkspace(
     archived,
     published: workspace.published.filter((item) => item.id !== documentId),
   };
+}
+
+function sameDocumentItem(a: WorkspaceDocumentItem, b: WorkspaceDocumentItem) {
+  return (
+    a.title === b.title &&
+    a.href === b.href &&
+    new Date(a.updatedAt).getTime() === new Date(b.updatedAt).getTime() &&
+    a.visibility === b.visibility &&
+    a.role === b.role &&
+    a.folderId === b.folderId &&
+    a.icon === b.icon
+  );
 }
 
 function mergeDocumentItem(

@@ -3894,8 +3894,8 @@
 
   /* The pane's own wrappers only have a min-height; give the chain down to
      the board a real one, so the canvas fills the pane and scrolls itself. */
-  :has(> .vault-fade-up > .vault-editor-canvas--board),
-  .vault-fade-up:has(> .vault-editor-canvas--board) {
+  :has(> .vault-doc-page > .vault-editor-canvas--board),
+  .vault-doc-page:has(> .vault-editor-canvas--board) {
     height: 100%;
   }
 

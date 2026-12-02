@@ -45,6 +45,7 @@ import {
 } from "@codemirror/view";
 import { HocuspocusProvider } from "@hocuspocus/provider";
 import { collabTokenNeedsRefresh } from "@/lib/collab-token-expiry";
+import { inAppHrefFromClick } from "@/lib/in-app-link";
 import katex from "katex";
 import CodeMirror from "@uiw/react-codemirror";
 import {
@@ -1260,6 +1261,35 @@ export function MarkdownEditor({
     }
   }, [documentId, isCollaborative]);
 
+  // The session exists from mount, but the local editor (shown until the room
+  // syncs) never uses it: depending on it would rebuild that editor's whole
+  // configuration the moment the provider is created, for nothing.
+  const activeCollabSession = isCollaborative ? collabSession : null;
+
+  // `@uiw/react-codemirror` reconfigures the whole editor whenever `basicSetup`
+  // or `onChange` changes identity, and each reconfigure mounts a fresh theme
+  // stylesheet (a full style recalculation of the page). Inline values made
+  // that happen on every render: every keystroke and every state change while
+  // a document opens. Keep both stable.
+  const basicSetup = useMemo(
+    () => ({
+      foldGutter: editorMode !== "live",
+      highlightActiveLine: true,
+      highlightSelectionMatches: true,
+      lineNumbers: editorMode !== "live",
+    }),
+    [editorMode],
+  );
+  const handleEditorChange = useCallback(
+    (value: string) => {
+      markdownValueRef.current = value;
+      setMarkdownValue(value);
+      if (!isCollaborative) {
+        setDirty(true);
+      }
+    },
+    [isCollaborative],
+  );
 
   const extensions = useMemo(
     () => {
@@ -1298,7 +1328,7 @@ export function MarkdownEditor({
         }),
       }),
       EditorView.lineWrapping,
-      createCodeBlockExtension(() => collabSession?.undoManager.stopCapturing(), documentId),
+      createCodeBlockExtension(() => activeCollabSession?.undoManager.stopCapturing(), documentId),
       Prec.highest(
         keymap.of(
           createMarkdownShortcutKeymap(editorBindings, {
@@ -1709,11 +1739,11 @@ export function MarkdownEditor({
         }),
       );
 
-      if (isCollaborative && collabSession) {
+      if (activeCollabSession) {
         return [
           ...baseExtensions,
-          yCollab(collabSession.ytext, collabSession.provider.awareness, {
-            undoManager: collabSession.undoManager,
+          yCollab(activeCollabSession.ytext, activeCollabSession.provider.awareness, {
+            undoManager: activeCollabSession.undoManager,
           }),
         ];
       }
@@ -1722,8 +1752,7 @@ export function MarkdownEditor({
     },
     [
       configureAssetGroup,
-      collabSession,
-      isCollaborative,
+      activeCollabSession,
       editorMode,
       wikiCompletionDismissal,
       editorBindings,
@@ -2306,7 +2335,16 @@ export function MarkdownEditor({
           }
         />
         ) : null}
-        <div className={cn("flex flex-wrap items-center gap-x-3 gap-y-1", isBoard && "hidden")}>
+        {/* One line tall even while empty: the backlinks chip arrives after the
+            page does, and the title must not jump down when it lands. It also
+            keeps the title at the same height from one document to the next. */}
+        <div
+          className={cn(
+            "flex flex-wrap items-center gap-x-3 gap-y-1",
+            isBoard && "hidden",
+            !embedSessionToken && "min-h-4",
+          )}
+        >
           <DocumentFolderPath path={folderPath} />
           {/* Signed-in workspace only: an embed session has no user to ask as. */}
           {!embedSessionToken && !isBoard ? <BacklinksChip documentId={documentId} /> : null}
@@ -2423,12 +2461,7 @@ export function MarkdownEditor({
                       : markdownValue
                   }
                   extensions={extensions}
-                  basicSetup={{
-                    foldGutter: editorMode !== "live",
-                    highlightActiveLine: true,
-                    highlightSelectionMatches: true,
-                    lineNumbers: editorMode !== "live",
-                  }}
+                  basicSetup={basicSetup}
                   onCreateEditor={(view) => {
                     viewRef.current = view;
                     restoreEditorSelection(view, documentId);
@@ -2438,13 +2471,7 @@ export function MarkdownEditor({
                       findAssetEmbedAtSelection(view, assetLinkMap),
                     );
                   }}
-                  onChange={(value) => {
-                    markdownValueRef.current = value;
-                    setMarkdownValue(value);
-                    if (!isCollaborative) {
-                      setDirty(true);
-                    }
-                  }}
+                  onChange={handleEditorChange}
                   theme="none"
                 />
               </DocumentCanvas>
@@ -2455,12 +2482,22 @@ export function MarkdownEditor({
                 ref={readPreviewRef}
                 onClick={(event) => {
                   const unresolved = (event.target as HTMLElement).closest<HTMLElement>("[data-wiki-target]");
-                  if (!unresolved?.dataset.wikiTarget || embedSessionToken) return;
-                  event.preventDefault();
-                  void openLink(
-                    { kind: "wiki", target: unresolved.dataset.wikiTarget, fragment: null },
-                    { newTab: event.ctrlKey || event.metaKey },
-                  );
+                  if (unresolved?.dataset.wikiTarget && !embedSessionToken) {
+                    event.preventDefault();
+                    void openLink(
+                      { kind: "wiki", target: unresolved.dataset.wikiTarget, fragment: null },
+                      { newTab: event.ctrlKey || event.metaKey },
+                    );
+                    return;
+                  }
+                  // A rendered link to another page of the app navigates in
+                  // place rather than reloading everything. Not in the Den
+                  // embed, whose links leave the frame.
+                  const href = embedSessionToken ? null : inAppHrefFromClick(event);
+                  if (href) {
+                    event.preventDefault();
+                    router.push(href);
+                  }
                 }}
                 className="vault-markdown-editor-preview-pane min-h-[calc(100svh-18rem)] py-5 sm:min-h-[520px] sm:py-8"
               >
