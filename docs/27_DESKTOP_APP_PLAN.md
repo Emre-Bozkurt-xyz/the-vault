@@ -209,6 +209,12 @@ As built (slice 2), where it differs from the sketch above:
   listen to app events); it is handled from the second instance's arguments in
   Rust, and the verifier and code are never logged. A wrong `state` does not
   cancel a pending attempt; an attempt expires after 10 minutes.
+- **The service worker must stay out of the way.** In production the worker
+  re-fetched the exchange navigation itself, so the server saw
+  `Sec-Fetch-Site: same-origin` and refused every real sign-in ("That sign-in
+  link expired or was already used"), while every local test passed because the
+  worker is production-only. `public/sw.js` now leaves all `/api/` requests to
+  the browser (fixed 2026-12-01, the day of the first release).
 - The old return-URL check on `/login` let `/\host` through (an open redirect
   for already-signed-in visitors); `app/login/callback-url.ts` replaced it.
 

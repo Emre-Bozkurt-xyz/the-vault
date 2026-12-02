@@ -1501,6 +1501,7 @@ Current invariants:
 
 ```txt
 - Document access must be checked server-side.
+- The service worker (`public/sw.js`, production only) must never intercept `/api/` requests, navigations included: a navigation it re-fetches reaches the server as `Sec-Fetch-Site: same-origin` / `Sec-Fetch-Dest: empty`, which `/api/desktop/session` refuses (this broke desktop sign-in in production on 2026-12-01; `lib/pwa/service-worker.test.ts` guards it). The dev server and the browser suite run without the worker, so anything that depends on request headers or caching needs a check against a production build or the live site.
 - Desktop sign-in (plan 27 §5, docs/04 §14.6): `/api/desktop/session` redeems a code only for a browser-initiated top-level navigation (`Sec-Fetch-Site: none`, `navigate`, `document`) and never over another user's live session; the code is single-use, PKCE-bound and lives 60 s; the shell reaches the route with a native navigation and never emits or logs the link, code or verifier.
 - Shortcuts: a registry default may be `null` (no web default) with a `desktopBinding`; resolve bindings with `resolveKeybindings(overrides, platform)` on the client only (the server cannot know it is the desktop app), so hints never mismatch on hydration.
 - Desktop windows have separate capabilities: the `main` window may not call the capture commands and the `capture` window may call nothing else; `download_reveal` takes an id issued this run, never a path; the page gets no plugin commands (autostart, global shortcut, notification, updater) directly.

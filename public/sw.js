@@ -93,6 +93,14 @@ self.addEventListener("fetch", (event) => {
   const url = new URL(request.url);
   if (url.origin !== self.location.origin) return;
 
+  // API routes are never ours, even when the browser navigates to one. A
+  // navigation re-fetched from here reaches the server as a worker fetch
+  // (`Sec-Fetch-Site: same-origin`, `Sec-Fetch-Dest: empty`), and
+  // `/api/desktop/session` only redeems a sign-in code for a navigation the
+  // browser itself made (`Sec-Fetch-Site: none`): intercepting it broke desktop
+  // sign-in in production. Leave them to the browser, untouched.
+  if (url.pathname.startsWith("/api/")) return;
+
   // Navigations: network-first so new deploys appear instantly. Cache only as an
   // offline fallback, never preferred over a live network response.
   if (request.mode === "navigate") {

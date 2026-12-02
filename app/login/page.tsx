@@ -33,20 +33,27 @@ export default async function LoginPage({
   // The desktop app signs in through the system browser (docs/27 §5). The
   // User-Agent only picks which controls to show; it authorizes nothing.
   const desktop = isDesktopRequest(await headers());
+  // In the app these open in the browser (the shell sends new windows there),
+  // so the sign-in screen is never replaced by a page with no way back.
+  const legalLinkProps = desktop ? { target: "_blank", rel: "noreferrer" } : {};
 
   return (
     <main className="min-h-screen bg-background text-foreground">
       <div className="mx-auto flex min-h-screen w-full max-w-5xl flex-col px-6 py-8">
-        <nav className="flex items-center justify-between border-b border-border pb-5">
-          <Link
-            href="/"
-            className={cn(buttonVariants({ variant: "ghost", size: "sm" }), "gap-1")}
-          >
-            <ArrowLeft className="size-4" />
-            Home
-          </Link>
-          <ThemeToggle />
-        </nav>
+        {/* The desktop app has nowhere to go "home" to and its own title bar:
+            the sign-in screen is just the prompt. */}
+        {desktop ? null : (
+          <nav className="flex items-center justify-between border-b border-border pb-5">
+            <Link
+              href="/"
+              className={cn(buttonVariants({ variant: "ghost", size: "sm" }), "gap-1")}
+            >
+              <ArrowLeft className="size-4" />
+              Home
+            </Link>
+            <ThemeToggle />
+          </nav>
+        )}
 
         <section className="grid flex-1 place-items-center py-12">
           <div className="w-full max-w-md border border-border bg-card p-8 text-card-foreground shadow-sm">
@@ -116,11 +123,19 @@ export default async function LoginPage({
 
             <p className="mt-4 text-xs leading-5 text-muted-foreground">
               By signing in, you agree to the{" "}
-              <Link href="/terms" className="text-primary underline-offset-4 hover:underline">
+              <Link
+                href="/terms"
+                className="text-primary underline-offset-4 hover:underline"
+                {...legalLinkProps}
+              >
                 Terms and Conditions
               </Link>{" "}
               and acknowledge the{" "}
-              <Link href="/privacy" className="text-primary underline-offset-4 hover:underline">
+              <Link
+                href="/privacy"
+                className="text-primary underline-offset-4 hover:underline"
+                {...legalLinkProps}
+              >
                 Privacy Policy
               </Link>
               .
