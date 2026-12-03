@@ -23,6 +23,7 @@ import {
   LayoutGrid,
   Link2,
   LogOut,
+  Paintbrush,
   Palette,
   Plus,
   Save,
@@ -106,6 +107,7 @@ const pageTypeIcon: Record<WorkspacePageType, LucideIcon> = {
   gallery: LayoutGrid,
   assets: ImageIcon,
   tasks: ListChecks,
+  snippets: Paintbrush,
   settings: Settings,
   admin: ShieldCheck,
 };
@@ -245,6 +247,15 @@ export function WorkspaceCommandPalette() {
         keywords: "images library files",
         icon: ImageIcon,
         run: navigate("/assets"),
+      },
+      {
+        id: "go-snippets",
+        slug: "snippets",
+        label: "Manage snippets",
+        group: "Appearance",
+        keywords: "css styling style theme custom",
+        icon: Paintbrush,
+        run: navigate("/snippets"),
       },
       {
         id: "go-guides",
@@ -406,6 +417,22 @@ export function WorkspaceCommandPalette() {
           run: () => {
             requestOpenRightPanel();
             dispatchDocumentCommand("open-history");
+          },
+        });
+      }
+
+      // Owners attach their CSS snippets from the document's Styling card.
+      if (doc.canStyle) {
+        list.push({
+          id: "doc-attach-snippet",
+          slug: "attach-snippet",
+          label: "Attach snippet…",
+          group: "This document",
+          keywords: "css styling style snippet custom appearance",
+          icon: Paintbrush,
+          run: () => {
+            requestOpenRightPanel();
+            dispatchDocumentCommand("open-styling");
           },
         });
       }

@@ -343,8 +343,13 @@ cost).
   the compiler additionally rejects `<` / `>` in output as belt-and-braces.
 - CSP (from Phase 0) uses nonce-based `style-src`; the snippet style tag gets
   the request nonce like first-party styles.
-- Compiled CSS is cached by `compiled_hash` (in-memory LRU first; HTTP caching
-  irrelevant since it ships inline with the page).
+- Compiled CSS is cached by content hash (in-memory LRU first; HTTP caching
+  irrelevant since it ships inline with the page). **Done 2026-12-02:**
+  `lib/snippets/cache.ts` keeps two bounded LRUs (`lib/snippets/lru.ts`, by
+  entry count and bytes), keyed by SHA-256: source -> compile result (the
+  editor preview and the save after it) and stored compiled CSS -> served
+  sheet (the Live class aliases, below). On the page, `SnippetStyle` keeps one
+  `<style>` per document and sheet however many canvases show it.
 
 ### 7.3 Viewer controls
 
@@ -357,11 +362,35 @@ cost).
 - Snippet `animation`/`transition` declarations are wrapped at compile time in
   `@media (prefers-reduced-motion: no-preference)`.
 
-### 7.4 Editor integration (later phase)
+### 7.4 Editor integration — DONE 2026-12-02
 
-Live mode wraps `.cm-content` in the same scope attribute so authors see
-snippets while writing; Source mode never applies them. The snippet editor
-preview (8.2) reuses `DocumentCanvas`.
+Live mode puts the scope attribute on CodeMirror's `.cm-content` itself
+(`EditorView.contentAttributes`, added to the editor's extension set only in
+Live mode, so a mode switch reconfigures rather than remounts). Never on a
+wrapper around the whole editor: the gutters, tooltips, autocomplete, search
+panel and block handle all sit inside `.cm-editor` but outside `.cm-content`,
+so snippets cannot reach them (S1). `.cm-content[data-vault-snippet-scope]`
+gets the same containment as the read canvas; caret mapping and tooltips were
+checked under it in the browser. Source mode (and so a board's Markdown panel)
+never carries the scope or the sheet. The snippet editor preview (8.2) reuses
+`DocumentCanvas`.
+
+Two departures make Live look like the read view:
+
+- **Class aliases.** Live draws headings, emphasis, inline code, links, quotes,
+  list items and rules as `vault-cm-*` decorations, not contract classes (the
+  app styles those globally). The served sheet widens each such contract class
+  to `:is(.vault-md-x, .vault-cm-…)` (`lib/snippets/live-aliases.ts`), one
+  stylesheet for every surface. Structure-dependent selectors still only match
+  rendered blocks.
+- **Specificity lift.** The editor's own decoration styles run up to four
+  classes deep (CodeMirror theme rules), so the editor substitutes the scope as
+  `.cm-content.cm-content.cm-content[data-vault-snippet-scope="…"]`
+  (`applySnippetScope(..., { element: "cm-content" })`), a constant, never user
+  text.
+
+The global opt-out now applies to collaborators' editors too (owners always
+see their own styling); the editor has no per-view pill.
 
 ---
 
@@ -441,7 +470,7 @@ preview (8.2) reuses `DocumentCanvas`.
       save, attachment CRUD with owner checks, rate-limited compile preview.
       (Recompile-all admin utility deferred.)
 
-### Phase 2 — Manager + editor UX — DONE (editor is in-modal, not a full tab)
+### Phase 2 — Manager + editor UX — DONE
 
 - [x] Settings modal "Snippets" section (list/create/delete/status +
       global styling opt-out).
@@ -451,7 +480,12 @@ preview (8.2) reuses `DocumentCanvas`.
       V1; full-tab surface is a follow-up).
 - [x] Authoring guide `content/docs/customization/css-snippets.md` rewritten
       for the shipped feature.
-- [ ] Command palette + workspace-tab registration (follow-up).
+- [x] Command palette + workspace-tab registration (2026-12-02): the
+      `/snippets` workspace tab (page type `snippets`; `?snippet=<id>` opens
+      one) renders the same section with a taller editor; palette "Manage
+      snippets", and on an owned document "Attach snippet…" (the
+      `open-styling` document command reveals the Styling card). Settings →
+      Snippets links to the tab.
 
 ### Phase 3 — Viewer application — DONE
 
@@ -463,16 +497,22 @@ preview (8.2) reuses `DocumentCanvas`.
 - [x] Document context-panel "Styling" card (`DocumentSnippetsPanel`).
 - [x] Serve-path integration test (`lib/snippets/serve.test.ts`): an
       overlay/`:root`/`url()` escape attempt compiles to inert, document-scoped
-      CSS. (Browser Playwright smoke still a follow-up; it needs a running
-      dev server + auth session.)
+      CSS.
+- [x] Browser smoke `e2e/snippets.spec.ts` (2026-12-02): Read and Live apply,
+      Source does not, chrome and escape attempts untouched, the per-view pill
+      and the global opt-out remove another author's styling.
 
-### Phase 4 — Editor live mode + polish
+### Phase 4 — Editor live mode + polish — DONE 2026-12-02
 
-- [ ] Apply snippets to Live mode editor content (scope on `.cm-content`
-      wrapper); Source mode untouched; author preview parity.
-- [ ] Authoring guide in `content/docs/`; examples gallery in the guide.
-- [ ] Perf pass: compile cache, per-page style dedupe when multiple tabs show
-      the same document.
+- [x] Apply snippets to Live mode editor content (scope on `.cm-content`
+      itself); Source mode untouched; author preview parity via the class
+      aliases and specificity lift (§7.4).
+- [x] Authoring guide in `content/docs/`; examples gallery in the guide, each
+      example compiled by `lib/snippets/guide-examples.test.ts`.
+- [x] Perf pass: compile and serve caches, per-page style dedupe (§7.2). Only
+      one workspace route is mounted at a time, so in practice the dedupe
+      guards same-page duplicates (an editor and a preview, navigation
+      overlap) rather than background tabs.
 
 ### Phase 5 — Later / optional
 

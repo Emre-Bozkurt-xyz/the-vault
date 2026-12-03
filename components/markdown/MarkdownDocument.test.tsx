@@ -79,3 +79,14 @@ it("renders recurrence in Read mode when the Tasks extension is disabled", () =>
   expect(html).toContain("weekly");
   expect(html).not.toContain(":repeat[");
 });
+
+describe("tables", () => {
+  it("keeps each column's alignment", () => {
+    const html = renderToStaticMarkup(
+      <MarkdownDocument markdown={"| L | C | R |\n| :-- | :-: | --: |\n| a | b | c |"} />,
+    );
+    expect(html).toMatch(/<th class="vault-md-th" style="text-align:left">L<\/th>/);
+    expect(html).toMatch(/<td class="vault-md-td" style="text-align:center">b<\/td>/);
+    expect(html).toMatch(/<td class="vault-md-td" style="text-align:right">c<\/td>/);
+  });
+});

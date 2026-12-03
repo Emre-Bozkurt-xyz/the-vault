@@ -8,6 +8,7 @@ export type WorkspacePageType =
   | "gallery"
   | "assets"
   | "tasks"
+  | "snippets"
   | "settings"
   | "admin";
 
@@ -35,6 +36,8 @@ export type ActiveDocumentCommandContext = {
   canShare: boolean;
   canPublish: boolean;
   canDelete: boolean;
+  /** The viewer owns the document, so may attach CSS snippets to it. */
+  canStyle: boolean;
   /**
    * Extensions this viewer enabled and can author with here (empty without
    * edit access). The palette lists their editor commands.

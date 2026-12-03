@@ -389,7 +389,9 @@ function valueIsSafe(value: CssNode, property: string): boolean {
 
   const serialized = csstree.generate(value);
 
-  if (serialized.includes("<") || serialized.includes(">")) {
+  // Only `<` can open a `</style>` breakout; `>` (child combinators, media
+  // ranges) is harmless inside a style element.
+  if (serialized.includes("<")) {
     return false;
   }
 
@@ -759,8 +761,10 @@ export function compileSnippet(source: string): SnippetCompileResult {
     error(ctx, `Compiled output too large (${bytesOut} bytes)`);
   }
 
-  // Final belt-and-braces: compiled output must never contain markup.
-  if (css.includes("<") || css.includes(">")) {
+  // Final belt-and-braces: compiled output must never contain markup. Only
+  // `<` can start a `</style>` breakout, so `>` (`.a > .b`, `(width > 600px)`)
+  // is allowed.
+  if (css.includes("<")) {
     return {
       ok: false,
       css: "",

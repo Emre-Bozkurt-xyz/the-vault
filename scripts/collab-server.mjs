@@ -5,6 +5,14 @@ import { Server } from "@hocuspocus/server";
 import postgres from "postgres";
 import * as Y from "yjs";
 
+import {
+  ACCESS_CHANNEL,
+  ACCESS_REVOKED,
+  checkEditAccess,
+  connectionsForNotice,
+  parseAccessNotice,
+} from "./collab-access.mjs";
+
 nextEnv.loadEnvConfig(process.cwd());
 
 const port = Number(process.env.COLLAB_PORT ?? 1234);
@@ -20,6 +28,11 @@ if (!databaseUrl) {
 }
 
 const db = postgres(databaseUrl, { max: 5 });
+
+/** How often every open connection's access is re-checked (backstop). */
+const accessRecheckIntervalMs = 2 * 60 * 1000;
+/** Retries for a document whose store failed (database down), with backoff. */
+const storeRetryDelaysMs = [5_000, 15_000, 30_000, 60_000, 120_000, 300_000];
 
 /**
  * Task-change notices (server/task-events.ts, docs/24_TASKS_AND_AGENDA_PLAN.md
@@ -44,84 +57,21 @@ const server = new Server({
     const payload = verifyCollabToken(token);
 
     if (!payload || payload.documentId !== documentName) {
-      throw new Error("Unauthorized collaboration room");
+      throw Object.assign(new Error("Unauthorized collaboration room"), { reason: "unauthorized" });
     }
 
-    const [access] = await db`
-      with recursive folder_chain as (
-        select f.id, f.parent_id, f.owner_id
-        from folders f
-        join documents d on d.folder_id = f.id
-        where d.id = ${documentName} and f.deleted_at is null
-        union all
-        select pf.id, pf.parent_id, pf.owner_id
-        from folders pf
-        join folder_chain fc on fc.parent_id = pf.id
-        where pf.deleted_at is null
-      )
-      select d.id
-      from documents d
-      left join document_permissions dp
-        on dp.document_id = d.id
-       and dp.user_id = ${payload.userId}
-      left join document_share_links dsl
-        on dsl.id = ${payload.shareLinkId ?? null}
-       and dsl.document_id = d.id
-      where d.id = ${documentName}
-        and d.deleted_at is null
-        and (
-          d.owner_id = ${payload.userId}
-          or dp.role in ('owner', 'editor')
-          or (
-            dsl.id is not null
-            and dsl.enabled = 1
-            and dsl.scope = 'members'
-            and dsl.role = 'editor'
-            and (
-              dsl.expires_at is null
-              or dsl.expires_at > now()
-            )
-          )
-          or exists (
-            -- Folder-inherited editor access: the user owns an ancestor folder
-            -- or holds an 'editor' folder permission on one. Mirrors
-            -- getInheritedFolderRole's editor tier in lib/permissions.ts.
-            select 1
-            from folder_chain fc
-            left join folder_permissions fp
-              on fp.folder_id = fc.id and fp.user_id = ${payload.userId}
-            where fc.owner_id = ${payload.userId}
-               or fp.role = 'editor'
-          )
-          or exists (
-            -- Group-inherited editor access (Den embed bridge,
-            -- docs/DEN_EMBED_BRIDGE.md §C.7): membership in the document's
-            -- owning group grants editor, at most. This is the ONLY thing
-            -- that makes revocation work at all -- the room token's role
-            -- claim is never trusted here; membership is re-resolved from the
-            -- DB on every connect. Must stay in exact agreement with
-            -- isMemberOfGroup() in lib/permissions.ts, condition for
-            -- condition: a group_members row for this user, on a group that
-            -- is not soft-deleted, whose service (if any) is not revoked.
-            -- Dropping either of the latter two would leave former members
-            -- editing documents the rest of the system treats as gone.
-            select 1
-            from group_members gm
-            join groups g on g.id = gm.group_id
-            left join services s on s.id = g.service_id
-            where gm.group_id = d.owning_group_id
-              and gm.user_id = ${payload.userId}
-              and g.deleted_at is null
-              and (g.service_id is null or s.revoked_at is null)
-          )
-        )
-      limit 1
-    `;
+    const access = await checkEditAccess(db, {
+      documentId: documentName,
+      userId: payload.userId,
+      shareLinkId: payload.shareLinkId ?? null,
+    });
 
-    if (!access) {
-      throw new Error("Forbidden collaboration room");
+    if (access !== "ok") {
+      // The editor treats this reason as final: no retries, read-only.
+      throw Object.assign(new Error("Forbidden collaboration room"), { reason: `${ACCESS_REVOKED}:${access}` });
     }
 
+    // Becomes the connection's context, which the access re-checks read.
     return payload;
   },
 
@@ -161,6 +111,28 @@ const server = new Server({
   },
 
   async onStoreDocument({ document, documentName }) {
+    try {
+      await storeDocument(document, documentName);
+      clearStoreRetry(documentName);
+    } catch (error) {
+      // Hocuspocus keeps the document in memory after a failed store, but
+      // nothing stores it again until the next edit; schedule that here.
+      scheduleStoreRetry(document, documentName, error);
+      throw error;
+    }
+  },
+
+  async afterLoadDocument({ document, documentName }) {
+    taskSignatures.set(documentName, taskSourceSignature(document.getText("markdown").toString()));
+  },
+
+  async afterUnloadDocument({ documentName }) {
+    taskSignatures.delete(documentName);
+    clearStoreRetry(documentName);
+  },
+});
+
+async function storeDocument(document, documentName) {
     const markdown = document.getText("markdown").toString();
     const yjsState = Buffer.from(Y.encodeStateAsUpdate(document));
     const taskSignature = taskSourceSignature(markdown);
@@ -177,6 +149,13 @@ const server = new Server({
           and deleted_at is null
         returning owner_id
       `;
+
+      // Deleted (in the Bin, or gone for good) while it was open: keep none of
+      // it. Writing metadata or collab state for it would either fail on a
+      // foreign key or leave the collab state ahead of the stored Markdown.
+      if (!updated[0]) {
+        return;
+      }
 
       // Delivered on commit, so a listener's refetch sees the stored text.
       if (tasksChanged && updated[0]) {
@@ -196,16 +175,122 @@ const server = new Server({
     });
 
     taskSignatures.set(documentName, taskSignature);
-  },
+}
 
-  async afterLoadDocument({ document, documentName }) {
-    taskSignatures.set(documentName, taskSourceSignature(document.getText("markdown").toString()));
-  },
+const storeRetries = new Map();
 
-  async afterUnloadDocument({ documentName }) {
-    taskSignatures.delete(documentName);
+function scheduleStoreRetry(document, documentName, error) {
+  // Only an outage is worth retrying: a data or constraint error (Postgres
+  // classes 22 and 23) fails the same way every time.
+  if (typeof error?.code === "string" && /^2[23]/.test(error.code)) {
+    console.error(`[collab] storing ${documentName} failed permanently; not retrying`, error);
+    clearStoreRetry(documentName);
+    return;
+  }
+  const attempt = storeRetries.get(documentName)?.attempt ?? 0;
+  clearStoreRetry(documentName);
+  const delay = storeRetryDelaysMs[Math.min(attempt, storeRetryDelaysMs.length - 1)];
+  console.error(`[collab] storing ${documentName} failed (attempt ${attempt + 1}); retrying in ${delay / 1000}s`, error);
+  const timer = setTimeout(() => {
+    storeDocument(document, documentName).then(
+      () => {
+        storeRetries.delete(documentName);
+        console.log(`[collab] stored ${documentName} after ${attempt + 1} failed attempt(s)`);
+      },
+      (retryError) => {
+        storeRetries.set(documentName, { attempt: attempt + 1, timer: null });
+        scheduleStoreRetry(document, documentName, retryError);
+      },
+    );
+  }, delay);
+  timer.unref?.();
+  storeRetries.set(documentName, { attempt: attempt + 1, timer });
+}
+
+function clearStoreRetry(documentName) {
+  const pending = storeRetries.get(documentName);
+  if (pending?.timer) clearTimeout(pending.timer);
+  storeRetries.delete(documentName);
+}
+
+// ---------------------------------------------------------------------------
+// Access during the session (docs/28_COLLAB_HARDENING_PLAN.md §2.1)
+// ---------------------------------------------------------------------------
+
+/** Every open, authenticated connection with what its access depends on. */
+function openConnections() {
+  const result = [];
+  for (const document of server.hocuspocus.documents.values()) {
+    for (const connection of document.getConnections()) {
+      const context = connection.context ?? {};
+      if (typeof context.userId !== "string") continue;
+      result.push({
+        connection,
+        documentName: document.name,
+        userId: context.userId,
+        shareLinkId: context.shareLinkId ?? null,
+      });
+    }
+  }
+  return result;
+}
+
+/**
+ * Re-checks the given connections and closes the ones that lost edit access.
+ * One query per distinct (document, user, share link).
+ */
+async function recheckAccess(entries) {
+  const results = new Map();
+  for (const entry of entries) {
+    const key = `${entry.documentName}\0${entry.userId}\0${entry.shareLinkId ?? ""}`;
+    if (!results.has(key)) {
+      results.set(
+        key,
+        checkEditAccess(db, {
+          documentId: entry.documentName,
+          userId: entry.userId,
+          shareLinkId: entry.shareLinkId,
+        }).catch((error) => {
+          // A database hiccup is not a revocation: keep the session.
+          console.error("[collab] access re-check failed", error);
+          return "ok";
+        }),
+      );
+    }
+    const access = await results.get(key);
+    if (access !== "ok") {
+      console.log(`[collab] closing ${entry.userId} on ${entry.documentName}: ${access}`);
+      entry.connection.close({ code: 4403, reason: `${ACCESS_REVOKED}:${access}` });
+    }
+  }
+}
+
+let recheckRunning = false;
+async function recheckAll() {
+  if (recheckRunning) return;
+  recheckRunning = true;
+  try {
+    await recheckAccess(openConnections());
+  } finally {
+    recheckRunning = false;
+  }
+}
+
+const recheckTimer = setInterval(() => void recheckAll(), accessRecheckIntervalMs);
+recheckTimer.unref?.();
+
+// The web app reports changes that can remove access (server/collab-access-events.ts).
+const accessListener = await db.listen(
+  ACCESS_CHANNEL,
+  (payload) => {
+    const notice = parseAccessNotice(payload);
+    if (!notice) return;
+    void recheckAccess(connectionsForNotice(openConnections(), notice));
   },
-});
+  // Also runs after postgres.js re-establishes the LISTEN connection: notices
+  // sent while it was down are lost, so check everything once.
+  () => void recheckAll(),
+);
 
 await server.listen(port, () => {
   console.log(`Vault collaboration server listening on ${port}`);
@@ -239,6 +324,8 @@ function taskSourceSignature(markdown) {
 }
 
 async function shutdown() {
+  clearInterval(recheckTimer);
+  await accessListener.unlisten().catch(() => undefined);
   await server.destroy();
   await db.end({ timeout: 5 });
 }

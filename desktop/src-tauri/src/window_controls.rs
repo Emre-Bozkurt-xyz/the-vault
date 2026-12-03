@@ -72,6 +72,7 @@ pub fn track_state<R: Runtime>(window: &WebviewWindow<R>) {
             WindowEvent::Resized(_) | WindowEvent::ScaleFactorChanged { .. } => None,
             _ => return,
         };
+        sync_page_visibility(&handle);
         let tracker = handle.state::<StateTracker>();
         let state = read_state(&handle, focused, tracker.last());
         if tracker.update(state) {
@@ -146,6 +147,7 @@ pub fn handle_close_request<R: Runtime>(window: &WebviewWindow<R>, api: &tauri::
     }
     api.prevent_close();
     log_err("hide", window.hide());
+    sync_page_visibility(window);
     if !store.get().tray_hint_shown {
         store.update(|s| s.tray_hint_shown = true);
         show_tray_hint(app);
@@ -227,7 +229,36 @@ pub fn focus_main_window<R: Runtime>(app: &AppHandle<R>) {
     if let Some(window) = app.get_webview_window(crate::MAIN_WINDOW) {
         let _ = window.unminimize();
         let _ = window.show();
+        sync_page_visibility(&window);
         let _ = window.set_focus();
+    }
+}
+
+/// The page's last reported visibility, so WebView2 is only told on a change.
+static PAGE_VISIBLE: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(UNKNOWN);
+const UNKNOWN: u8 = 2;
+
+/// Tells WebView2 whether the main window is in front of the user. It does not
+/// notice by itself: hidden in the tray or minimized, the page would still
+/// report `visible`, so the editor would never step out of presence
+/// (docs/28_COLLAB_HARDENING_PLAN.md §2.3) and the page's timers would keep
+/// running at full rate. Hidden also lets WebView2 stop rendering.
+pub fn sync_page_visibility<R: Runtime>(window: &WebviewWindow<R>) {
+    let visible = window.is_visible().unwrap_or(true) && !window.is_minimized().unwrap_or(false);
+    if PAGE_VISIBLE.swap(u8::from(visible), Ordering::Relaxed) == u8::from(visible) {
+        return;
+    }
+    #[cfg(windows)]
+    {
+        let result = window.with_webview(move |webview| {
+            // SAFETY: a WebView2 call on the UI thread, where `with_webview` runs this.
+            if let Err(err) = unsafe { webview.controller().SetIsVisible(visible) } {
+                eprintln!("[vault] could not set the page's visibility: {err}");
+            }
+        });
+        if let Err(err) = result {
+            eprintln!("[vault] could not reach the main webview: {err}");
+        }
     }
 }
 

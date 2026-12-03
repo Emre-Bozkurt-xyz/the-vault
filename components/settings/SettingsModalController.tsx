@@ -7,6 +7,7 @@ import type { SettingsData } from "@/components/settings/settings-data";
 import { loadWorkspaceSettingsDataAction } from "@/server/settings-pages-actions";
 
 export const openSettingsEventName = "vault:open-settings";
+const closeSettingsEventName = "vault:close-settings";
 
 export type OpenSettingsEventDetail = {
   /** A page id — a core page ("editor") or an extension page ("extension:vault.calc"). */
@@ -44,10 +45,17 @@ export function SettingsModalController({ revision }: { revision: string }) {
       setOpen(true);
     }
 
+    function onCloseSettings() {
+      setOpen(false);
+      setFailed(false);
+    }
+
     window.addEventListener(openSettingsEventName, onOpenSettings);
+    window.addEventListener(closeSettingsEventName, onCloseSettings);
 
     return () => {
       window.removeEventListener(openSettingsEventName, onOpenSettings);
+      window.removeEventListener(closeSettingsEventName, onCloseSettings);
     };
   }, []);
 
@@ -108,4 +116,9 @@ export function openWorkspaceSettings(page?: string) {
       detail: { page },
     }),
   );
+}
+
+/** Closes the workspace settings modal, e.g. when a section opens a page. */
+export function closeWorkspaceSettings() {
+  window.dispatchEvent(new Event(closeSettingsEventName));
 }

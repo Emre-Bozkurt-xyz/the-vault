@@ -635,11 +635,19 @@ function createMarkdownComponents(
       </div>
     );
   },
-  th({ children }) {
-    return <th className="vault-md-th">{children}</th>;
+  th({ children, node }) {
+    return (
+      <th className="vault-md-th" style={tableCellAlign(node)}>
+        {children}
+      </th>
+    );
   },
-  td({ children }) {
-    return <td className="vault-md-td">{children}</td>;
+  td({ children, node }) {
+    return (
+      <td className="vault-md-td" style={tableCellAlign(node)}>
+        {children}
+      </td>
+    );
   },
   pre({ children, className, style, node }) {
     const code = node?.children.find((child) => child.type === "element" && child.tagName === "code");
@@ -1134,6 +1142,16 @@ function reactNodeToText(node: ReactNode): string {
 
 function normalizeCalloutType(type: string) {
   return type.trim().toLowerCase().replace(/[^a-z0-9_-]/g, "-");
+}
+
+/**
+ * A GFM table column's alignment (`:---:`, `---:`), which remark-gfm puts on
+ * each cell as `align`. The cell overrides above used to drop it, and the
+ * stylesheet's `text-align: left` won, so every column was left-aligned.
+ */
+function tableCellAlign(node: { properties?: Record<string, unknown> } | undefined): CSSProperties | undefined {
+  const align = node?.properties?.align;
+  return align === "left" || align === "center" || align === "right" ? { textAlign: align } : undefined;
 }
 
 export function MarkdownDocument({

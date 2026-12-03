@@ -7,7 +7,8 @@ import { z } from "zod";
 import { db } from "@/db";
 import { documents, documentSnippets, snippets } from "@/db/schema";
 import { SNIPPET_LIMITS, type SnippetStatus } from "@/lib/config/snippet-limits";
-import { compileSnippet, type SnippetDiagnostic } from "@/lib/snippets/compile";
+import { compileSnippetCached, serveSnippetCss } from "@/lib/snippets/cache";
+import type { SnippetDiagnostic } from "@/lib/snippets/compile";
 import { getUserSetting } from "@/server/user-settings";
 
 export type SnippetSummary = {
@@ -42,7 +43,8 @@ function hashCss(css: string): string {
 }
 
 export function compileForStorage(sourceCss: string) {
-  const result = compileSnippet(sourceCss);
+  // Usually a cache hit: the editor's preview just compiled this exact source.
+  const result = compileSnippetCached(sourceCss);
   const status: SnippetStatus = result.ok ? "ok" : "invalid";
   return {
     status,
@@ -429,9 +431,12 @@ export async function getActiveSnippetCssForDocument(
     .where(eq(documentSnippets.documentId, parsed.data))
     .orderBy(asc(documentSnippets.sortOrder));
 
+  // `serveSnippetCss` adds the Live-mode class aliases, memoized by content
+  // hash: read surfaces and the Live editor get the same sheet, and a styled
+  // document's CSS is not re-parsed on every view.
   return rows
     .filter((row) => row.status === "ok" && row.compiledCss)
-    .map((row) => row.compiledCss)
+    .map((row) => serveSnippetCss(row.compiledCss))
     .join("\n");
 }
 

@@ -15,6 +15,7 @@ import { documents, folderPermissions, folders, users } from "@/db/schema";
 import { buildFolderPaths } from "@/lib/folder-paths";
 import { canEditDocument, canEditFolderContents } from "@/lib/permissions";
 import { syncDocumentMetadata } from "@/server/content-metadata";
+import { notifyCollabAccessChanged } from "@/server/collab-access-events";
 
 export async function listFoldersForUser(userId: string) {
   return db
@@ -195,6 +196,8 @@ export async function moveDocumentToFolderForUser(
     .set({ folderId, updatedAt: sql`now()` })
     .where(and(eq(documents.id, documentId), isNull(documents.deletedAt)));
 
+  // Leaving a shared folder can take away access its collaborators inherited.
+  await notifyCollabAccessChanged({ documentIds: [documentId] });
   await resyncDocumentTags([documentId]);
   return true;
 }

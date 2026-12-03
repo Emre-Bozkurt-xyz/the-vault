@@ -302,6 +302,7 @@ export function createLiveBlockDecorationExtension(
     createLiveBlockDecorationField(options),
     Prec.highest(keymap.of(createLiveBlockNavigationKeymap())),
     liveObjectInputHandler,
+    liveBlockClipboard,
     liveCompositionGuard,
     liveObjectMouseHandlers,
     liveObjectSelectionPlugin,
@@ -869,6 +870,21 @@ function deleteAroundLiveBlock(view: EditorView, forward: boolean) {
   const { state } = view;
   const selection = state.selection.main;
 
+  const beside = selectionRangeBesideBlocks(state);
+  if (beside) {
+    view.dispatch(
+      beside.from === beside.to
+        ? { selection: EditorSelection.cursor(beside.from), userEvent: "select" }
+        : {
+            changes: { from: beside.from, to: beside.to },
+            selection: EditorSelection.cursor(beside.from),
+            scrollIntoView: true,
+            userEvent: forward ? "delete.forward" : "delete.backward",
+          },
+    );
+    return true;
+  }
+
   if (!selection.empty && !selectedLiveBlock(state)) {
     return false;
   }
@@ -929,7 +945,16 @@ function deleteAroundLiveBlock(view: EditorView, forward: boolean) {
 export function deleteBlockTransaction(state: EditorState, block: Pick<LiveBlock, "from" | "to">) {
   const doc = state.doc;
   const from = block.to < doc.length ? block.from : Math.max(0, block.from - 1);
-  const to = block.to < doc.length ? block.to + 1 : block.to;
+  let to = block.to < doc.length ? block.to + 1 : block.to;
+  // A blank line on both sides: drop one too, so one blank line (not two)
+  // separates what was above from what was below.
+  if (
+    block.to < doc.length &&
+    doc.sliceString(Math.max(0, block.from - 2), block.from) === "\n\n" &&
+    doc.sliceString(block.to, block.to + 2) === "\n\n"
+  ) {
+    to += 1;
+  }
 
   return {
     changes: { from, to },
@@ -940,10 +965,92 @@ export function deleteBlockTransaction(state: EditorState, block: Pick<LiveBlock
 }
 
 /**
+ * The part of a text selection to edit when it ends where a rendered block
+ * starts, or starts where one ends: the selection minus the line breaks
+ * between the text and the block, so typing over it or deleting it keeps the
+ * block on its own lines. Deleting those breaks too would glue the block onto
+ * the paragraph (`Intro pa> [!note]`, no longer a callout); worse, the
+ * browser's own selection runs over the block's widget, so native typing
+ * removed the whole block. Null when the selection touches no block edge.
+ */
+export function selectionRangeBesideBlocks(state: EditorState): { from: number; to: number } | null {
+  const selection = state.selection.main;
+  if (selection.empty) return null;
+
+  const blocks = getLiveBlocks(state).filter((block) => !isBlockActive(state, block));
+  const doc = state.doc;
+  let { from, to } = selection;
+  let touched = false;
+
+  if (blocks.some((block) => block.from === to && block.from > from)) {
+    touched = true;
+    while (to > from && doc.sliceString(to - 1, to) === "\n") to -= 1;
+  }
+  if (blocks.some((block) => block.to === from && block.to < to)) {
+    touched = true;
+    while (from < to && doc.sliceString(from, from + 1) === "\n") from += 1;
+  }
+
+  return touched ? { from, to } : null;
+}
+
+/**
+ * Copy and cut on a rendered block: a click selects it as a cursor on its
+ * edge, and CodeMirror copies the whole line under an empty selection, which
+ * for a table is just its last row. Copy takes the block's Markdown, and cut
+ * removes the block too. A cut of a text selection that ends at a block keeps
+ * the block's line breaks (`selectionRangeBesideBlocks`).
+ */
+const liveBlockClipboard = EditorView.domEventHandlers({
+  copy: (event, view) => blockClipboard(event, view, false),
+  cut: (event, view) => blockClipboard(event, view, true),
+});
+
+function blockClipboard(event: ClipboardEvent, view: EditorView, cut: boolean) {
+  const { state } = view;
+  const selection = state.selection.main;
+  if (!event.clipboardData) return false;
+
+  if (selection.empty) {
+    const block = selectedLiveBlock(state);
+    if (!block) return false;
+    event.clipboardData.setData("text/plain", state.doc.sliceString(block.from, block.to));
+    event.preventDefault();
+    if (cut) view.dispatch({ ...deleteBlockTransaction(state, block), userEvent: "delete.cut" });
+    return true;
+  }
+
+  const beside = cut ? selectionRangeBesideBlocks(state) : null;
+  if (!beside) return false;
+  event.clipboardData.setData("text/plain", state.doc.sliceString(selection.from, selection.to));
+  event.preventDefault();
+  view.dispatch({
+    changes: { from: beside.from, to: beside.to },
+    selection: EditorSelection.cursor(beside.from),
+    userEvent: "delete.cut",
+  });
+  return true;
+}
+
+/**
  * Typing on a selected block starts a new paragraph beside it rather than
- * appending text to the block's hidden source line.
+ * appending text to the block's hidden source line. Typing over a selection
+ * that ends at a block replaces only its text (`selectionRangeBesideBlocks`).
  */
 const liveObjectInputHandler = EditorView.inputHandler.of((view, from, to, text) => {
+  if (!view.composing && !text.includes("\n")) {
+    const beside = selectionRangeBesideBlocks(view.state);
+    if (beside) {
+      view.dispatch({
+        changes: { from: beside.from, to: beside.to, insert: text },
+        selection: EditorSelection.cursor(beside.from + text.length),
+        scrollIntoView: true,
+        userEvent: "input.type",
+      });
+      return true;
+    }
+  }
+
   if (from !== to || view.composing || text.includes("\n")) {
     return false;
   }
@@ -2707,4 +2814,17 @@ function scanSyntaxExclusionRanges(state: EditorState): SyntaxRange[] {
 
 function isInsideSyntaxRange(position: number, ranges: SyntaxRange[]) {
   return ranges.some((range) => position >= range.from && position < range.to);
+}
+
+/**
+ * Whether `position` lies inside a block Live mode is showing rendered (not
+ * as source). False outside Live mode. Tools that anchor to the caret, such as
+ * the code toolbar, stay hidden there: the caret's line is hidden, so they
+ * would float wherever its stand-in coordinates land (over the side panel).
+ */
+export function isInsideRenderedLiveBlock(state: EditorState, position: number) {
+  if (state.field(liveRevealField, false) === undefined) return false;
+  return getLiveBlocks(state).some(
+    (block) => position >= block.from && position <= block.to && !isBlockActive(state, block),
+  );
 }

@@ -1,10 +1,15 @@
 "use client";
 
-import { useEffect, useState, useTransition } from "react";
+import { useEffect, useRef, useState, useTransition } from "react";
+import Link from "next/link";
 import { Check, Plus, Settings2, X } from "lucide-react";
 
-import { openWorkspaceSettings } from "@/components/settings/SettingsModalController";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
+import {
+  consumePendingDocumentCommand,
+  subscribeToDocumentCommand,
+} from "@/lib/document-command-events";
+import { cn } from "@/lib/utils";
 import type {
   DocumentSnippetAttachment,
   SnippetSummary,
@@ -30,6 +35,33 @@ export function DocumentSnippetsPanel({
   const [available, setAvailable] = useState(initialAvailable);
   const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
+  const rootRef = useRef<HTMLDivElement | null>(null);
+
+  // "Attach snippet…" in the command palette opens the right panel and asks
+  // this card to come into view, focusing the first snippet to attach (or the
+  // link to create one).
+  useEffect(() => {
+    const reveal = () => {
+      requestAnimationFrame(() => {
+        const root = rootRef.current;
+        if (!root) return;
+        root.scrollIntoView({ block: "nearest", behavior: "smooth" });
+        root
+          .querySelector<HTMLElement>("[data-snippet-attach], [data-snippet-manage]")
+          ?.focus({ preventScroll: true });
+      });
+    };
+
+    if (consumePendingDocumentCommand(["open-styling"])) {
+      reveal();
+    }
+
+    return subscribeToDocumentCommand((type) => {
+      if (type === "open-styling") {
+        reveal();
+      }
+    });
+  }, []);
 
   // Re-sync on mount so snippets created in Settings after this doc rendered
   // show up in "Available" without a full page reload.
@@ -96,7 +128,7 @@ export function DocumentSnippetsPanel({
   }
 
   return (
-    <div className="grid gap-3">
+    <div ref={rootRef} className="grid gap-3">
 
       {attached.length > 0 ? (
         <ul className="grid gap-1.5">
@@ -142,6 +174,7 @@ export function DocumentSnippetsPanel({
             <button
               key={snippet.id}
               type="button"
+              data-snippet-attach=""
               disabled={pending}
               onClick={() => attach(snippet)}
               className="flex items-center justify-between gap-2 rounded-md border border-border/70 px-2.5 py-1.5 text-left text-sm transition hover:border-primary/50"
@@ -155,16 +188,17 @@ export function DocumentSnippetsPanel({
 
       {error ? <p className="text-xs text-destructive">{error}</p> : null}
 
-      <Button
-        type="button"
-        variant="ghost"
-        size="xs"
-        className="justify-self-start text-muted-foreground"
-        onClick={() => openWorkspaceSettings("snippets")}
+      <Link
+        href="/snippets"
+        data-snippet-manage=""
+        className={cn(
+          buttonVariants({ variant: "ghost", size: "xs" }),
+          "justify-self-start text-muted-foreground",
+        )}
       >
         <Settings2 data-icon="inline-start" />
         Manage snippets
-      </Button>
+      </Link>
     </div>
   );
 }

@@ -4,7 +4,8 @@ import { revalidatePath } from "next/cache";
 
 import { SNIPPET_LIMITS } from "@/lib/config/snippet-limits";
 import { checkRateLimit } from "@/lib/rate-limit";
-import { compileSnippet, type SnippetDiagnostic } from "@/lib/snippets/compile";
+import { compileSnippetCached, serveSnippetCss } from "@/lib/snippets/cache";
+import type { SnippetDiagnostic } from "@/lib/snippets/compile";
 import { requireActiveUser } from "@/server/authz";
 import {
   attachSnippetToDocument,
@@ -102,7 +103,10 @@ export async function compileSnippetPreviewAction(sourceCss: string): Promise<{
     };
   }
 
-  return compileSnippet(sourceCss);
+  // Memoized by source hash: the debounced preview re-sends the same source
+  // often. The css is served as viewers get it (with the Live-mode aliases).
+  const result = compileSnippetCached(sourceCss);
+  return { ...result, css: serveSnippetCss(result.css) };
 }
 
 export async function listDocumentSnippetAttachmentsAction(documentId: string) {

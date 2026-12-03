@@ -60,6 +60,7 @@ import {
   listDefinitionDocumentIds,
   restoreArchivedDocumentForUser,
 } from "@/server/documents-data";
+import { notifyCollabAccessChanged } from "@/server/collab-access-events";
 
 const initialMarkdownContent = "# Untitled document\n\nStart writing...\n";
 const automaticVersionIntervalMs = 10 * 60 * 1000;
@@ -844,6 +845,7 @@ export async function updateCollaboratorRoleAction(formData: FormData) {
       ),
     );
 
+  await notifyCollabAccessChanged({ documentIds: [input.documentId] });
   redirect(`/docs/${input.documentId}`);
 }
 
@@ -871,6 +873,7 @@ export async function removeCollaboratorAction(formData: FormData) {
       ),
     );
 
+  await notifyCollabAccessChanged({ documentIds: [input.documentId] });
   redirect(`/docs/${input.documentId}`);
 }
 
@@ -943,6 +946,7 @@ export async function updateDocumentShareLinkAction(formData: FormData) {
     }
   }
 
+  await notifyCollabAccessChanged({ documentIds: [input.documentId] });
   revalidatePath(`/docs/${input.documentId}`);
 }
 

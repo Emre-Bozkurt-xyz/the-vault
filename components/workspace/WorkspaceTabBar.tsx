@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useRef, useState, type RefObject } from "react";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { FileText, Globe2, Home, ImageIcon, LayoutGrid, ListChecks, Settings, ShieldCheck, X, Plus } from "lucide-react";
+import { FileText, Globe2, Home, ImageIcon, LayoutGrid, ListChecks, Paintbrush, Settings, ShieldCheck, X, Plus } from "lucide-react";
 import {
   DndContext,
   KeyboardSensor,
@@ -56,6 +56,7 @@ const iconByType: Record<WorkspacePageType, typeof Home> = {
   gallery: LayoutGrid,
   assets: ImageIcon,
   tasks: ListChecks,
+  snippets: Paintbrush,
   settings: Settings,
   admin: ShieldCheck,
 };
@@ -609,6 +610,11 @@ function canonicalWorkspaceTabHref(href: string, type: WorkspacePageType) {
   }
 
   if (type === "tasks" && pathname === "/tasks") {
+    return pathname;
+  }
+
+  // One Snippets tab, whichever snippet it has open (`?snippet=`).
+  if (type === "snippets" && pathname === "/snippets") {
     return pathname;
   }
 

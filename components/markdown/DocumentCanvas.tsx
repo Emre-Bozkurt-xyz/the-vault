@@ -1,10 +1,12 @@
 import type { CSSProperties, ReactNode } from "react";
 
+import { SnippetStyle } from "@/components/markdown/SnippetStyle";
 import { cn } from "@/lib/utils";
 import {
   applySnippetScope,
   isValidSnippetScope,
   snippetScopeAttribute,
+  type SnippetScopeElement,
 } from "@/lib/snippets/scope";
 
 type DocumentCanvasProps = {
@@ -19,16 +21,15 @@ type DocumentCanvasProps = {
   /** CSP nonce for the injected <style> element (from middleware). */
   nonce?: string;
   /**
-   * Skip the layout/paint/style containment (and stacking isolation) that the
-   * canvas normally applies when snippets are active. Used for the live editor,
-   * where `contain`/`isolation` on an ancestor of CodeMirror would break its
-   * coordinate math (`posAtCoords`) and clip floating tooltips/inspectors. The
-   * scope attribute + injected <style> are unaffected, so snippets still apply;
-   * only the paint-isolation belt-and-suspenders is dropped. Safe here because
-   * the compiler already strips `position: fixed/sticky` and scope-prefixes
-   * every selector, and this surface only shows the author their own CSS.
+   * The scope attribute (and containment) belongs on a descendant, not on this
+   * wrapper: `"cm-content"` for the Live editor, which puts it on CodeMirror's
+   * `.cm-content` through `EditorView.contentAttributes`, so snippets reach
+   * the document body and never the editor chrome around it (gutters,
+   * tooltips, autocomplete, the block handle, search panel), all of which live
+   * inside this wrapper. The wrapper then only injects the stylesheet, scoped
+   * to that element (`applySnippetScope`).
    */
-  disableContainment?: boolean;
+  scopeElement?: SnippetScopeElement;
   className?: string;
   style?: CSSProperties;
   children: ReactNode;
@@ -41,13 +42,15 @@ type DocumentCanvasProps = {
  * injects the scoped stylesheet, and its CSS establishes containment so snippet
  * styling can never paint or position outside the document body.
  *
- * With no snippet CSS it is a transparent wrapper (no containment cost).
+ * With no snippet CSS it is a transparent wrapper (no containment cost). The
+ * stylesheet goes through `SnippetStyle`, which keeps one element per document
+ * and sheet on the page however many canvases show it.
  */
 export function DocumentCanvas({
   documentId,
   snippetCss,
   nonce,
-  disableContainment = false,
+  scopeElement,
   className,
   style,
   children,
@@ -59,28 +62,19 @@ export function DocumentCanvas({
 
   const scopedCss =
     scopeActive && snippetCss
-      ? applySnippetScope(snippetCss, documentId as string)
+      ? applySnippetScope(snippetCss, documentId as string, { element: scopeElement })
       : null;
 
   return (
     <div
-      className={cn(
-        "vault-document-canvas",
-        disableContainment && "vault-document-canvas--no-containment",
-        className,
-      )}
-      {...(scopeActive
+      className={cn("vault-document-canvas", className)}
+      {...(scopeActive && !scopeElement
         ? { [snippetScopeAttribute]: documentId as string }
         : {})}
       style={style}
     >
       {scopedCss ? (
-        <style
-          data-vault-snippets=""
-          nonce={nonce}
-          // Compiled CSS is AST-re-serialized and rejects `<`/`>`; safe to inline.
-          dangerouslySetInnerHTML={{ __html: scopedCss }}
-        />
+        <SnippetStyle scope={documentId as string} css={scopedCss} nonce={nonce} />
       ) : null}
       {children}
     </div>

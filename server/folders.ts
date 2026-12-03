@@ -28,6 +28,7 @@ import {
   moveDocumentToFolderForUser,
   resyncDocumentTags,
 } from "@/server/folders-data";
+import { notifyCollabAccessChanged } from "@/server/collab-access-events";
 
 const folderIdSchema = z.string().uuid();
 const folderNameSchema = z.string().trim().min(1, "Name is required").max(120);
@@ -167,6 +168,8 @@ export async function deleteFolderAction(formData: FormData) {
       .where(and(inArray(folders.id, subtree), isNull(folders.deletedAt)));
   });
 
+  // Unfiled documents lose the access the folder's collaborators inherited.
+  await notifyCollabAccessChanged({ documentIds: unfiledDocumentIds });
   // Unfiled documents keep their own frontmatter tags and lose the folder's.
   await resyncDocumentTags(unfiledDocumentIds);
 
@@ -198,12 +201,12 @@ export async function moveFolderAction(formData: FormData) {
     .where(and(eq(folders.id, folderId), eq(folders.ownerId, user.id)));
 
   // The subtree now sits under a different ancestor chain, so everything in it
-  // inherits a different tag set.
-  await resyncDocumentTags(
-    await listDocumentIdsUnderFolders(
-      await collectFolderSubtree(user.id, folderId),
-    ),
+  // inherits a different tag set, and different folder collaborators.
+  const movedDocumentIds = await listDocumentIdsUnderFolders(
+    await collectFolderSubtree(user.id, folderId),
   );
+  await notifyCollabAccessChanged({ documentIds: movedDocumentIds });
+  await resyncDocumentTags(movedDocumentIds);
 
   revalidateWorkspace();
 }
@@ -324,6 +327,7 @@ export async function updateFolderCollaboratorRoleAction(formData: FormData) {
       ),
     );
 
+  await notifyCollabAccessChanged({ userId: input.userId });
   revalidateWorkspace();
 }
 
@@ -345,6 +349,7 @@ export async function removeFolderCollaboratorAction(formData: FormData) {
       ),
     );
 
+  await notifyCollabAccessChanged({ userId: input.userId });
   revalidateWorkspace();
 }
 

@@ -14,6 +14,7 @@ import {
   userAllowanceColumns,
   type UserAllowance,
 } from "@/server/user-tiers";
+import { notifyCollabAccessChanged } from "@/server/collab-access-events";
 
 const USERS_PATH = "/dashboard/admin/users";
 
@@ -235,6 +236,7 @@ export async function banUserAction(formData: FormData) {
     })
     .where(eq(users.id, input.userId));
 
+  await notifyCollabAccessChanged({ userId: input.userId });
   revalidatePath(USERS_PATH);
 }
 

@@ -600,6 +600,10 @@ function inferWorkspacePage(
     return { type: "tasks", title: "Tasks", href: pathname };
   }
 
+  if (pathname === "/snippets") {
+    return { type: "snippets", title: "Snippets", href: pathname };
+  }
+
   if (pathname === "/dashboard/settings") {
     return { type: "settings", title: "Settings", href };
   }

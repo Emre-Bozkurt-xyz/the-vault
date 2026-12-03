@@ -21,13 +21,17 @@ Vault confines them for you.
 
 ## Quick start
 
-1. Open **Settings → Snippets**, give a snippet a name, and click **Create**.
+1. Open **Snippets**: the command palette's **Manage snippets** opens it as a
+   workspace tab (Settings → Snippets has the same list). Give a snippet a
+   name and click **Create**.
 2. Click **Edit CSS**, write your CSS, and watch the live preview. The preview
    shows exactly what viewers see — including a note for any rule that was
    dropped and why.
 3. Click **Save**.
 4. Open a document you own, and in the right-hand **Styling** card attach the
-   snippet. A document can hold up to five snippets; they apply in listed order.
+   snippet (or run **Attach snippet…** from the command palette, which opens
+   that card). A document can hold up to five snippets; they apply in listed
+   order.
 
 Viewers get a **Custom styling** pill to turn your styling off for their view,
 and signed-in users can disable all author styling globally from
@@ -40,14 +44,21 @@ and signed-in users can disable all author styling globally from
 | Surface | Applies? |
 |---|---|
 | Read / preview mode (editor) | Yes — full styling |
-| Live & Source editing (editor) | Yes — on rendered blocks (callouts, tables, math, embeds); raw source lines pick up callout **colors** only |
+| Live editing (editor) | Yes — the same stylesheet, on the document body only |
+| Source editing (editor) | Never — Source shows the raw Markdown as it is |
 | Public page, share link, workspace document view | Yes — full styling |
-| App chrome, sidebar, other documents | Never (by design) |
+| App chrome, sidebar, other documents, editor toolbars and menus | Never (by design) |
 
-> Editing in **Live** mode now shows your styling on the rendered blocks as you
-> work. To see the document exactly as a viewer will — every element, full
-> layout — switch the editor to **Read** mode (the mode switch is above the
-> editor).
+In **Live** mode the editor draws some elements as styled lines rather than
+the HTML a viewer gets, so Vault widens these contract classes to match their
+Live-mode lines for you: headings (`.vault-md-h1` … `.vault-md-h6`),
+`.vault-md-strong`, `.vault-md-em`, inline `.vault-md-code`, `.vault-md-link`,
+`.vault-md-wiki-link`, `.vault-md-blockquote`, `.vault-md-li` and
+`.vault-md-hr`. Rendered blocks (callouts, tables, code blocks, math, embeds)
+are the real thing. Structure-dependent rules (for example
+`.vault-md-blockquote .vault-md-p`, or `.vault-md-p` itself) only match once a
+block is rendered, so check the result in **Read** mode, which is exactly what
+viewers see. Collaborators who turned off author styling see neither.
 
 ---
 
@@ -432,6 +443,133 @@ but **automatically paused** for viewers who prefer reduced motion.
 
 ---
 
+## Examples gallery
+
+Copy-paste starting points, each built only from the class contract above and
+your own `--snip-*` variables. Every example here is compiled by Vault's real
+snippet compiler in its test suite, so each one saves without a single dropped
+rule.
+
+**Editorial: serif headings, a drop cap and quiet links**
+
+```css
+.vault-md-h1,
+.vault-md-h2,
+.vault-md-h3 {
+  font-family: Georgia, "Times New Roman", serif;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+
+.vault-md-h1 + .vault-md-p::first-letter {
+  float: left;
+  margin: 0.1em 0.12em 0 0;
+  font-family: Georgia, serif;
+  font-size: 3.2em;
+  line-height: 0.8;
+}
+
+.vault-md-link {
+  color: inherit;
+  text-decoration-color: color-mix(in oklab, currentColor 35%, transparent);
+  text-underline-offset: 0.2em;
+}
+```
+
+**Numbered sections**
+
+```css
+.vault-md-h1 { counter-reset: snip-section; }
+.vault-md-h2 { counter-increment: snip-section; }
+.vault-md-h2::before {
+  content: counter(snip-section) ". ";
+  color: var(--muted-foreground);
+}
+```
+
+**Highlighter marks and keyboard keys**
+
+```css
+.vault-md-mark {
+  --snip-ink: oklch(0.88 0.16 95);
+  padding: 0 0.15em;
+  border-radius: 0.2em;
+  color: inherit;
+  background: linear-gradient(transparent 40%, var(--snip-ink) 40%);
+}
+
+.vault-md-kbd {
+  padding: 0.05em 0.4em;
+  border: 1px solid var(--border);
+  border-bottom-width: 2px;
+  border-radius: 0.3em;
+  font-size: 0.85em;
+}
+```
+
+**Card-style callouts with your own type**
+
+```css
+.callout {
+  border-width: 0;
+  border-radius: 12px;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.12);
+}
+
+.callout[data-callout="idea"] {
+  --callout-color: 234, 179, 8;
+  --callout-icon: lucide-lightbulb;
+}
+```
+
+**Code blocks with a soft frame**
+
+```css
+.vault-md-code-block {
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  overflow: hidden;
+}
+
+.vault-md-code-header {
+  font-size: 0.75rem;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+```
+
+**Pull quotes**
+
+```css
+.vault-md-blockquote {
+  margin-inline: 0;
+  padding: 0.25rem 0 0.25rem 1.25rem;
+  border-left: 3px solid var(--primary);
+  font-size: 1.15em;
+  font-style: italic;
+}
+```
+
+**A gentle entrance for a hook block**
+
+```css
+@keyframes rise {
+  from { opacity: 0; transform: translateY(6px); }
+  to { opacity: 1; transform: none; }
+}
+
+.snip-hero {
+  padding: 1.5rem;
+  border-radius: var(--radius);
+  background: linear-gradient(120deg, var(--card), color-mix(in oklab, var(--accent) 35%, var(--card)));
+  animation: rise 0.6s ease-out both;
+}
+```
+
+The animation is skipped for readers who ask for reduced motion.
+
+---
+
 ## Troubleshooting
 
 | Symptom | Likely cause |
@@ -439,6 +577,6 @@ but **automatically paused** for viewers who prefer reduced motion.
 | A rule "disappeared" | It used a blocked property/value/at-rule — check the editor's dropped-rule notes. |
 | Callout colors look wrong or unstyled | `--callout-color` was set as hex/named instead of an `R, G, B` triple. |
 | Custom icon didn't apply | Use a valid `lucide-<id>` from [lucide.dev/icons](https://lucide.dev/icons); raw `<svg>` values are stripped. On public pages the built-in icon shows first, then swaps once the page loads. |
-| Nothing changes in the editor while typing | Live mode styles rendered blocks only; switch to **Read** mode for the full result. |
+| Nothing changes in the editor while typing | You are in **Source** mode, which never applies snippets; switch to **Live** or **Read**. A rule that depends on structure (`.vault-md-p`, nested selectors) shows once the block is rendered or in Read mode. |
 | Styling works for you but not a viewer | The viewer turned off the **Custom styling** pill, or disabled author styling globally. |
 | A web font / background image won't load | External resources are blocked. Use system/theme fonts and gradients. |

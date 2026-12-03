@@ -13,6 +13,7 @@ import {
 } from "@/db/schema";
 import { getDocumentAccess } from "@/lib/permissions";
 import { hashServiceToken } from "@/lib/service-tokens";
+import { notifyCollabAccessChanged } from "@/server/collab-access-events";
 
 /**
  * Group ownership + service-principal domain logic (Den embed bridge,
@@ -193,6 +194,7 @@ export async function removeGroupMember(
     .where(
       and(eq(groupMembers.groupId, groupId), eq(groupMembers.userId, vaultUserId)),
     );
+  await notifyCollabAccessChanged({ userId: vaultUserId });
 }
 
 /**

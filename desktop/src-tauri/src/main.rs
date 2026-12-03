@@ -240,6 +240,8 @@ fn create_main_window<R: Runtime>(app: &AppHandle<R>, target: Url, hidden: bool)
         window.show()?;
         window.set_focus()?;
     }
+    // A login launch stays in the tray: tell the page it is not on screen.
+    window_controls::sync_page_visibility(&window);
     Ok(())
 }
 

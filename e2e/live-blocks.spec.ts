@@ -141,3 +141,107 @@ test.describe("rendered tables and callouts", () => {
     }).toBe(true);
   });
 });
+
+/**
+ * Findings from the 2026-12-02 Live-mode exploration: edits that ran into a
+ * rendered block's edge used to take the block with them.
+ */
+test.describe("editing next to rendered blocks keeps them whole", () => {
+  test.use({ permissions: ["clipboard-read", "clipboard-write"] });
+
+  async function selectUpToLine(page: Page, startNeedle: string, startOffset: number, blockFirstLine: string) {
+    const text = await editorText(page);
+    const anchor = text.indexOf(startNeedle) + startOffset;
+    const head = text.indexOf(blockFirstLine);
+    await setCaret(page, anchor, head);
+  }
+
+  test("typing over a selection that ends at a callout keeps the callout", async ({ page, seedDoc }) => {
+    await openDoc(page, await seedDoc("type to callout", TABLE_DOC));
+    await selectUpToLine(page, "Intro.", 3, "> [!note]");
+    await page.keyboard.type("X");
+    const text = await editorText(page);
+    expect(text).toContain("IntX");
+    expect(text).toContain("> [!note] Callout\n> Body line.");
+    expect(text).not.toContain("| Name");
+    expect(await lineWith(page, "[!note]")).toBe("> [!note] Callout");
+  });
+
+  test("typing over a selection that ends at a table keeps the table", async ({ page, seedDoc }) => {
+    await openDoc(page, await seedDoc("type to table", TABLE_DOC));
+    await selectUpToLine(page, "Intro.", 3, "| Name");
+    await page.keyboard.type("X");
+    const { lines, at } = await around(page, "IntX");
+    expect(lines[at + 1]).toBe("");
+    expect(lines[at + 2]).toBe("| Name | Value |");
+  });
+
+  test("Backspace over a selection that ends at a callout leaves it a callout", async ({ page, seedDoc }) => {
+    await openDoc(page, await seedDoc("backspace to callout", TABLE_DOC));
+    await selectUpToLine(page, "| a ", 0, "> [!note]");
+    await page.keyboard.press("Backspace");
+    expect(await lineWith(page, "[!note]")).toBe("> [!note] Callout");
+    await expect(page.locator(".cm-content [data-live-block]").first()).toBeVisible();
+  });
+
+  test("copy and cut of a clicked table take the whole table", async ({ page, seedDoc }) => {
+    await openDoc(page, await seedDoc("copy table", TABLE_DOC));
+    const table = page.locator(".cm-content [data-live-block=table]").first();
+    const box = (await table.boundingBox())!;
+    await page.mouse.click(box.x + 100, box.y + box.height / 2);
+    await expect(page.locator(".vault-cm-live-object-selected")).toHaveCount(1);
+
+    await page.keyboard.press("Control+c");
+    expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(
+      "| Name | Value |\n| ---- | ----- |\n| a    | 1     |",
+    );
+
+    await page.keyboard.press("Control+x");
+    const text = await editorText(page);
+    expect(text).not.toContain("| Name");
+    expect(text).not.toContain("| a ");
+    expect(text).toContain("Intro.\n\n> [!note] Callout");
+  });
+});
+
+test("picking a [[ link suggestion leaves the caret after the link", async ({ page, seedDoc }) => {
+  await seedDoc("Link Target Doc", "# Target\n");
+  await openDoc(page, await seedDoc("wiki caret", "# Wiki\n\nStart\n"));
+  await page.locator(".cm-line", { hasText: "Start" }).click();
+  await page.keyboard.press("End");
+  await page.keyboard.type(" See [[E2E Link Targ");
+  await expect(page.locator(".cm-tooltip-autocomplete")).toBeVisible();
+  await page.keyboard.press("Enter");
+  await page.keyboard.type(" more");
+  const line = (await lineWith(page, "See [["))!;
+  expect(line).toMatch(/\]\] more$/);
+})
+
+test("the code toolbar stays out of a rendered callout that ends in a fence", async ({ page, seedDoc }) => {
+  const doc = "# Fences\n\nIntro.\n\n> [!note] Code inside\n> ```js\n> const a = 1;\n> ```\n\n```js\nconst b = 2;\n```\n\nOutro.\n";
+  await openDoc(page, await seedDoc("callout fence toolbar", doc));
+  const callout = page.locator(".cm-content [data-live-block]").first();
+  const box = (await callout.boundingBox())!;
+  await page.mouse.click(box.x + 120, box.y + 12);
+  await expect(page.locator(".vault-cm-live-object-selected")).toHaveCount(1);
+  await page.waitForTimeout(300);
+  await expect(page.locator(".vault-code-tooltip")).toHaveCount(0);
+
+  // An ordinary fence still gets its tools.
+  await page.locator(".cm-line", { hasText: "const b = 2;" }).click();
+  await expect(page.locator(".vault-code-tooltip")).toHaveCount(1);
+});
+
+test("Enter on an empty list item ends the list, keeping it tight", async ({ page, seedDoc }) => {
+  await openDoc(page, await seedDoc("list exit", "# List\n\n- one\n- two\n\nAfter.\n"));
+  await page.locator(".cm-line", { hasText: "two" }).click();
+  await page.keyboard.press("End");
+  await page.keyboard.press("Enter");
+  await page.keyboard.press("Enter");
+  await page.keyboard.type("Out");
+  const text = await editorText(page);
+  expect(text).toContain("- one\n- two\n");
+  expect(text).not.toContain("- one\n\n- two");
+  // A blank line ends the list, so "Out" is its own paragraph, not part of "two".
+  expect(text).toContain("- one\n- two\n\nOut\n\nAfter.");
+});

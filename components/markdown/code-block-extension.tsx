@@ -6,6 +6,7 @@ import { createRoot } from "react-dom/client";
 import { CodeFenceTools } from "./CodeFenceTools";
 import { codeFenceAt } from "./code-fences";
 import { codeRunExtension, codeToolsStateChanged } from "./code-run";
+import { isInsideRenderedLiveBlock } from "./live-blocks";
 
 /**
  * Every line of a fence gets `vault-cm-code-line`; the fence's own first and
@@ -42,6 +43,9 @@ export function createCodeBlockExtension(onFormatBoundary: () => void, documentI
     const block = codeFenceAt(state);
     const selection = state.selection.main;
     if (!block || selection.from < block.from || selection.to > block.to) return null;
+    // A fence inside a rendered callout: its lines are hidden, so the toolbar
+    // would float over the side panel.
+    if (isInsideRenderedLiveBlock(state, selection.head)) return null;
     return {
       pos: selection.head, above: true, strictSide: false,
       create(view) {

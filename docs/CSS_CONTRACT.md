@@ -38,6 +38,17 @@ is rewritten to be descendant-scoped under
 `[data-vault-snippet-scope="<documentId>"]`, so contract selectors only ever
 match inside one document's rendered body.
 
+In the editor's **Live** mode the scope attribute sits on CodeMirror's
+`.cm-content` (never Source mode, never a wrapper around the whole editor).
+Live draws some elements as decorated lines, so the served sheet widens these
+contract classes to their Live classes (`lib/snippets/live-aliases.ts`):
+`.vault-md-h1`…`-h6` → `.vault-cm-preview-heading-1`…`-6`, `.vault-md-strong`
+→ `-bold`, `.vault-md-em` → `-italic`, `.vault-md-code` → `-code`,
+`.vault-md-link` → `-link`, `.vault-md-wiki-link` → `-wiki-link`,
+`.vault-md-blockquote` → `-quote`, `.vault-md-li` → `-list`, `.vault-md-hr` →
+`-hr` (all `vault-cm-preview-*`). Renaming one of those Live decoration classes
+is therefore a contract change too: update the alias map with it.
+
 ## Block text
 
 | Class | Element |

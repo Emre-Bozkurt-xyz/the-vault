@@ -7,6 +7,8 @@
 export type DocumentCommandType =
   | "open-share"
   | "open-history"
+  /** Reveal the document's Styling card (attach a CSS snippet). */
+  | "open-styling"
   /** An extension editor command, by its manifest command id. */
   | `extension:${string}`;
 

@@ -11,6 +11,7 @@ import {
   getDocumentAccess,
   type DocumentAccess,
 } from "@/lib/permissions";
+import { checkInstalledExtensionState } from "@/server/extension-state-schemas";
 
 export type DocumentExtensionStateValue = Record<string, unknown>;
 
@@ -158,7 +159,18 @@ export async function upsertDocumentExtensionStateForUser(input: {
   const extensionId = normalizeExtensionId(input.extensionId);
   const stateKey = normalizeStateKey(input.stateKey);
   const state = extensionStateValueSchema.parse(input.state);
-  const version = input.version ?? 1;
+  // The extension's own declared schema and version (server/extension-state-schemas.ts).
+  const declared = checkInstalledExtensionState(extensionId, {
+    stateKey,
+    state,
+    version: input.version,
+  });
+
+  if (!declared.ok) {
+    throw new Error(declared.error);
+  }
+
+  const version = declared.version;
   const visibility = input.visibility ?? "private";
 
   const [row] = await db

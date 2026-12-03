@@ -6,18 +6,20 @@
    body so it can never affect app chrome, other tabs, or sibling documents.
    Without snippets the wrapper is inert (no containment cost).
 
-   The `--no-containment` variant (the live editor) keeps the scope + injected
-   <style> but opts out of containment, since `contain`/`isolation` on an
-   ancestor of CodeMirror breaks its coordinate math and clips floating UI. */
+   In the editor's Live mode the scope sits on CodeMirror's `.cm-content`
+   instead (set through `EditorView.contentAttributes`), never on a wrapper
+   around the whole editor: snippets then reach only the document body, not
+   the gutters, tooltips, autocomplete, search panel or block handle, which
+   CodeMirror keeps outside `.cm-content`. The same containment applies there.
+   Source mode never carries the scope. */
 
 @layer components {
   .vault-document-canvas {
     position: relative;
   }
 
-  .vault-document-canvas[data-vault-snippet-scope]:not(
-      .vault-document-canvas--no-containment
-    ) {
+  .vault-document-canvas[data-vault-snippet-scope],
+  .cm-content[data-vault-snippet-scope] {
     contain: layout paint style;
     isolation: isolate;
   }

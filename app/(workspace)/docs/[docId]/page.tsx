@@ -162,11 +162,11 @@ export default async function DocumentPage({
       getFolderPathForUser(document.folderId),
       resolveInheritedTagsForDocument(document.id),
       // Attached snippet CSS applies to the rendered read view and to the
-      // editor's Read mode (so owners can preview their styling). The global
-      // viewer opt-out only affects other authors' styling in the non-owner
-      // read view.
+      // editor's Read and Live modes (never Source). The global viewer opt-out
+      // turns off other authors' styling everywhere here, collaborators'
+      // editors included; owners always see their own.
       getActiveSnippetCssForDocument(document.id),
-      document.access.canEdit
+      document.access.role === "owner"
         ? Promise.resolve(true)
         : getViewerStylingPreference(userId),
       document.access.role === "owner"
@@ -190,7 +190,8 @@ export default async function DocumentPage({
   const collabUrl = process.env.NEXT_PUBLIC_COLLAB_URL ?? null;
   const cspNonce = attachedSnippetCss ? await getCspNonce() : undefined;
   const readViewSnippetCss = viewerStyling ? attachedSnippetCss : "";
-  const editorSnippetCss = document.access.canEdit ? attachedSnippetCss : "";
+  const editorSnippetCss =
+    document.access.canEdit && viewerStyling ? attachedSnippetCss : "";
 
   const collabRole = document.access.canEdit
     ? document.access.role === "owner"
@@ -241,6 +242,7 @@ export default async function DocumentPage({
           canShare: document.access.canShare,
           canPublish: document.access.canPublish,
           canDelete: document.access.canDelete,
+          canStyle: document.access.role === "owner",
           authoringExtensionIds: document.access.canEdit
             ? documentExtensions.enabledIds
             : [],

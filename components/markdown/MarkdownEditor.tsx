@@ -23,8 +23,13 @@ import {
   pickedCompletion,
   startCompletion,
 } from "@codemirror/autocomplete";
+import { redo } from "@codemirror/commands";
 import { html, htmlCompletionSource } from "@codemirror/lang-html";
-import { markdown as markdownLanguage } from "@codemirror/lang-markdown";
+import {
+  deleteMarkupBackward,
+  insertNewlineContinueMarkupCommand,
+  markdown as markdownLanguage,
+} from "@codemirror/lang-markdown";
 import {
   EditorSelection,
   EditorState,
@@ -44,6 +49,13 @@ import {
   WidgetType,
 } from "@codemirror/view";
 import { HocuspocusProvider } from "@hocuspocus/provider";
+import {
+  IDLE_DISCONNECT_MS,
+  PRESENCE_HIDDEN_GRACE_MS,
+  accessRevokedMessage,
+  parseAccessRevokedReason,
+  type AccessRevokedKind,
+} from "@/lib/collab-access";
 import { collabTokenNeedsRefresh } from "@/lib/collab-token-expiry";
 import { inAppHrefFromClick } from "@/lib/in-app-link";
 import katex from "katex";
@@ -63,7 +75,7 @@ import {
   X,
 } from "lucide-react";
 import * as Y from "yjs";
-import { yCollab } from "y-codemirror.next";
+import { yCollab, yUndoManagerKeymap } from "y-codemirror.next";
 
 import { UploadProgressList } from "@/components/assets/UploadProgressList";
 import { useAssetUploads } from "@/components/assets/useAssetUploads";
@@ -207,6 +219,7 @@ import {
   type ParsedDocumentMetadata,
 } from "@/lib/content-metadata";
 import { sanitizeInlineStyle } from "@/lib/html-style";
+import { isValidSnippetScope, snippetScopeAttribute } from "@/lib/snippets/scope";
 import { cn } from "@/lib/utils";
 import { usePublishLiveTasks } from "@/components/tasks/use-live-tasks";
 import {
@@ -280,7 +293,10 @@ type MarkdownEditorProps = {
    * agenda while it is open (docs/24_TASKS_AND_AGENDA_PLAN.md §5.4).
    */
   ownedByViewer?: boolean;
-  /** Compiled snippet CSS applied to the Read-mode preview so owners can see it. */
+  /**
+   * Compiled snippet CSS for the Read preview and Live mode (scoped to
+   * `.cm-content`); never applied in Source mode.
+   */
   snippetCss?: string;
   snippetNonce?: string;
 };
@@ -553,6 +569,9 @@ export function MarkdownEditor({
     collaboration ? "connecting" : "off",
   );
   const [collabReady, setCollabReady] = useState(false);
+  // Set when the collab server ends the session because edit access is gone
+  // (docs/28_COLLAB_HARDENING_PLAN.md): the editor turns read-only for good.
+  const [accessRevoked, setAccessRevoked] = useState<AccessRevokedKind | null>(null);
   const [collabSession, setCollabSession] = useState<CollabSession | null>(null);
   const [collabInitialMarkdown, setCollabInitialMarkdown] = useState<{
     key: string;
@@ -905,6 +924,17 @@ export function MarkdownEditor({
     let authRetries = 0;
     let authRetryTimer = 0;
     let socketStatus = "connecting";
+    // Final: the server said edit access is gone. Never reconnect after this.
+    let revoked = false;
+    const revoke = (kind: AccessRevokedKind) => {
+      if (revoked || !mounted) return;
+      revoked = true;
+      window.clearTimeout(authRetryTimer);
+      provider.disconnect();
+      setCollabStatus("disconnected");
+      setAccessRevoked(kind);
+      showWorkspaceToast({ message: accessRevokedMessage(kind), tone: "error" });
+    };
 
     const provider = new HocuspocusProvider({
       url: collaboration.url,
@@ -920,8 +950,20 @@ export function MarkdownEditor({
       onAuthenticated: () => {
         authRetries = 0;
       },
-      onAuthenticationFailed: () => {
+      // The server closed this document's session mid-way: if it says edit
+      // access is gone, stop for good instead of reconnecting.
+      onClose: ({ event }) => {
+        const revokedKind = parseAccessRevokedReason((event as { reason?: unknown } | undefined)?.reason);
+        if (revokedKind) revoke(revokedKind);
+      },
+      onAuthenticationFailed: ({ reason }) => {
         if (!mounted) {
+          return;
+        }
+
+        const revokedKind = parseAccessRevokedReason(reason);
+        if (revokedKind) {
+          revoke(revokedKind);
           return;
         }
 
@@ -968,14 +1010,15 @@ export function MarkdownEditor({
       collaboration.user.email ?? collaboration.user.name,
     );
     const awareness = provider.awareness;
-
-    awareness?.setLocalStateField("user", {
+    const presenceUser = {
       name: collaboration.user.name,
       email: collaboration.user.email,
       image: collaboration.user.image,
       color,
       colorLight: `${color}33`,
-    });
+    };
+
+    awareness?.setLocalStateField("user", presenceUser);
 
     const updatePresenceUsers = () => {
       if (!mounted || !awareness) {
@@ -1016,7 +1059,7 @@ export function MarkdownEditor({
     const reconnectSoon = () => {
       const down = socketStatus === "disconnected" || (socketStatus === "connected" && !provider.isAuthenticated);
 
-      if (!mounted || document.visibilityState !== "visible" || !down) {
+      if (!mounted || revoked || document.visibilityState !== "visible" || !down) {
         return;
       }
 
@@ -1024,13 +1067,48 @@ export function MarkdownEditor({
       provider.disconnect();
       void provider.connect();
     };
-    document.addEventListener("visibilitychange", reconnectSoon);
+
+    // Presence follows the window (docs/28 §2.3): hidden for a while (tray,
+    // minimized, a background tab) and others stop seeing you; hidden longer
+    // and the socket closes too, unless edits are still unsent. Visible again
+    // restores both at once.
+    let presenceTimer = 0;
+    let idleTimer = 0;
+    let presenceHidden = false;
+    const followVisibility = () => {
+      if (!mounted || revoked || !awareness) return;
+      window.clearTimeout(presenceTimer);
+      window.clearTimeout(idleTimer);
+      if (document.visibilityState === "hidden") {
+        presenceTimer = window.setTimeout(() => {
+          presenceHidden = true;
+          // An "away" state, not `setLocalState(null)`: Hocuspocus 4.1's server
+          // rebuilds each awareness update from a scratch copy and drops
+          // removals, so others would only see us leave after their 30 s
+          // timeout. A state without `user` is relayed at once, and both the
+          // presence list and remote cursors skip it.
+          awareness.setLocalState({ away: true });
+        }, PRESENCE_HIDDEN_GRACE_MS);
+        idleTimer = window.setTimeout(() => {
+          if (!provider.hasUnsyncedChanges) provider.disconnect();
+        }, IDLE_DISCONNECT_MS);
+        return;
+      }
+      if (presenceHidden) {
+        presenceHidden = false;
+        awareness.setLocalState({ user: presenceUser });
+      }
+      reconnectSoon();
+    };
+    document.addEventListener("visibilitychange", followVisibility);
     window.addEventListener("online", reconnectSoon);
 
     return () => {
       mounted = false;
       window.clearTimeout(authRetryTimer);
-      document.removeEventListener("visibilitychange", reconnectSoon);
+      window.clearTimeout(presenceTimer);
+      window.clearTimeout(idleTimer);
+      document.removeEventListener("visibilitychange", followVisibility);
       window.removeEventListener("online", reconnectSoon);
       awareness?.off("change", updatePresenceUsers);
       setPresenceUsers([]);
@@ -1149,6 +1227,12 @@ export function MarkdownEditor({
   }
   // The board edits through the editor, which isn't mounted on Read.
   const boardEditable = isBoard && editorMode !== "read";
+  // CSS snippets reach the editor in Live mode only, scoped to `.cm-content`
+  // (docs/17_POLISH_AND_CSS_SNIPPETS_PLAN.md §7.4); Source mode (and so a
+  // board's Markdown panel) never carries them. A mode switch reconfigures the
+  // editor rather than remounting it.
+  const liveSnippetCss = editorMode === "live" && !isBoard ? snippetCss : "";
+  const liveSnippetScope = Boolean(liveSnippetCss) && isValidSnippetScope(documentId);
   const replaceMarkdown = useCallback((next: string) => {
     const current = markdownValueRef.current;
     if (next === current) return;
@@ -1277,8 +1361,14 @@ export function MarkdownEditor({
       highlightActiveLine: true,
       highlightSelectionMatches: true,
       lineNumbers: editorMode !== "live",
+      // In a shared document undo belongs to the Yjs undo manager, which tracks
+      // only this user's edits. CodeMirror's own history also records the
+      // edits other people make (y-sync applies them as ordinary
+      // transactions), so Ctrl+Z would undo someone else's typing.
+      history: !isCollaborative,
+      historyKeymap: !isCollaborative,
     }),
-    [editorMode],
+    [editorMode, isCollaborative],
   );
   const handleEditorChange = useCallback(
     (value: string) => {
@@ -1321,12 +1411,28 @@ export function MarkdownEditor({
         void toggleReadTask(task, true);
       }),
       markdownLanguage({
+        // Its Enter/Backspace bindings are registered below instead, so the
+        // list behavior can be adjusted (it would otherwise run first).
+        addKeymap: false,
         codeLanguages: fencedCodeLanguage,
         htmlTagLanguage: html({
           matchClosingTags: false,
           selfClosingTags: true,
         }),
       }),
+      // Enter on an empty list item ends the list. CodeMirror's default first
+      // turns a tight list loose (a blank line above the empty item), so
+      // leaving a list took three Enters and rewrote its spacing.
+      Prec.high(
+        keymap.of([
+          {
+            key: "Enter",
+            run: (view) =>
+              exitEmptyTopLevelListItem(view) || insertNewlineContinueMarkupCommand({ nonTightLists: false })(view),
+          },
+          { key: "Backspace", run: deleteMarkupBackward },
+        ]),
+      ),
       EditorView.lineWrapping,
       createCodeBlockExtension(() => activeCollabSession?.undoManager.stopCapturing(), documentId),
       Prec.highest(
@@ -1656,6 +1762,15 @@ export function MarkdownEditor({
         );
       }
 
+      // The snippet scope goes on `.cm-content` itself, so a snippet matches
+      // the document body and none of the editor chrome CodeMirror keeps
+      // outside it (tooltips, autocomplete, panels, the block handle).
+      if (liveSnippetScope) {
+        baseExtensions.push(
+          EditorView.contentAttributes.of({ [snippetScopeAttribute]: documentId }),
+        );
+      }
+
       baseExtensions.push(
         autocompletion({
           override: [
@@ -1745,10 +1860,13 @@ export function MarkdownEditor({
           yCollab(activeCollabSession.ytext, activeCollabSession.provider.awareness, {
             undoManager: activeCollabSession.undoManager,
           }),
+          // Ctrl+Z / Ctrl+Y / Ctrl+Shift+Z: this user's own edits only.
+          Prec.high(keymap.of(yUndoManagerKeymap)),
         ];
       }
 
-      return baseExtensions;
+      // CodeMirror binds Ctrl+Shift+Z only on Linux and macOS; Windows too.
+      return [...baseExtensions, keymap.of([{ key: "Mod-Shift-z", run: redo, preventDefault: true }])];
     },
     [
       configureAssetGroup,
@@ -1774,6 +1892,7 @@ export function MarkdownEditor({
       anchorSurface,
       openLink,
       isUnresolvedTitle,
+      liveSnippetScope,
     ],
   );
 
@@ -2053,6 +2172,15 @@ export function MarkdownEditor({
       }
 
       setEditorMode(nextMode);
+
+      // Into an editable mode: give the editor focus, so typing after a click
+      // on the mode switcher lands in the document, not on the button. Two
+      // frames: leaving Read mode mounts a new view first.
+      if (nextMode !== "read") {
+        window.requestAnimationFrame(() =>
+          window.requestAnimationFrame(() => viewRef.current?.focus()),
+        );
+      }
     },
     [collabSession, editorMode, isCollaborative],
   );
@@ -2137,8 +2265,9 @@ export function MarkdownEditor({
         : collabStatus === "disconnected"
           ? "Live collaboration disconnected"
           : "Local Markdown draft";
+  // Not after a revocation: the server would refuse the save anyway.
   const showManualSave =
-    Boolean(saveError) || (collaboration && collabStatus === "disconnected");
+    !accessRevoked && (Boolean(saveError) || (collaboration && collabStatus === "disconnected"));
   const toggleBoardSource = (open = !boardSourceOpen) => {
     setBoardSourceOpen(open);
     // The panel is the editor, which Read mode doesn't mount.
@@ -2449,9 +2578,9 @@ export function MarkdownEditor({
               ) : null}
               <DocumentCanvas
                 documentId={documentId}
-                snippetCss={snippetCss || null}
+                snippetCss={liveSnippetCss || null}
                 nonce={snippetNonce}
-                disableContainment
+                scopeElement="cm-content"
               >
                 <CodeMirror
                   key={`${collaborationKey}:${isCollaborative ? "collab" : "local"}`}
@@ -2472,6 +2601,8 @@ export function MarkdownEditor({
                     );
                   }}
                   onChange={handleEditorChange}
+                  editable={!accessRevoked}
+                  readOnly={Boolean(accessRevoked)}
                   theme="none"
                 />
               </DocumentCanvas>
@@ -2554,6 +2685,19 @@ export function MarkdownEditor({
         <p className="sr-only" aria-live="polite">
           {statusText}. {collaborationStatusText}.
         </p>
+        {accessRevoked ? (
+          <div
+            role="alert"
+            className="flex flex-col justify-between gap-3 border border-destructive/40 bg-destructive/5 px-4 py-3 text-sm sm:flex-row sm:items-center"
+          >
+            <p>
+              {accessRevokedMessage(accessRevoked)} The editor is read-only now; nothing typed here is saved.
+            </p>
+            <Button type="button" variant="outline" size="sm" onClick={() => window.location.reload()}>
+              Reload
+            </Button>
+          </div>
+        ) : null}
         {showManualSave ? (
           <div className="flex flex-col justify-between gap-3 border border-border/70 bg-card/80 px-4 py-3 text-sm text-muted-foreground shadow-[0_18px_60px_-55px_rgba(0,0,0,0.55)] sm:flex-row sm:items-center">
             <div className="flex flex-col gap-1">
@@ -5508,7 +5652,9 @@ async function applyAssetCompletion({
     );
     const insertText = `${payload.asset.id}|${label}`;
     const text = hasClosingMarker ? insertText : `${insertText}]]`;
-    const cursor = from + insertText.length;
+    // After the closing `]]` (inserted here, or already there), so typing
+    // carries on after the link instead of inside its label.
+    const cursor = from + insertText.length + 2;
 
     onResolvedAsset(payload.asset);
     view.dispatch({
@@ -5851,10 +5997,38 @@ function wikiCompletionAnchorInfo(anchor: WikiLinkAnchor) {
   return "Link to an Obsidian-style block anchor inside this document";
 }
 
+/**
+ * Enter at the end of an empty top-level list item (`- `, `1. `, `- [ ] `)
+ * leaves the list: the empty item becomes the blank line that ends the list,
+ * and the caret starts a paragraph below it. Without that blank line the next
+ * line would be read as part of the last item (a lazy continuation).
+ */
+function exitEmptyTopLevelListItem(view: EditorView) {
+  const { state } = view;
+  const selection = state.selection.main;
+  if (!selection.empty) return false;
+  const line = state.doc.lineAt(selection.head);
+  if (selection.head !== line.to || line.number === 1) return false;
+  if (!/^(?:[-*+]|\d{1,9}[.)])(?: \[[ xX]\])?[ \t]*$/.test(line.text)) return false;
+  const previous = state.doc.line(line.number - 1).text;
+  if (!/^\s*(?:[-*+]|\d{1,9}[.)])\s/.test(previous) && !/^\s+\S/.test(previous)) return false;
+  // The item's line becomes two: a blank line ending the list, then the
+  // caret's own line (before any blank line already following).
+  view.dispatch({
+    changes: { from: line.from, to: line.to, insert: "\n" },
+    selection: EditorSelection.cursor(line.from + 1),
+    scrollIntoView: true,
+    userEvent: "input",
+  });
+  return true;
+}
+
 function createWikiCompletionApply(insertText: string, hasClosingMarker: boolean) {
   return (view: EditorView, completion: Completion, from: number, to: number) => {
     const text = hasClosingMarker ? insertText : `${insertText}]]`;
-    const cursor = from + insertText.length;
+    // After the closing `]]` (inserted here, or already there), so typing
+    // carries on after the link instead of inside its label.
+    const cursor = from + insertText.length + 2;
 
     view.dispatch({
       changes: { from, to, insert: text },

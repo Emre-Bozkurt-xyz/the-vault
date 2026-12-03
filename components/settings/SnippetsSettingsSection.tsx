@@ -8,8 +8,10 @@ import {
   useTransition,
 } from "react";
 import dynamic from "next/dynamic";
+import Link from "next/link";
 import {
   AlertTriangle,
+  ExternalLink,
   Loader2,
   Plus,
   Save,
@@ -18,7 +20,8 @@ import {
 } from "lucide-react";
 
 import { DocumentCanvas } from "@/components/markdown/DocumentCanvas";
-import { Button } from "@/components/ui/button";
+import { closeWorkspaceSettings } from "@/components/settings/SettingsModalController";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import type { SnippetDiagnostic } from "@/lib/snippets/compile";
 import type { SnippetDetail, SnippetSummary } from "@/server/snippets";
@@ -70,15 +73,42 @@ const hello = "world";
 type SnippetsSettingsSectionProps = {
   initialSnippets: SnippetSummary[];
   initialApplyAuthorStyling: boolean;
+  /**
+   * `modal` (default): the Settings section, which links out to the tab.
+   * `page`: the Snippets workspace tab (`/snippets`), with a taller editor
+   * and the open snippet kept in the URL (`?snippet=<id>`).
+   */
+  layout?: "modal" | "page";
+  /** A snippet to open straight away (the tab's `?snippet=`). */
+  initialEditing?: SnippetDetail | null;
 };
+
+/** The Snippets tab's URL, optionally with one snippet open. */
+function snippetsTabHref(snippetId?: string | null) {
+  return snippetId ? `/snippets?snippet=${encodeURIComponent(snippetId)}` : "/snippets";
+}
 
 export function SnippetsSettingsSection({
   initialSnippets,
   initialApplyAuthorStyling,
+  layout = "modal",
+  initialEditing = null,
 }: SnippetsSettingsSectionProps) {
   const [snippets, setSnippets] = useState(initialSnippets);
   const [applyStyling, setApplyStyling] = useState(initialApplyAuthorStyling);
-  const [editing, setEditing] = useState<SnippetDetail | null>(null);
+  const [editing, setEditingState] = useState<SnippetDetail | null>(initialEditing);
+
+  // On the tab, the open snippet lives in the URL so a reload or a reopened
+  // tab comes back to it. A history replace, not a navigation: nothing refetches.
+  const setEditing = useCallback(
+    (next: SnippetDetail | null) => {
+      setEditingState(next);
+      if (layout === "page") {
+        window.history.replaceState(window.history.state, "", snippetsTabHref(next?.id));
+      }
+    },
+    [layout],
+  );
   const [newName, setNewName] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
@@ -128,6 +158,7 @@ export function SnippetsSettingsSection({
     return (
       <SnippetEditor
         snippet={editing}
+        layout={layout}
         onClose={async () => {
           setEditing(null);
           await refresh();
@@ -138,6 +169,9 @@ export function SnippetsSettingsSection({
 
   return (
     <div className="grid gap-6">
+      {layout === "modal" ? (
+        <OpenInTabLink href={snippetsTabHref()} />
+      ) : null}
       <section className="grid gap-2">
         <label className="flex items-start gap-3 rounded-md border border-border/70 bg-muted/20 p-3">
           <input
@@ -255,12 +289,31 @@ export function SnippetsSettingsSection({
   );
 }
 
+/** From the Settings modal to the Snippets tab: closes the modal on the way. */
+function OpenInTabLink({ href }: { href: string }) {
+  return (
+    <Link
+      href={href}
+      onClick={() => closeWorkspaceSettings()}
+      className={buttonVariants({
+        variant: "outline",
+        size: "sm",
+        className: "justify-self-start",
+      })}
+    >
+      <ExternalLink className="size-4" />
+      Open in a tab
+    </Link>
+  );
+}
+
 type SnippetEditorProps = {
   snippet: SnippetDetail;
+  layout: "modal" | "page";
   onClose: () => void;
 };
 
-function SnippetEditor({ snippet, onClose }: SnippetEditorProps) {
+function SnippetEditor({ snippet, layout, onClose }: SnippetEditorProps) {
   const [source, setSource] = useState(snippet.sourceCss);
   const [compiledCss, setCompiledCss] = useState<string>("");
   const [diagnostics, setDiagnostics] = useState<SnippetDiagnostic[]>([]);
@@ -314,6 +367,9 @@ function SnippetEditor({ snippet, onClose }: SnippetEditorProps) {
           {savedAt ? (
             <span className="text-xs text-muted-foreground">Saved {savedAt}</span>
           ) : null}
+          {layout === "modal" ? (
+            <OpenInTabLink href={snippetsTabHref(snippet.id)} />
+          ) : null}
           <Button type="button" variant="secondary" size="sm" onClick={onClose}>
             Back
           </Button>
@@ -331,7 +387,11 @@ function SnippetEditor({ snippet, onClose }: SnippetEditorProps) {
       <div className="grid gap-4 lg:grid-cols-2">
         <div className="grid gap-2">
           <div className="overflow-hidden rounded-md border border-border/70">
-            <SnippetCssEditor value={source} onChange={handleChange} />
+            <SnippetCssEditor
+              value={source}
+              onChange={handleChange}
+              height={layout === "page" ? "min(62vh, 640px)" : undefined}
+            />
           </div>
           {errors.length > 0 || warnings.length > 0 ? (
             <div className="grid gap-1 rounded-md border border-border/70 bg-muted/20 p-2 text-xs">
@@ -359,7 +419,13 @@ function SnippetEditor({ snippet, onClose }: SnippetEditorProps) {
           <span className="text-xs font-medium text-muted-foreground">
             Live preview
           </span>
-          <div className="max-h-[360px] overflow-auto rounded-md border border-border/70 p-4">
+          <div
+            className={
+              layout === "page"
+                ? "max-h-[min(62vh,640px)] overflow-auto rounded-md border border-border/70 p-4"
+                : "max-h-[360px] overflow-auto rounded-md border border-border/70 p-4"
+            }
+          >
             <DocumentCanvas
               documentId={PREVIEW_DOC_ID}
               snippetCss={compiledCss || null}

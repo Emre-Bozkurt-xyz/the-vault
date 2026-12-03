@@ -13,14 +13,17 @@ const extensions = [cssLanguage(), EditorView.lineWrapping];
 export function SnippetCssEditor({
   value,
   onChange,
+  height = "320px",
 }: {
   value: string;
   onChange: (value: string) => void;
+  /** Any CSS height; the Snippets tab gives it more room than Settings. */
+  height?: string;
 }) {
   return (
     <CodeMirror
       value={value}
-      height="320px"
+      height={height}
       extensions={extensions}
       onChange={onChange}
       theme="dark"

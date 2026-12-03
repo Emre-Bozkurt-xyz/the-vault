@@ -25,10 +25,31 @@ export function isValidSnippetScope(value: string): boolean {
 export function applySnippetScope(
   compiledCss: string,
   scope: string,
+  options: { element?: SnippetScopeElement } = {},
 ): string | null {
   if (!isValidSnippetScope(scope)) {
     return null;
   }
 
-  return compiledCss.split(snippetScopePlaceholder).join(scope);
+  const scoped = options.element
+    ? compiledCss
+        .split(snippetScopeSelector)
+        .join(`${snippetScopeElements[options.element]}[${snippetScopeAttribute}="${scope}"]`)
+    : compiledCss;
+
+  return scoped.split(snippetScopePlaceholder).join(scope);
 }
+
+/**
+ * Where a surface puts the scope attribute, when it is not the canvas itself.
+ * `cm-content`: the Live editor scopes CodeMirror's `.cm-content`. The class
+ * is repeated to lift every snippet rule by three classes there, over the
+ * editor's own Live decoration styles (theme rules up to four classes deep,
+ * e.g. inline code's frame), so a snippet looks in Live as it does on the read
+ * surfaces, where app styles are shallow. Constants only: no user text.
+ */
+const snippetScopeElements = {
+  "cm-content": ".cm-content.cm-content.cm-content",
+} as const;
+
+export type SnippetScopeElement = keyof typeof snippetScopeElements;

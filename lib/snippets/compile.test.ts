@@ -190,6 +190,15 @@ describe("compileSnippet — limits & safety", () => {
     expect(css).not.toContain(">");
   });
 
+  it("allows `>` (child combinators, media ranges), which cannot break out of a style element", () => {
+    const child = compileSnippet(".vault-md-blockquote > .vault-md-p { color: red }");
+    expect(child.ok).toBe(true);
+    expect(child.css).toContain(">");
+    const range = compileSnippet("@media (width > 600px) { .vault-md-h1 { color: red } }");
+    expect(range.ok).toBe(true);
+    expect(range.css).toMatch(/width\s*>\s*600px/);
+  });
+
   it("recompiles idempotently for allowed CSS", () => {
     const src = ".vault-md-h1 { color: red }";
     expect(compileSnippet(src).css).toEqual(compileSnippet(src).css);

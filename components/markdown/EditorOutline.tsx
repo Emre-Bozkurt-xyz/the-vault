@@ -2,8 +2,10 @@
 
 import {
   useCallback,
+  useDeferredValue,
   useEffect,
   useMemo,
+  useRef,
   useState,
   type RefObject,
 } from "react";
@@ -66,20 +68,45 @@ export function EditorOutline({
   viewEpoch,
   previewRef,
 }: EditorOutlineProps) {
-  const headings = useMemo<OutlineHeading[]>(
-    () => extractMarkdownHeadingOptions(markdown),
-    [markdown],
+  // Typing renders first; the outline catches up at lower priority. In a long
+  // document (hundreds of headings) rebuilding it on every keystroke cost more
+  // than the keystroke itself.
+  const deferredMarkdown = useDeferredValue(markdown);
+  const extracted = useMemo<OutlineHeading[]>(
+    () => extractMarkdownHeadingOptions(deferredMarkdown),
+    [deferredMarkdown],
   );
+  // The same array while the headings themselves are unchanged (typing in a
+  // paragraph), so the outline list does not re-render: derived from a key
+  // that only changes when a heading does.
+  const headingsKey = JSON.stringify(
+    extracted.map((heading) => [heading.level, heading.text, heading.slug]),
+  );
+  const headings = useMemo<OutlineHeading[]>(
+    () =>
+      (JSON.parse(headingsKey) as [number, string, string][]).map(([level, text, slug]) => ({
+        level,
+        text,
+        slug,
+      })),
+    [headingsKey],
+  );
+  // Heading offsets move with every keystroke above them; kept in a ref so the
+  // click handler and scroll tracking stay stable while they do.
+  const offsetBySlugRef = useRef<Map<string, number>>(new Map());
   const offsetBySlug = useMemo(() => {
-    const offsets = getHeadingLineOffsets(markdown);
+    const offsets = getHeadingLineOffsets(deferredMarkdown);
     const map = new Map<string, number>();
-    headings.forEach((heading, index) => {
+    extracted.forEach((heading, index) => {
       if (offsets[index] != null) {
         map.set(heading.slug, offsets[index]);
       }
     });
     return map;
-  }, [markdown, headings]);
+  }, [deferredMarkdown, extracted]);
+  useEffect(() => {
+    offsetBySlugRef.current = offsetBySlug;
+  }, [offsetBySlug]);
   const slugsKey = useMemo(
     () => headings.map((heading) => heading.slug).join("|"),
     [headings],
@@ -108,7 +135,7 @@ export function EditorOutline({
       frame = 0;
       let active: string | null = null;
       for (const heading of headings) {
-        const pos = offsetBySlug.get(heading.slug);
+        const pos = offsetBySlugRef.current.get(heading.slug);
         if (pos == null) {
           continue;
         }
@@ -141,7 +168,7 @@ export function EditorOutline({
         cancelAnimationFrame(frame);
       }
     };
-  }, [isReadMode, headings, offsetBySlug, viewRef, viewEpoch]);
+  }, [isReadMode, headings, viewRef, viewEpoch]);
 
   const handleSelect = useCallback(
     (heading: OutlineHeading) => {
@@ -155,7 +182,7 @@ export function EditorOutline({
       }
 
       const view = viewRef.current;
-      const pos = offsetBySlug.get(heading.slug);
+      const pos = offsetBySlugRef.current.get(heading.slug);
       if (!view || pos == null) {
         return;
       }
@@ -166,7 +193,7 @@ export function EditorOutline({
       });
       view.focus();
     },
-    [isReadMode, offsetBySlug, previewRef, viewRef],
+    [isReadMode, previewRef, viewRef],
   );
 
   return (

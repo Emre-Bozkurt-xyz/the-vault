@@ -50,6 +50,7 @@ import { pruneAssistantVersions } from "@/lib/document-versions";
 import { buildWikiLinkResolutionMap } from "@/lib/wiki-links";
 import { reconcileDocumentAssetLinks } from "@/server/assets";
 import { syncDocumentMetadata } from "@/server/content-metadata";
+import { notifyCollabAccessChanged } from "@/server/collab-access-events";
 
 export async function createDocumentForUser(
   userId: string,
@@ -143,6 +144,7 @@ export async function archiveDocumentForUser(
     archived = true;
   });
 
+  if (archived) await notifyCollabAccessChanged({ documentIds: [parsedDocumentId.data] });
   return archived;
 }
 

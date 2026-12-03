@@ -12,7 +12,7 @@ ENV COLLAB_PORT=1234
 
 COPY --from=deps /app/node_modules ./node_modules
 COPY package.json package-lock.json ./
-COPY scripts/collab-server.mjs ./scripts/collab-server.mjs
+COPY scripts/collab-server.mjs scripts/collab-access.mjs ./scripts/
 
 EXPOSE 1234
 
