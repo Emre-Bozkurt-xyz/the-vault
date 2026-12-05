@@ -1,5 +1,5 @@
 import { syntaxTree } from "@codemirror/language";
-import { EditorSelection, type EditorState, type ChangeSpec } from "@codemirror/state";
+import { EditorSelection, type EditorState, type ChangeSpec, type Text } from "@codemirror/state";
 
 export type CodeFence = {
   from: number;
@@ -90,21 +90,56 @@ export function formattedCodeSelection(fence: CodeFence, inserted: string) {
 
 export type CodeFenceLines = {
   /** Every line of every fenced or indented code block. */
-  all: Set<number>;
+  all: ReadonlySet<number>;
   /** Only the opening/closing delimiter lines of a fenced block. */
-  marks: Set<number>;
+  marks: ReadonlySet<number>;
 };
+
+/**
+ * Markdown blocks whose content is inline only, so no code block can sit
+ * inside them. Tree walks looking for code blocks skip them, which is most of
+ * a document's nodes.
+ */
+const markdownLeafBlocks = new Set([
+  "Paragraph",
+  "ATXHeading1",
+  "ATXHeading2",
+  "ATXHeading3",
+  "ATXHeading4",
+  "ATXHeading5",
+  "ATXHeading6",
+  "SetextHeading1",
+  "SetextHeading2",
+  "HorizontalRule",
+  "HTMLBlock",
+  "LinkReference",
+  "CommentBlock",
+  "ProcessingInstructionBlock",
+  "Table",
+]);
+
+export function isMarkdownLeafBlock(name: string) {
+  return markdownLeafBlocks.has(name);
+}
+
+type SyntaxTree = ReturnType<typeof syntaxTree>;
+const codeFenceLinesByTree = new WeakMap<SyntaxTree, { doc: Text; lines: CodeFenceLines }>();
 
 /**
  * Both sets come from the parser in one walk. A `^```` line scan cannot tell a
  * real delimiter from a literal one nested inside a longer fence, and misses
- * tilde fences entirely.
+ * tilde fences entirely. One walk per syntax tree: the Live preview, the block
+ * anchor markers and the active-block lookup all ask within one update, and a
+ * selection change keeps the tree.
  */
 export function codeFenceLineNumbers(state: EditorState): CodeFenceLines {
+  const tree = syntaxTree(state);
+  const cached = codeFenceLinesByTree.get(tree);
+  if (cached?.doc === state.doc) return cached.lines;
   const all = new Set<number>();
   const marks = new Set<number>();
-  syntaxTree(state).iterate({ enter(node) {
-    if (node.name !== "FencedCode" && node.name !== "CodeBlock") return;
+  tree.iterate({ enter(node) {
+    if (node.name !== "FencedCode" && node.name !== "CodeBlock") return !markdownLeafBlocks.has(node.name);
     const last = state.doc.lineAt(node.to).number;
     for (let line = state.doc.lineAt(node.from).number; line <= last; line++) all.add(line);
     if (node.name === "FencedCode") {
@@ -112,5 +147,7 @@ export function codeFenceLineNumbers(state: EditorState): CodeFenceLines {
     }
     return false;
   } });
-  return { all, marks };
+  const lines = { all, marks };
+  codeFenceLinesByTree.set(tree, { doc: state.doc, lines });
+  return lines;
 }

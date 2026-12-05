@@ -1,10 +1,12 @@
 import { syntaxTree } from "@codemirror/language";
 import {
+  type ChangeSet,
   EditorSelection,
   Prec,
   StateEffect,
   StateField,
   type EditorState,
+  type Text,
   type Transaction,
 } from "@codemirror/state";
 import {
@@ -28,6 +30,7 @@ import {
   getAssetGroupClassName,
   parseAssetEmbedSource,
   parseAssetGroupAttributes,
+  renderMissingAssetEmbedHtml,
   type AssetEmbedResolutionMap,
   type AssetGroupAttributes,
   type ParsedAssetEmbed,
@@ -45,6 +48,7 @@ import {
   type ExtensionStateStore,
 } from "@/lib/extension-api/react";
 import { parseExtensionBlockLine } from "@/lib/extension-host/blocks";
+import { imageFrameHeight } from "@/lib/image-size-cache";
 import type {
   LiveBlockScanContext,
   LiveBlockSpec,
@@ -63,6 +67,7 @@ import {
   type InlineObject,
   type StandaloneImage,
 } from "@/components/markdown/live-objects";
+import { isMarkdownLeafBlock } from "@/components/markdown/code-fences";
 
 export type LiveAssetGroupLineKind = "first" | "middle" | "last" | "single";
 
@@ -188,6 +193,7 @@ type SyntaxRange = {
   from: number;
   to: number;
 };
+type Tree = ReturnType<typeof syntaxTree>;
 
 const assetGroupFenceCapturePattern = /^:::assets(?:\s*\{([^}\n]*)\})?\s*$/i;
 const calloutStartPattern = /^>\s?\[!([^\]\s]+)\]([+-])?\s*/i;
@@ -298,6 +304,7 @@ export function createLiveBlockDecorationExtension(
   options: LiveBlockOptions,
 ) {
   return [
+    liveBlockEditField,
     liveRevealField,
     createLiveBlockDecorationField(options),
     Prec.highest(keymap.of(createLiveBlockNavigationKeymap())),
@@ -340,10 +347,30 @@ export function getAssetGroupLineKinds(state: EditorState) {
   return lineKinds;
 }
 
-export function getLiveBlockLineNumbers(state: EditorState) {
-  const lineNumbers = new Set<number>();
+// Per block scan, so a selection-only update reuses it. Callers copy it.
+const liveBlockLineNumbersByBlocks = new WeakMap<LiveBlock[], ReadonlySet<number>>();
 
-  for (const block of getLiveBlocks(state)) {
+export function getLiveBlockLineNumbers(state: EditorState): ReadonlySet<number> {
+  const blocks = getLiveBlocks(state);
+  const cached = liveBlockLineNumbersByBlocks.get(blocks);
+
+  if (cached) {
+    return cached;
+  }
+
+  // Blocks moved by an edit that kept every line keep their line numbers.
+  const movedFrom = liveBlocksMovedFrom(blocks);
+  const previous = movedFrom && liveBlockLineNumbersByBlocks.get(movedFrom);
+
+  if (previous) {
+    liveBlockLineNumbersByBlocks.set(blocks, previous);
+    return previous;
+  }
+
+  const lineNumbers = new Set<number>();
+  liveBlockLineNumbersByBlocks.set(blocks, lineNumbers);
+
+  for (const block of blocks) {
     for (
       let lineNumber = block.startLine;
       lineNumber <= block.endLine;
@@ -1205,6 +1232,195 @@ function renderedBlockAtPointer(view: EditorView, event: MouseEvent) {
   );
 }
 
+/** The rendered element of an inactive block, if it is in the DOM. */
+function renderedBlockElement(view: EditorView, block: LiveBlock) {
+  for (const element of view.contentDOM.querySelectorAll<HTMLElement>("[data-live-block]")) {
+    try {
+      if (view.posAtDOM(element) === block.from) return element;
+    } catch {
+      // Detached mid-update.
+    }
+  }
+
+  return null;
+}
+
+/**
+ * The text position under the pointer inside a rendered block. The widgets
+ * are `pointer-events: none` (clicks belong to the editor), which also hides
+ * them from caret hit-testing, so they take pointer events for the lookup.
+ */
+function renderedCaretAt(element: HTMLElement, x: number, y: number): Range | null {
+  const previous = element.style.pointerEvents;
+  element.style.pointerEvents = "auto";
+  const descendants = Array.from(element.querySelectorAll<HTMLElement>("*"));
+  const saved = descendants.map((node) => node.style.pointerEvents);
+  for (const node of descendants) node.style.pointerEvents = "auto";
+
+  try {
+    const doc = element.ownerDocument as Document & {
+      caretPositionFromPoint?: (x: number, y: number) => { offsetNode: Node; offset: number } | null;
+    };
+    let range: Range | null = null;
+
+    if (typeof doc.caretPositionFromPoint === "function") {
+      const position = doc.caretPositionFromPoint(x, y);
+      if (position) {
+        range = doc.createRange();
+        range.setStart(position.offsetNode, position.offset);
+      }
+    } else if (typeof doc.caretRangeFromPoint === "function") {
+      range = doc.caretRangeFromPoint(x, y);
+    }
+
+    return range && element.contains(range.startContainer) ? range : null;
+  } finally {
+    element.style.pointerEvents = previous;
+    descendants.forEach((node, index) => {
+      node.style.pointerEvents = saved[index];
+    });
+  }
+}
+
+/** The rendered text of `root` before a caret position. */
+function renderedTextBefore(root: Node, range: Range) {
+  const before = root.ownerDocument!.createRange();
+  before.selectNodeContents(root);
+  before.setEnd(range.startContainer, range.startOffset);
+  return before.toString();
+}
+
+/**
+ * Where rendered text ends in its Markdown source: the rendered characters
+ * are found in order in the source, skipping syntax (`**`, `>`, pipes)
+ * between them. A character missing nearby (a default callout title, a
+ * replaced entity) is skipped rather than searched for to the end.
+ */
+export function sourceOffsetForRenderedText(source: string, rendered: string) {
+  let offset = 0;
+
+  for (const char of rendered) {
+    if (/\s/.test(char)) continue;
+    const found = source.indexOf(char, offset);
+    if (found === -1 || found - offset > 24) continue;
+    offset = found + 1;
+  }
+
+  return offset;
+}
+
+/** Cell ranges (offsets inside the line, trimmed) of a Markdown table row. */
+export function markdownTableCells(line: string) {
+  const pipes: number[] = [];
+  let inCode = false;
+
+  for (let index = 0; index < line.length; index += 1) {
+    const char = line[index];
+    if (char === "\\") {
+      index += 1;
+    } else if (char === "`") {
+      inCode = !inCode;
+    } else if (char === "|" && !inCode) {
+      pipes.push(index);
+    }
+  }
+
+  // Cells lie between consecutive edges; outer pipes are optional.
+  const leading = pipes.length > 0 && line.slice(0, pipes[0]).trim() === "";
+  const trailing = pipes.length > 0 && line.slice(pipes[pipes.length - 1] + 1).trim() === "";
+  const edges = leading ? [...pipes] : [-1, ...pipes];
+  if (!trailing) edges.push(line.length);
+  const cells: Array<{ from: number; to: number }> = [];
+
+  for (let index = 0; index + 1 < edges.length; index += 1) {
+    let from = edges[index] + 1;
+    let to = edges[index + 1];
+    while (from < to && line[from] === " ") from += 1;
+    while (to > from && line[to - 1] === " ") to -= 1;
+    cells.push({ from, to });
+  }
+
+  return cells;
+}
+
+/**
+ * The source position a double-click on a rendered block should reveal its
+ * Markdown at: the clicked table cell, or the clicked text in a callout,
+ * instead of the block's first character. Null when the point can't be
+ * mapped (padding, math), so the caller keeps its default.
+ */
+function sourcePositionAtPointer(view: EditorView, block: LiveBlock, event: MouseEvent): number | null {
+  if (block.kind !== "table" && block.kind !== "callout") return null;
+  const element = renderedBlockElement(view, block);
+  if (!element) return null;
+  const caret = renderedCaretAt(element, event.clientX, event.clientY);
+  const doc = view.state.doc;
+
+  if (block.kind === "table") {
+    const cell = (caret?.startContainer.parentElement ?? null)?.closest("th, td");
+    const row = cell?.closest("tr");
+    if (!cell || !row || !caret) return null;
+    const rows = Array.from(element.querySelectorAll("tr"));
+    const rowIndex = rows.indexOf(row);
+    const columnIndex = Array.from(row.children).indexOf(cell);
+    // Rendered row 0 is the header; the source has the delimiter row next.
+    const lineNumber = doc.lineAt(block.from).number + (rowIndex === 0 ? 0 : rowIndex + 1);
+    if (rowIndex < 0 || lineNumber > doc.lineAt(block.to).number) return null;
+    const line = doc.line(lineNumber);
+    const range = markdownTableCells(line.text)[columnIndex];
+    if (!range) return line.to;
+    const text = line.text.slice(range.from, range.to);
+    return line.from + range.from + sourceOffsetForRenderedText(text, renderedTextBefore(cell, caret));
+  }
+
+  if (!caret) return null;
+  const markdown = element.querySelector(".callout") ?? element;
+  const source = doc.sliceString(block.from, block.to);
+  // The title line's `> [!type]` marker has no rendered text; start after it.
+  const marker = source.match(/^>\s?\[![^\]\s]+\][+-]?\s*/)?.[0].length ?? 0;
+  const offset = marker + sourceOffsetForRenderedText(source.slice(marker), renderedTextBefore(markdown, caret));
+  return Math.min(block.to, block.from + offset);
+}
+
+/** Reveals a block's Markdown on double-click, with the caret where it was clicked. */
+function revealBlockAtPointer(view: EditorView, block: LiveBlock, event: MouseEvent) {
+  const fallback = block.kind === "image" ? block.to : block.from;
+  const position = sourcePositionAtPointer(view, block, event) ?? fallback;
+
+  view.dispatch({
+    effects: revealLiveSource.of(block.from),
+    selection: EditorSelection.cursor(position),
+    scrollIntoView: true,
+    userEvent: "select.pointer",
+  });
+}
+
+/**
+ * Open/closed state of foldable callouts (`> [!note]-`) the reader toggled,
+ * by source, so a widget rebuilt for an unrelated reason keeps it. Like Read
+ * mode, folding is a view state: the `+`/`-` in the Markdown is unchanged.
+ */
+const calloutFoldState = new Map<string, boolean>();
+
+function rememberCalloutFold(source: string, open: boolean) {
+  calloutFoldState.delete(source);
+  calloutFoldState.set(source, open);
+  if (calloutFoldState.size > 300) {
+    calloutFoldState.delete(calloutFoldState.keys().next().value!);
+  }
+}
+
+/** The `<details>` of a foldable callout whose title is under the pointer. */
+function calloutFoldAtPointer(view: EditorView, block: LiveBlock, event: MouseEvent) {
+  if (block.kind !== "callout") return null;
+  const summary = renderedBlockElement(view, block)?.querySelector("summary");
+  if (!summary) return null;
+  const rect = summary.getBoundingClientRect();
+  const inside =
+    event.clientX >= rect.left && event.clientX <= rect.right && event.clientY >= rect.top && event.clientY <= rect.bottom;
+  return inside ? (summary.parentElement as HTMLDetailsElement) : null;
+}
+
 const liveObjectMouseHandlers = EditorView.domEventHandlers({
   /**
    * A click on a rendered table, callout, math block, image or embed selects
@@ -1243,14 +1459,21 @@ const liveObjectMouseHandlers = EditorView.domEventHandlers({
     }
 
     event.preventDefault();
+    const fold = calloutFoldAtPointer(view, block, event);
+
+    if (fold) {
+      // A folded callout's title toggles it, as in Read mode. The second
+      // press of a double-click does nothing, so it reads as one toggle.
+      if (event.detail < 2) {
+        fold.open = !fold.open;
+        rememberCalloutFold(block.source, fold.open);
+        view.requestMeasure();
+      }
+      return true;
+    }
 
     if (event.detail >= 2) {
-      view.dispatch({
-        effects: revealLiveSource.of(block.from),
-        selection: EditorSelection.cursor(block.kind === "image" ? block.to : block.from),
-        scrollIntoView: true,
-        userEvent: "select.pointer",
-      });
+      revealBlockAtPointer(view, block, event);
     } else {
       view.dispatch({ selection: EditorSelection.cursor(block.to), userEvent: "select.pointer" });
     }
@@ -1284,6 +1507,15 @@ const liveObjectMouseHandlers = EditorView.domEventHandlers({
     }
 
     event.preventDefault();
+    const fold = calloutFoldAtPointer(view, block, event);
+
+    if (fold) {
+      fold.open = !fold.open;
+      rememberCalloutFold(block.source, fold.open);
+      view.requestMeasure();
+      return true;
+    }
+
     view.dispatch({ selection: EditorSelection.cursor(block.to), userEvent: "select.pointer" });
     view.contentDOM.blur();
     return true;
@@ -1319,11 +1551,8 @@ const liveObjectMouseHandlers = EditorView.domEventHandlers({
     }
 
     event.preventDefault();
-    view.dispatch({
-      effects: revealLiveSource.of(block.from),
-      selection: EditorSelection.cursor(block.kind === "image" ? block.to : block.from),
-      scrollIntoView: true,
-    });
+    if (calloutFoldAtPointer(view, block, event)) return true;
+    revealBlockAtPointer(view, block, event);
     view.focus();
     return true;
   },
@@ -1486,10 +1715,7 @@ class AssetGroupBlockWidget extends WidgetType {
       const asset = this.options.assetLinks[child.assetId];
 
       if (!asset) {
-        const missing = document.createElement("span");
-        missing.className = "vault-asset-embed vault-asset-embed--missing";
-        missing.textContent = child.parsed.label || "Private asset";
-        item.append(missing);
+        item.append(createMissingAssetCard(child.parsed.label));
         grid.append(item);
         continue;
       }
@@ -1615,6 +1841,22 @@ class CalloutBlockWidget extends WidgetType {
         className: "vault-cm-callout-rendered-markdown",
       }),
     );
+
+    // Reapply a fold the reader toggled once React has rendered the callout.
+    const open = calloutFoldState.get(this.block.source);
+    if (open !== undefined) {
+      const apply = () => {
+        const details = container.querySelector("details");
+        if (!details) return false;
+        details.open = open;
+        return true;
+      };
+      const observer = new MutationObserver(() => {
+        if (apply()) observer.disconnect();
+      });
+      observer.observe(container, { childList: true, subtree: true });
+      window.setTimeout(() => observer.disconnect(), 2000);
+    }
 
     return container;
   }
@@ -1941,7 +2183,13 @@ class ImageBlockWidget extends WidgetType {
   }
 
   get estimatedHeight() {
-    return knownBlockHeight(this.heightKey);
+    const known = knownBlockHeight(this.heightKey);
+    const { image } = this.block;
+    // Off-screen blocks are laid out from this estimate, so a jump to a
+    // heading below them lands where the drawn page will put it.
+    return known > 0 || image.variant !== "external"
+      ? known
+      : estimateExternalImageBlockHeight(image.src, this.preview);
   }
 
   toDOM(view: EditorView) {
@@ -1957,6 +2205,7 @@ class ImageBlockWidget extends WidgetType {
     const remember = () => {
       const height = wrapper.getBoundingClientRect().height;
       rememberBlockHeight(this.heightKey, height);
+      if (wrapper.clientWidth > 0) imageColumnWidth = wrapper.clientWidth;
       view.requestMeasure();
     };
     const { image } = this.block;
@@ -1969,10 +2218,7 @@ class ImageBlockWidget extends WidgetType {
     const asset = this.asset;
 
     if (!asset) {
-      const missing = document.createElement("span");
-      missing.className = "vault-asset-embed vault-asset-embed--missing";
-      missing.textContent = image.parsed.label || "Private asset";
-      wrapper.append(missing);
+      wrapper.append(createMissingAssetCard(image.parsed.label));
       return wrapper;
     }
 
@@ -2084,6 +2330,40 @@ class ImageBlockWidget extends WidgetType {
     // A file card's Open link works; everything else selects the block.
     return event.target instanceof Element && Boolean(event.target.closest("a"));
   }
+}
+
+/** Width image blocks were last drawn at; 0 until one has been measured. */
+let imageColumnWidth = 0;
+let rootFontSize = 0;
+
+/**
+ * Height an external image block will have when drawn: its frame scaled from
+ * the natural size this browser saw last time (`imageSizeCache`), or the
+ * placeholder frame for an image never seen, plus the block's padding
+ * (`.vault-cm-image-block`). Without it CodeMirror counts every off-screen
+ * image as one line of text.
+ */
+function estimateExternalImageBlockHeight(src: string, preview: boolean) {
+  if (typeof window === "undefined") return -1;
+
+  if (!rootFontSize) {
+    rootFontSize = Number.parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
+  }
+
+  const rem = rootFontSize;
+  const viewportWidth = window.innerWidth;
+
+  if (!imageColumnWidth) {
+    const content = document.querySelector<HTMLElement>(".vault-markdown-editor-live .cm-line");
+    imageColumnWidth = content?.clientWidth ?? 0;
+  }
+
+  const columnWidth = imageColumnWidth || Math.min(viewportWidth - 2 * rem, 48 * rem);
+  const padding = (preview ? 0.65 : 0.7) * rem;
+
+  return (
+    imageFrameHeight({ size: knownImageSize(src), columnWidth, viewportWidth, rem }) + padding
+  );
 }
 
 class ActiveMathBlockPreviewWidget extends WidgetType {
@@ -2215,6 +2495,13 @@ function getMathPreviewSource(source: string) {
   return lines.join("\n").trim();
 }
 
+/** The card for an embed whose asset doesn't resolve (shared with Read mode). */
+function createMissingAssetCard(label: string | null) {
+  const template = document.createElement("template");
+  template.innerHTML = renderMissingAssetEmbedHtml(label);
+  return template.content.firstElementChild as HTMLElement;
+}
+
 function createAssetFileCard(
   asset: AssetEmbedResolutionMap[string],
   label: string | null,
@@ -2297,10 +2584,21 @@ export function isBlockActive(state: EditorState, block: Pick<LiveBlock, "from" 
   });
 }
 
-// Scans are pure functions of the state, and the reveal field, the decoration
-// field, the selection ring and the Live preview pass all ask for the same
-// state's blocks within one update.
+// Scans are pure functions of the document and its syntax tree. The reveal
+// field, the decoration field, the selection ring and the Live preview pass all
+// ask for the same state's blocks within one update, and a selection-only or
+// effect-only transaction keeps both, so its state reuses the scan of the state
+// before it (performance plan, slice 4). A parser that advances without an
+// edit produces a new tree, and so a fresh scan.
 const liveBlocksByState = new WeakMap<EditorState, LiveBlock[]>();
+const liveBlocksByDoc = new WeakMap<Text, LiveBlockAnalysis>();
+
+/** A document's blocks, and the tree and code ranges they were found with. */
+type LiveBlockAnalysis = {
+  tree: Tree;
+  blocks: LiveBlock[];
+  exclusions: SyntaxRange[];
+};
 
 function getLiveBlocks(state: EditorState): LiveBlock[] {
   const cached = liveBlocksByState.get(state);
@@ -2309,9 +2607,186 @@ function getLiveBlocks(state: EditorState): LiveBlock[] {
     return cached;
   }
 
-  const blocks = scanLiveBlocks(state);
+  const tree = syntaxTree(state);
+  const byDoc = liveBlocksByDoc.get(state.doc);
+  let blocks: LiveBlock[];
+
+  if (byDoc?.tree === tree) {
+    blocks = byDoc.blocks;
+  } else {
+    // Makes sure this transaction's edit is recorded, whatever the field order.
+    state.field(liveBlockEditField, false);
+    const exclusions = getSyntaxExclusionRanges(state);
+    const edit = liveBlockEdits.get(state.doc);
+    const moved = mapLiveBlocksThroughEdit(edit, exclusions);
+
+    if (moved && edit) {
+      blocksMovedFrom.set(moved, edit.previous.blocks);
+    }
+
+    blocks = moved ?? scanLiveBlocks(state);
+    liveBlocksByDoc.set(state.doc, { tree, blocks, exclusions });
+  }
+
   liveBlocksByState.set(state, blocks);
   return blocks;
+}
+
+// ---------------------------------------------------------------------------
+// Typing in a paragraph or heading cannot change any block: no line is added
+// or removed, and the edited line holds no block syntax before or after. Then
+// the blocks of the document before the edit, moved by it, are the blocks of
+// the document after it, and the per-keystroke scan of every line is skipped.
+// Anything else (a line break, `|`, `$`, `![`, a `>` or `:` line start, an
+// edit inside or at the edge of a block or code block, or code blocks that
+// moved differently from the text) scans the whole document as before.
+// ---------------------------------------------------------------------------
+
+type LiveBlockEdit = {
+  previous: LiveBlockAnalysis;
+  changes: ChangeSet;
+  /** The edited lines, in the document before the edit. */
+  editedLines: Array<{ from: number; to: number }>;
+};
+
+/** Keyed by the document after the edit; holds no earlier document. */
+const liveBlockEdits = new WeakMap<Text, LiveBlockEdit>();
+const blocksMovedFrom = new WeakMap<LiveBlock[], LiveBlock[]>();
+
+/**
+ * The previous revision's blocks, when `blocks` are those blocks moved by an
+ * edit that kept every line and touched no block, code fence or directive
+ * syntax (see `isInertLine`). Every line keeps its number and its role, so
+ * anything derived per line from the previous revision still holds.
+ */
+export function liveBlocksMovedFrom(blocks: LiveBlock[]): LiveBlock[] | undefined {
+  return blocksMovedFrom.get(blocks);
+}
+
+/**
+ * Records an edit that might leave every block in place, with the previous
+ * document's blocks, for `getLiveBlocks`. Its value is nothing.
+ */
+export const liveBlockEditField = StateField.define<null>({
+  create: () => null,
+  update(value, transaction) {
+    if (!transaction.docChanged) {
+      return value;
+    }
+
+    const previous = liveBlocksByDoc.get(transaction.startState.doc);
+    const editedLines = previous
+      ? editedInertLines(transaction.startState.doc, transaction.newDoc, transaction.changes)
+      : null;
+
+    if (previous && editedLines) {
+      liveBlockEdits.set(transaction.newDoc, {
+        previous,
+        changes: transaction.changes,
+        editedLines,
+      });
+    }
+
+    return value;
+  },
+});
+
+/**
+ * A line no block scanner reads as block syntax: it has none of the
+ * characters tables, math, images and embeds need, and does not start like a
+ * callout, a quote continuation, an asset group, an extension block or
+ * container, or a code fence (which the directive scan reads as text).
+ */
+function isInertLine(text: string) {
+  return !/[|$]|!\[/.test(text) && !/^\s*[>:`~]/.test(text);
+}
+
+/** The lines an edit changed, if it kept every line and left them all inert. */
+function editedInertLines(before: Text, after: Text, changes: ChangeSet) {
+  const lines: Array<{ from: number; to: number }> = [];
+  let inert = true;
+
+  changes.iterChanges((fromA, toA, fromB, _toB, inserted) => {
+    if (!inert) {
+      return;
+    }
+
+    const lineBefore = before.lineAt(fromA);
+    const lineAfter = after.lineAt(fromB);
+    inert =
+      inserted.lines === 1 &&
+      toA <= lineBefore.to &&
+      isInertLine(lineBefore.text) &&
+      isInertLine(lineAfter.text);
+    lines.push({ from: lineBefore.from, to: lineBefore.to });
+  });
+
+  return inert ? lines : null;
+}
+
+function mapLiveBlocksThroughEdit(
+  edit: LiveBlockEdit | undefined,
+  exclusions: SyntaxRange[],
+): LiveBlock[] | null {
+  if (!edit) {
+    return null;
+  }
+
+  const { previous, changes, editedLines } = edit;
+  const touches = (from: number, to: number) =>
+    editedLines.some((line) => from <= line.to && to >= line.from);
+  const touchesBoundary = (position: number) =>
+    editedLines.some((line) => position >= line.from && position <= line.to);
+
+  // Code ranges decide which lines every scanner skips: they must be the old
+  // ones, moved with the text, with no boundary on an edited line.
+  if (
+    exclusions.length !== previous.exclusions.length ||
+    previous.exclusions.some(
+      (range, index) =>
+        touchesBoundary(range.from) ||
+        touchesBoundary(range.to) ||
+        changes.mapPos(range.from) !== exclusions[index].from ||
+        changes.mapPos(range.to) !== exclusions[index].to,
+    )
+  ) {
+    return null;
+  }
+
+  // An edited block changes its source; an extension block that carries the
+  // whole document needs the new one.
+  if (
+    previous.blocks.some(
+      (block) =>
+        touches(block.from, block.to) ||
+        (block.kind === "extensionBlock" && block.documentMarkdown !== undefined),
+    )
+  ) {
+    return null;
+  }
+
+  return previous.blocks.map((block) => {
+    const from = changes.mapPos(block.from);
+
+    if (from === block.from) {
+      return block;
+    }
+
+    const to = changes.mapPos(block.to);
+
+    return block.kind === "assetGroup"
+      ? {
+          ...block,
+          from,
+          to,
+          children: block.children.map((child) => ({
+            ...child,
+            from: changes.mapPos(child.from),
+            to: changes.mapPos(child.to),
+          })),
+        }
+      : { ...block, from, to };
+  });
 }
 
 function scanLiveBlocks(state: EditorState): LiveBlock[] {
@@ -2335,6 +2810,88 @@ function scanLiveBlocks(state: EditorState): LiveBlock[] {
   }
 
   return blocks.sort((a, b) => a.from - b.from);
+}
+
+type ScanLine = { from: number; to: number; text: string };
+/** The parts of `Text` the scanners use, with every line read out once. */
+type ScanDocument = Pick<Text, "lines" | "sliceString" | "toString"> & {
+  line(lineNumber: number): ScanLine;
+};
+
+const scanDocumentsByDoc = new WeakMap<Text, ScanDocument>();
+
+/**
+ * Each scanner walks every line; `Text.line` descends the document tree for
+ * each one. Reading the lines out once per revision makes those walks array
+ * lookups.
+ */
+function getScanDocument(doc: Text): ScanDocument {
+  const cached = scanDocumentsByDoc.get(doc);
+
+  if (cached) {
+    return cached;
+  }
+
+  const lines: ScanLine[] = [];
+  let from = 0;
+
+  for (const iterator = doc.iterLines(); !iterator.next().done; ) {
+    lines.push({ from, to: from + iterator.value.length, text: iterator.value });
+    from += iterator.value.length + 1;
+  }
+
+  const scanDocument: ScanDocument = {
+    lines: lines.length,
+    line: (lineNumber) => {
+      const line = lines[lineNumber - 1];
+
+      if (!line) {
+        throw new RangeError(`Invalid line number ${lineNumber} in ${lines.length}-line document`);
+      }
+
+      return line;
+    },
+    sliceString: (sliceFrom, sliceTo, lineSep) => doc.sliceString(sliceFrom, sliceTo, lineSep),
+    toString: () => doc.toString(),
+  };
+  scanDocumentsByDoc.set(doc, scanDocument);
+  return scanDocument;
+}
+
+/**
+ * `isInsideSyntaxRange` for a scan that asks once per line: a binary search
+ * over the ranges sorted by start, with the furthest end reached so far,
+ * instead of a pass over every range for every line. Ranges may overlap (a
+ * callout around a fence); the running maximum covers that.
+ */
+function createRangeLookup(ranges: readonly SyntaxRange[]) {
+  const sorted = [...ranges].sort((a, b) => a.from - b.from);
+  const furthestTo: number[] = [];
+  let furthest = -Infinity;
+
+  for (const range of sorted) {
+    furthest = Math.max(furthest, range.to);
+    furthestTo.push(furthest);
+  }
+
+  return (position: number) => {
+    let low = 0;
+    let high = sorted.length - 1;
+    let last = -1;
+
+    while (low <= high) {
+      const middle = (low + high) >> 1;
+
+      if (sorted[middle].from <= position) {
+        last = middle;
+        low = middle + 1;
+      } else {
+        high = middle - 1;
+      }
+    }
+
+    return last >= 0 && furthestTo[last] > position;
+  };
 }
 
 function getAssetGroupSourceDecorations(
@@ -2368,7 +2925,8 @@ function getLiveAssetGroupBlocks(
   syntaxExclusions = getSyntaxExclusionRanges(state),
 ): LiveAssetGroupBlock[] {
   const blocks: LiveAssetGroupBlock[] = [];
-  const doc = state.doc;
+  const doc = getScanDocument(state.doc);
+  const isExcluded = createRangeLookup(syntaxExclusions);
   let openGroup: {
     startLine: number;
     from: number;
@@ -2380,7 +2938,7 @@ function getLiveAssetGroupBlocks(
     const line = doc.line(lineNumber);
     const trimmed = line.text.trim();
 
-    if (isInsideSyntaxRange(line.from, syntaxExclusions)) {
+    if (isExcluded(line.from)) {
       continue;
     }
 
@@ -2438,14 +2996,15 @@ function getLiveCalloutBlocks(
   excludedRanges: SyntaxRange[],
 ): LiveCalloutBlock[] {
   const blocks: LiveCalloutBlock[] = [];
-  const doc = state.doc;
+  const doc = getScanDocument(state.doc);
+  const isExcluded = createRangeLookup(excludedRanges);
   let lineNumber = 1;
 
   while (lineNumber <= doc.lines) {
     const line = doc.line(lineNumber);
 
     if (
-      isInsideSyntaxRange(line.from, excludedRanges) ||
+      isExcluded(line.from) ||
       !calloutStartPattern.test(line.text)
     ) {
       lineNumber += 1;
@@ -2488,12 +3047,13 @@ function getLiveDocumentEmbedBlocks(
   excludedRanges: SyntaxRange[],
 ): LiveDocumentEmbedBlock[] {
   const blocks: LiveDocumentEmbedBlock[] = [];
-  const doc = state.doc;
+  const doc = getScanDocument(state.doc);
+  const isExcluded = createRangeLookup(excludedRanges);
 
   for (let lineNumber = 1; lineNumber <= doc.lines; lineNumber += 1) {
     const line = doc.line(lineNumber);
 
-    if (isInsideSyntaxRange(line.from, excludedRanges)) {
+    if (isExcluded(line.from)) {
       continue;
     }
 
@@ -2521,13 +3081,14 @@ function getLiveExtensionBlocks(
   excludedRanges: SyntaxRange[],
 ): LiveExtensionBlock[] {
   const blocks: LiveExtensionBlock[] = [];
-  const doc = state.doc;
+  const doc = getScanDocument(state.doc);
+  const isExcluded = createRangeLookup(excludedRanges);
   let documentMarkdown: string | null = null;
 
   for (let lineNumber = 1; lineNumber <= doc.lines; lineNumber += 1) {
     const line = doc.line(lineNumber);
 
-    if (isInsideSyntaxRange(line.from, excludedRanges)) {
+    if (isExcluded(line.from)) {
       continue;
     }
 
@@ -2558,7 +3119,8 @@ function getLiveTableBlocks(
   excludedRanges: SyntaxRange[],
 ): LiveTableBlock[] {
   const blocks: LiveTableBlock[] = [];
-  const doc = state.doc;
+  const doc = getScanDocument(state.doc);
+  const isExcluded = createRangeLookup(excludedRanges);
   let lineNumber = 1;
 
   while (lineNumber < doc.lines) {
@@ -2566,8 +3128,8 @@ function getLiveTableBlocks(
     const delimiterLine = doc.line(lineNumber + 1);
 
     if (
-      isInsideSyntaxRange(headerLine.from, excludedRanges) ||
-      isInsideSyntaxRange(delimiterLine.from, excludedRanges) ||
+      isExcluded(headerLine.from) ||
+      isExcluded(delimiterLine.from) ||
       !isPotentialTableRow(headerLine.text) ||
       !isTableDelimiterRow(delimiterLine.text)
     ) {
@@ -2593,7 +3155,7 @@ function getLiveTableBlocks(
       const nextLine = doc.line(endLineNumber + 1);
 
       if (
-        isInsideSyntaxRange(nextLine.from, excludedRanges) ||
+        isExcluded(nextLine.from) ||
         !isPotentialTableRow(nextLine.text)
       ) {
         break;
@@ -2628,7 +3190,8 @@ function getLiveMathBlocks(
   excludedRanges: SyntaxRange[],
 ): LiveMathBlock[] {
   const blocks: LiveMathBlock[] = [];
-  const doc = state.doc;
+  const doc = getScanDocument(state.doc);
+  const isExcluded = createRangeLookup(excludedRanges);
   let lineNumber = 1;
 
   while (lineNumber <= doc.lines) {
@@ -2636,7 +3199,7 @@ function getLiveMathBlocks(
     const trimmed = startLine.text.trim();
 
     if (
-      isInsideSyntaxRange(startLine.from, excludedRanges) ||
+      isExcluded(startLine.from) ||
       !trimmed.startsWith("$$")
     ) {
       lineNumber += 1;
@@ -2662,7 +3225,7 @@ function getLiveMathBlocks(
       const endLine = doc.line(endLineNumber);
 
       if (
-        !isInsideSyntaxRange(endLine.from, excludedRanges) &&
+        !isExcluded(endLine.from) &&
         endLine.text.trim().endsWith("$$")
       ) {
         blocks.push({
@@ -2752,12 +3315,13 @@ function getLiveImageBlocks(
   excludedRanges: SyntaxRange[],
 ): LiveImageBlock[] {
   const blocks: LiveImageBlock[] = [];
-  const doc = state.doc;
+  const doc = getScanDocument(state.doc);
+  const isExcluded = createRangeLookup(excludedRanges);
 
   for (let lineNumber = 1; lineNumber <= doc.lines; lineNumber += 1) {
     const line = doc.line(lineNumber);
 
-    if (!line.text.includes("![") || isInsideSyntaxRange(line.from, excludedRanges)) {
+    if (!line.text.includes("![") || isExcluded(line.from)) {
       continue;
     }
 
@@ -2781,17 +3345,20 @@ function getLiveImageBlocks(
   return blocks;
 }
 
-const syntaxExclusionsByState = new WeakMap<EditorState, SyntaxRange[]>();
+// One walk per syntax tree, like the block scan: selection-only transactions
+// keep the tree.
+const syntaxExclusionsByTree = new WeakMap<Tree, { doc: Text; ranges: SyntaxRange[] }>();
 
 function getSyntaxExclusionRanges(state: EditorState): SyntaxRange[] {
-  const cached = syntaxExclusionsByState.get(state);
+  const tree = syntaxTree(state);
+  const cached = syntaxExclusionsByTree.get(tree);
 
-  if (cached) {
-    return cached;
+  if (cached?.doc === state.doc) {
+    return cached.ranges;
   }
 
   const ranges = scanSyntaxExclusionRanges(state);
-  syntaxExclusionsByState.set(state, ranges);
+  syntaxExclusionsByTree.set(tree, { doc: state.doc, ranges });
   return ranges;
 }
 
@@ -2805,7 +3372,12 @@ function scanSyntaxExclusionRanges(state: EditorState): SyntaxRange[] {
           from: node.from,
           to: node.to,
         });
+        // Anything nested (a mounted grammar's tree) is excluded already.
+        return false;
       }
+
+      // Inline content holds no code blocks: skipping it is most of the walk.
+      return isMarkdownLeafBlock(node.name) ? false : undefined;
     },
   });
 

@@ -3,6 +3,7 @@
 import {
   useCallback,
   useEffect,
+  useMemo,
   useRef,
   useState,
   useSyncExternalStore,
@@ -177,6 +178,49 @@ export function DocumentOutline({
   const [drawerOpen, setDrawerOpen] = useState(false);
   const enabled = headings.length >= 2;
   const [gutter, sentinelRef] = useOutlineGutter(enabled);
+  const minLevel = headings.reduce(
+    (min, heading) => Math.min(min, heading.level),
+    6,
+  );
+  const handleSelect = useCallback(
+    (heading: OutlineHeading) => {
+      onSelect(heading);
+      setDrawerOpen(false);
+    },
+    [onSelect],
+  );
+  // The parent re-renders on every keystroke while the headings stay the same
+  // array, so the list (hundreds of items in a long document) is reused rather
+  // than rebuilt and re-reconciled each time.
+  const list = useMemo(
+    () => (
+      <ul className="vault-outline-list">
+        {headings.map((heading) => {
+          const isActive = heading.slug === activeSlug;
+          return (
+            <li key={heading.slug}>
+              <button
+                type="button"
+                onClick={() => handleSelect(heading)}
+                aria-current={isActive ? "location" : undefined}
+                className={cn(
+                  "vault-outline-item",
+                  isActive && "vault-outline-item-active",
+                )}
+                style={{
+                  paddingInlineStart: `${(heading.level - minLevel) * 0.75 + 0.25}rem`,
+                }}
+                title={heading.text}
+              >
+                <span className="vault-outline-item-text">{heading.text}</span>
+              </button>
+            </li>
+          );
+        })}
+      </ul>
+    ),
+    [headings, activeSlug, minLevel, handleSelect],
+  );
 
   if (!enabled) {
     return null;
@@ -195,43 +239,6 @@ export function DocumentOutline({
     : null;
   // `null` while unmeasured, so neither affordance flashes before first paint.
   const hasDrawer = gutter != null && !hasRail;
-
-  const minLevel = headings.reduce(
-    (min, heading) => Math.min(min, heading.level),
-    6,
-  );
-
-  const handleSelect = (heading: OutlineHeading) => {
-    onSelect(heading);
-    setDrawerOpen(false);
-  };
-
-  const list = (
-    <ul className="vault-outline-list">
-      {headings.map((heading) => {
-        const isActive = heading.slug === activeSlug;
-        return (
-          <li key={heading.slug}>
-            <button
-              type="button"
-              onClick={() => handleSelect(heading)}
-              aria-current={isActive ? "location" : undefined}
-              className={cn(
-                "vault-outline-item",
-                isActive && "vault-outline-item-active",
-              )}
-              style={{
-                paddingInlineStart: `${(heading.level - minLevel) * 0.75 + 0.25}rem`,
-              }}
-              title={heading.text}
-            >
-              <span className="vault-outline-item-text">{heading.text}</span>
-            </button>
-          </li>
-        );
-      })}
-    </ul>
-  );
 
   return (
     <>

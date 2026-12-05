@@ -41,6 +41,7 @@ import {
   ExtensionInlineHost,
 } from "@/components/extensions/ExtensionDocumentHost";
 import { CalloutIcon } from "@/components/markdown/CalloutIcon";
+import { MarkdownImage } from "@/components/markdown/MarkdownImage";
 import { CodeBlock, InlineCode } from "@/components/markdown/CodeBlock";
 import { codeInfoFromClassName, codeNodeText, rehypeCodeHighlight } from "@/lib/markdown/code-highlight";
 import { ExtensionLinkHost } from "@/components/extensions/ExtensionLinkHost";
@@ -552,15 +553,12 @@ function createMarkdownComponents(
 
     return (
       <span className="vault-md-image-frame">
-        {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img
+        <MarkdownImage
           src={safeSrc}
           alt={alt ?? ""}
-          title={title}
+          title={typeof title === "string" ? title : undefined}
           width={imageDimension(width)}
           height={imageDimension(height)}
-          loading="lazy"
-          decoding="async"
           {...styledProps("vault-md-img", className, style)}
         />
         <span className="vault-md-image-fallback">

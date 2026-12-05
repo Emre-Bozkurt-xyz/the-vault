@@ -699,7 +699,7 @@ Plan: `docs/24_TASKS_AND_AGENDA_PLAN.md` (2026-09-28). Slices 1-6 implemented an
 
 ## Phase 27 - Performance and Resource Usage
 
-Plan: `docs/25_PERFORMANCE_AND_RESOURCE_USAGE_PLAN.md` (2026-10-14). First implementation pass done and browser-verified locally; slice 0 baseline and slice 4 not started. Details and evidence in plan §7.
+Plan: `docs/25_PERFORMANCE_AND_RESOURCE_USAGE_PLAN.md` (2026-10-14). First implementation pass done and browser-verified locally; slice 4 done 2026-12-05; slice 0 baseline not started. Details and evidence in plan §7.
 
 | Status | Task | Notes |
 |---|---|---|
@@ -708,7 +708,7 @@ Plan: `docs/25_PERFORMANCE_AND_RESOURCE_USAGE_PLAN.md` (2026-10-14). First imple
 | [~] | Slice 1 - Data needed for the screen | 2026-10-14. Metadata-only shell DTOs, per-request memoized `getWorkspaceData`, SQL limits for public documents, wiki embed bodies pruned to what the page transcludes plus on-demand `?embed=` fetch. Remaining: server-side body reads for headings/anchors, context-panel data on open, bounded content search |
 | [x] | Slice 2 - Settings and panels | 2026-10-14. Settings data via action on open and section code via client `import()` (`/workspace` entry 690 → 530 KiB gzip); hidden desktop panel copies not mounted below their breakpoint; collapsed panels defer refreshes; shared in-flight asset/agenda requests |
 | [x] | Slice 3 - Runner idle backoff | 2026-10-14. 1s → 2s → 3s cap with jitter (`CODE_RUNNER_IDLE_MAX_MS`); not yet run against a live queue |
-| [ ] | Slice 4 - Editor analysis reuse | Not started (high correctness risk) |
+| [x] | Slice 4 - Editor analysis reuse | 2026-12-05. Live blocks cached per document/tree and mapped through edits that touch no block syntax (full scan otherwise, 3.5x cheaper); fence lines cached per tree; preview skip-lines reused; outline list memoized. 2,065 lines / 700 headings, dev: key-to-frame median ~60 → ~50 ms, p95 ~200 → ~60 ms. Checked against a fresh scan on 300,000 random states. Details in plan §9 |
 | [~] | Slice 5 - Task refresh | 2026-10-14. Per-user coalesced `ensureTaskIndexFresh`; read path skips equal-stamp reindex before parsing (also fixes a stored-text-over-live-text race). Remaining: refresh budget, shared query-block snapshots |
 | [~] | Slice 6 - Bounded lists and images | 2026-10-14. SQL asset summary for the sidebar; linear folder grouping. Remaining: thumbnails, pagination, conditional revalidation |
 | [~] | Slice 7 - Resource bounds | 2026-10-14. Service worker caches versioned and bounded, private pages dropped on sign-out. Pool sizing done 2026-12-02 (`DATABASE_POOL_MAX`, default 4, capped at 20). Remaining: asset-cleanup paging, uploads, MCP search, collab persistence, extension startup, packaging |

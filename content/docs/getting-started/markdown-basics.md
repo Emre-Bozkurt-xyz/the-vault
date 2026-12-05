@@ -20,6 +20,16 @@ The slash menu never triggers inside a code block, inside inline `code`, in the 
 
 To turn the menu off, open **Settings → Editor → Slash command menu**.
 
+## Pasting from other apps
+
+Paste from a web page, Google Docs or Word and Vault converts the formatting to Markdown: headings, bold and italic, links, lists, tables, code blocks and images (images with a web address; embedded images are left out). It works the same in Live and Source mode, and **Ctrl+Z** undoes the whole paste in one step.
+
+Text pastes exactly as copied, with no conversion:
+
+- inside a code block, inline `code`, math, or the Properties/frontmatter block;
+- when it comes from a code editor such as VS Code, or from Vault itself;
+- when you paste as plain text: **Ctrl+Shift+V**, or your browser's *Paste and Match Style* on a Mac.
+
 ## Headings
 
 Use one or more `#` characters at the start of a line.

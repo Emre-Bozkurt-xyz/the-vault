@@ -26,6 +26,8 @@ export function insertBlock(
   view: EditorViewLike,
   text: string,
   cursorOffset: number | null,
+  /** Characters after the cursor to select (a placeholder to type over). */
+  selectLength = 0,
 ) {
   const selection = view.state.selection.main;
   const line = view.state.doc.lineAt(selection.from);
@@ -38,7 +40,10 @@ export function insertBlock(
 
   view.dispatch({
     changes: { from: selection.from, to: selection.to, insert },
-    selection: EditorSelection.cursor(cursorPosition),
+    selection:
+      cursorOffset !== null && selectLength > 0
+        ? EditorSelection.range(cursorPosition, cursorPosition + selectLength)
+        : EditorSelection.cursor(cursorPosition),
     scrollIntoView: true,
   });
   view.focus?.();

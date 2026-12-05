@@ -82,6 +82,27 @@ const defaultAssetGroupAttributes: AssetGroupAttributes = {
   caption: null,
 };
 
+/**
+ * An embed whose asset doesn't resolve for this reader: deleted, in the Bin,
+ * or not shared with them. A quiet card in the file card's shape, so the gap
+ * reads as a missing file rather than stray text.
+ */
+export const MISSING_ASSET_TITLE = "Unavailable file";
+export const MISSING_ASSET_HINT = "Deleted, in the Bin, or not shared with you";
+
+export function renderMissingAssetEmbedHtml(label: string | null) {
+  return [
+    `<span class="vault-asset-embed vault-asset-embed--missing" role="group">`,
+    // The icon is drawn in CSS: Read mode's sanitizer allows no SVG.
+    `<span class="vault-asset-file-icon vault-asset-missing-icon" aria-hidden="true"></span>`,
+    `<span class="vault-asset-file-body">`,
+    `<span class="vault-asset-file-title">${escapeHtml(label || MISSING_ASSET_TITLE)}</span>`,
+    `<span class="vault-asset-file-meta">${MISSING_ASSET_HINT}</span>`,
+    `</span>`,
+    `</span>`,
+  ].join("");
+}
+
 export function transformAssetEmbeds(
   markdown: string,
   resolutions: AssetEmbedResolutionMap = {},
@@ -93,12 +114,8 @@ export function transformAssetEmbeds(
       const asset = resolutions[normalizedAssetId];
       const parsedLabel = label?.trim() || null;
       const attributes = parseAssetEmbedAttributes(rawAttributes);
-      const fallbackLabel = parsedLabel || "Private asset";
-
       if (!asset) {
-        return `<span class="vault-asset-embed vault-asset-embed--missing">${escapeHtml(
-          fallbackLabel,
-        )}</span>`;
+        return renderMissingAssetEmbedHtml(parsedLabel);
       }
 
       return renderAssetEmbedHtml(asset, parsedLabel, attributes);
@@ -292,12 +309,9 @@ function transformAssetGroups(
         .filter((item): item is ParsedAssetEmbed => Boolean(item))
         .map((item) => {
           const asset = resolutions[item.assetId];
-          const label = item.label || asset?.displayName || "Private asset";
 
           if (!asset) {
-            return `<div class="vault-asset-group-item"><span class="vault-asset-embed vault-asset-embed--missing">${escapeHtml(
-              label,
-            )}</span></div>`;
+            return `<div class="vault-asset-group-item">${renderMissingAssetEmbedHtml(item.label)}</div>`;
           }
 
           return `<div class="vault-asset-group-item">${renderAssetEmbedHtml(

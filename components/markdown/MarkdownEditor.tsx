@@ -76,6 +76,7 @@ import {
 } from "lucide-react";
 import * as Y from "yjs";
 import { yCollab, yUndoManagerKeymap } from "y-codemirror.next";
+import { liveRemoteBlockPresence } from "@/components/markdown/live-remote-blocks";
 
 import { UploadProgressList } from "@/components/assets/UploadProgressList";
 import { useAssetUploads } from "@/components/assets/useAssetUploads";
@@ -94,10 +95,12 @@ import {
   createLiveBlockDecorationExtension,
   getLiveBlockLineNumbers,
   getMarkdownLiveBlocks,
+  liveBlocksMovedFrom,
   liveRevealField,
   liveRevealPoints,
   renderedInlineObjectsAt,
   type LiveAssetGroupSelection,
+  type LiveBlock,
 } from "@/components/markdown/live-blocks";
 import { createLiveObjectToolsExtension } from "@/components/markdown/live-object-tools";
 import {
@@ -125,6 +128,7 @@ import { DocumentBoard } from "@/components/markdown/board/DocumentBoard";
 import { BlockMenu } from "@/components/markdown/BlockMenu";
 import { createBlockHandleExtension, type BlockMenuRequest } from "@/components/markdown/block-handle";
 import { isBoardDocument, parseBoard } from "@/lib/board/markdown-board";
+import { htmlPasteFor, insertHtmlPaste, notePlainPasteShortcut } from "@/components/markdown/paste-html";
 import { linkSelectionWithPastedUrl } from "@/components/markdown/paste-link";
 import {
   createLiveLinkOpenExtension,
@@ -1452,22 +1456,33 @@ export function MarkdownEditor({
         isUnresolved: isUnresolvedTitle,
       }),
       EditorView.domEventHandlers({
+        keydown: notePlainPasteShortcut,
         paste(event, view) {
-          const file = firstSupportedAssetFile(event.clipboardData?.files);
+          const data = event.clipboardData;
+          const file = firstSupportedAssetFile(data?.files);
+          // Rich text (a web page, Google Docs, Word) pastes as Markdown.
+          const html = data ? htmlPasteFor(view, data) : null;
 
-          if (!file) {
-            // A URL pasted over selected words links them: `[words](url)`.
-            const linked = linkSelectionWithPastedUrl(
-              view,
-              event.clipboardData?.getData("text/plain") ?? "",
-            );
-            if (linked) event.preventDefault();
-            return linked;
+          // Office apps put a picture of the selection beside its HTML; the
+          // text wins then. A copied image alone still uploads.
+          if (file && !html?.hasText) {
+            event.preventDefault();
+            void assetUploadHandlerRef.current?.(file, view);
+            return true;
           }
 
-          event.preventDefault();
-          void assetUploadHandlerRef.current?.(file, view);
-          return true;
+          // A URL pasted over selected words links them: `[words](url)`.
+          if (linkSelectionWithPastedUrl(view, data?.getData("text/plain") ?? "")) {
+            event.preventDefault();
+            return true;
+          }
+
+          if (html) {
+            event.preventDefault();
+            insertHtmlPaste(view, html);
+            return true;
+          }
+          return false;
         },
         drop(event, view) {
           const file = firstSupportedAssetFile(event.dataTransfer?.files);
@@ -1860,6 +1875,11 @@ export function MarkdownEditor({
           yCollab(activeCollabSession.ytext, activeCollabSession.provider.awareness, {
             undoManager: activeCollabSession.undoManager,
           }),
+          // Collaborators inside rendered tables/callouts, where y-codemirror's
+          // carets are hidden with the source text.
+          ...(editorMode === "live" && activeCollabSession.provider.awareness
+            ? [liveRemoteBlockPresence(activeCollabSession.ytext, activeCollabSession.provider.awareness)]
+            : []),
           // Ctrl+Z / Ctrl+Y / Ctrl+Shift+Z: this user's own edits only.
           Prec.high(keymap.of(yUndoManagerKeymap)),
         ];
@@ -1997,7 +2017,8 @@ export function MarkdownEditor({
     }
 
     if (format === "table") {
-      insertBlock(view, "| Column | Column |\n| --- | --- |\n| Value | Value |", 2);
+      // The first header is selected, so typing names the column.
+      insertBlock(view, "| Column | Column |\n| --- | --- |\n| Value | Value |", 2, "Column".length);
       return;
     }
 
@@ -4338,6 +4359,44 @@ function buildBlockAnchorMarkerDecorations(view: EditorView) {
   return Decoration.set(ranges, true);
 }
 
+// Per Live block scan (one per document revision and syntax tree), so a
+// selection change or a scroll reuses it instead of copying out the document,
+// and so does typing that leaves every block, fence and directive line as it
+// was (`liveBlocksMovedFrom`).
+const livePreviewSkippedLinesByBlocks = new WeakMap<
+  readonly LiveBlock[],
+  ReadonlySet<number>
+>();
+
+/**
+ * Lines the inline Live pass leaves alone: Live blocks' lines, and extension
+ * containers' lines so the markdown pass doesn't touch them (plan §6,
+ * `live: "source"`): `total = rent * 3 + cost * 2` is arithmetic, and reading
+ * those asterisks as emphasis would hide them from the author mid-expression.
+ * The owning extension's `live` draws them.
+ */
+function getLivePreviewSkippedLines(state: EditorState): ReadonlySet<number> {
+  const blocks = getMarkdownLiveBlocks(state);
+  const movedFrom = liveBlocksMovedFrom(blocks);
+  const cached =
+    livePreviewSkippedLinesByBlocks.get(blocks) ??
+    (movedFrom && livePreviewSkippedLinesByBlocks.get(movedFrom));
+
+  if (cached) {
+    livePreviewSkippedLinesByBlocks.set(blocks, cached);
+    return cached;
+  }
+
+  const lines = new Set(getLiveBlockLineNumbers(state));
+  for (const container of scanExtensionContainers(state.doc.toString())) {
+    for (let line = container.startLine; line <= container.endLine; line += 1) {
+      lines.add(line);
+    }
+  }
+  livePreviewSkippedLinesByBlocks.set(blocks, lines);
+  return lines;
+}
+
 function buildLivePreviewDecorations(
   view: EditorView,
   wikiLinks: WikiLinkResolutionMap,
@@ -4353,16 +4412,7 @@ function buildLivePreviewDecorations(
     ? []
     : view.state.selection.ranges.map((range) => range.head);
   const codeFenceLines = getCodeFenceLines(view);
-  // Extension containers' lines join the live-block lines so the markdown pass
-  // leaves them alone (plan §6, `live: "source"`): `total = rent * 3 + cost * 2`
-  // is arithmetic, and reading those asterisks as emphasis would hide them from
-  // the author mid-expression. The owning extension's `live` draws them.
-  const liveBlockLines = new Set(getLiveBlockLineNumbers(view.state));
-  for (const container of scanExtensionContainers(view.state.doc.toString())) {
-    for (let line = container.startLine; line <= container.endLine; line += 1) {
-      liveBlockLines.add(line);
-    }
-  }
+  const liveBlockLines = getLivePreviewSkippedLines(view.state);
   const doc = view.state.doc;
   const frontmatterEndLine = getFrontmatterEndLine(doc);
   // Links, wiki links and inline images stay rendered while the caret is on

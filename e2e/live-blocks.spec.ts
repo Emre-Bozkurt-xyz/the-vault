@@ -245,3 +245,74 @@ test("Enter on an empty list item ends the list, keeping it tight", async ({ pag
   // A blank line ends the list, so "Out" is its own paragraph, not part of "two".
   expect(text).toContain("- one\n- two\n\nOut\n\nAfter.");
 });
+
+test.describe("double-click reveals the source where it was clicked", () => {
+  test("in a table cell, the caret lands in that cell", async ({ page, seedDoc }) => {
+    await openDoc(page, await seedDoc("table dblclick cell", TABLE_DOC));
+    const cell = page.locator(".cm-content [data-live-block=table] td", { hasText: "1" }).first();
+    const box = (await cell.boundingBox())!;
+    // The digit sits at the cell's left padding; aim just right of it.
+    await page.mouse.dblclick(box.x + 18, box.y + box.height / 2);
+    await expect(page.locator(".cm-content [data-live-block=table]")).toHaveCount(0);
+    const text = await editorText(page);
+    const row = text.indexOf("| a    | 1     |");
+    const digit = row + "| a    | ".length;
+    const range = await selection(page);
+    expect(range.from).toBe(range.to);
+    expect(range.from).toBeGreaterThanOrEqual(digit);
+    expect(range.from).toBeLessThanOrEqual(digit + 1);
+  });
+
+  test("in a callout, the caret lands in the clicked text", async ({ page, seedDoc }) => {
+    await openDoc(page, await seedDoc("callout dblclick text", TABLE_DOC));
+    const body = page.locator(".cm-content [data-live-block=callout] .callout-content");
+    const box = (await body.boundingBox())!;
+    await page.mouse.dblclick(box.x + 30, box.y + box.height / 2);
+    await expect(page.locator(".cm-content [data-live-block=callout]")).toHaveCount(0);
+    const text = await editorText(page);
+    const start = text.indexOf("Body line.");
+    const range = await selection(page);
+    expect(range.from).toBeGreaterThan(start);
+    expect(range.from).toBeLessThan(start + "Body line.".length);
+  });
+});
+
+test("a folded callout's title folds and unfolds it in Live mode", async ({ page, seedDoc }) => {
+  const markdown = "# Fold\n\nIntro.\n\n> [!tip]- Hidden title\n> Secret body.\n\nOutro.\n";
+  await openDoc(page, await seedDoc("callout fold", markdown));
+  const details = page.locator(".cm-content [data-live-block=callout] details");
+  await expect(details).not.toHaveAttribute("open", /.*/);
+  await expect(page.getByText("Secret body.")).toBeHidden();
+
+  const summary = (await details.locator("summary").boundingBox())!;
+  await page.mouse.click(summary.x + 60, summary.y + summary.height / 2);
+  await expect(details).toHaveAttribute("open", /.*/);
+  await expect(page.getByText("Secret body.")).toBeVisible();
+  // Still rendered (not revealed as source), and the Markdown is unchanged.
+  await expect(page.locator(".cm-content [data-live-block=callout]")).toHaveCount(1);
+  expect(await editorText(page)).toBe(markdown);
+
+  await page.mouse.click(summary.x + 60, summary.y + summary.height / 2);
+  await expect(details).not.toHaveAttribute("open", /.*/);
+});
+
+test("/table selects the first header, so typing names the column", async ({ page, seedDoc }) => {
+  await openDoc(page, await seedDoc("slash table", "# Table\n\nText.\n\n\n"));
+  const text = await editorText(page);
+  await setCaret(page, text.length - 1);
+  await page.keyboard.type("/table");
+  await expect(page.locator(".cm-tooltip-autocomplete li").first()).toContainText(/table/i);
+  await page.waitForTimeout(200);
+  await page.keyboard.press("Enter");
+  await page.keyboard.type("Name");
+  expect(await editorText(page)).toContain("| Name | Column |\n| --- | --- |");
+});
+
+test("an embed whose asset is unavailable shows a card", async ({ page, seedDoc }) => {
+  const markdown = "# Missing\n\n![[asset:00000000-0000-4000-8000-000000000000|Old screenshot]]\n\nAfter.\n";
+  await openDoc(page, await seedDoc("missing asset", markdown));
+  const card = page.locator(".cm-content .vault-asset-embed--missing");
+  await expect(card).toBeVisible();
+  await expect(card).toContainText("Old screenshot");
+  await expect(card).toContainText("Deleted, in the Bin, or not shared with you");
+});

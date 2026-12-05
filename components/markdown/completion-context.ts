@@ -56,3 +56,45 @@ export function getFrontmatterEndLine(doc: Text): number {
 
   return 0;
 }
+
+/**
+ * True when `pos` sits inside math: a `$$` display block (as Live mode finds
+ * them: a line starting `$$` up to the next line ending `$$`) or `$…$` inline
+ * math on its line (single dollars, not doubled or backslash-escaped, paired
+ * left to right, as the editor's inline math preview pairs them).
+ */
+export function isInsideMath(state: EditorState, pos: number): boolean {
+  const { doc } = state;
+  const target = doc.lineAt(pos);
+
+  for (let lineNumber = 1; lineNumber <= target.number; lineNumber += 1) {
+    const line = doc.line(lineNumber);
+    const trimmed = line.text.trim();
+    if (!trimmed.startsWith("$$") || isInsideCode(state, line.from)) continue;
+    let end = lineNumber;
+    if (!(trimmed.length > 2 && trimmed.endsWith("$$"))) {
+      end += 1;
+      while (end <= doc.lines && !doc.line(end).text.trim().endsWith("$$")) end += 1;
+    }
+    // An unclosed block runs to the end: it is still being typed.
+    if (target.number <= end) return true;
+    lineNumber = end;
+  }
+
+  const offset = pos - target.from;
+  const text = target.text;
+  let open = -1;
+  for (let index = 0; index < text.length; index += 1) {
+    if (text[index] !== "$" || text[index - 1] === "$" || text[index + 1] === "$") continue;
+    let backslashes = 0;
+    while (text[index - 1 - backslashes] === "\\") backslashes += 1;
+    if (backslashes % 2 === 1) continue;
+    if (open < 0) {
+      open = index;
+    } else {
+      if (offset > open && offset <= index) return true;
+      open = -1;
+    }
+  }
+  return false;
+}

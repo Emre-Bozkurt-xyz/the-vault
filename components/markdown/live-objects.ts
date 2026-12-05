@@ -1,4 +1,5 @@
 import { parseAssetEmbedSource, type ParsedAssetEmbed } from "@/lib/asset-embeds";
+import { imageSizeCache } from "@/lib/image-size-cache";
 
 /**
  * Pure helpers for Live mode's "rendered objects": the links, wiki links and
@@ -313,28 +314,21 @@ export function safeExternalImageSrc(target: string) {
 }
 
 /**
- * Natural sizes of images this tab has loaded, by URL, so an image that leaves
- * the viewport (CodeMirror drops off-screen DOM) or is re-rendered after an
- * edit reserves its exact space again instead of starting at 0px and pushing
- * the document down when it loads.
+ * Natural sizes of images this browser has loaded, by URL (`imageSizeCache`,
+ * shared with Read mode and kept across reloads), so an image that leaves the
+ * viewport (CodeMirror drops off-screen DOM), is re-rendered after an edit, or
+ * is opened again later reserves its exact space instead of starting at a
+ * placeholder size and moving the document when it loads.
  */
-const naturalImageSizes = new Map<string, { width: number; height: number }>();
-const maxRememberedImages = 500;
-
 export function rememberImageSize(src: string, width: number, height: number) {
-  if (!src || !(width > 0) || !(height > 0)) return;
-  naturalImageSizes.delete(src);
-  naturalImageSizes.set(src, { width, height });
-
-  if (naturalImageSizes.size > maxRememberedImages) {
-    const oldest = naturalImageSizes.keys().next().value;
-    if (oldest !== undefined) naturalImageSizes.delete(oldest);
-  }
+  imageSizeCache.remember(src, width, height);
 }
 
 export function knownImageSize(src: string) {
-  return naturalImageSizes.get(src) ?? null;
+  return imageSizeCache.get(src);
 }
+
+const maxRememberedImages = 500;
 
 /** Last rendered height of a block widget, by a key of what it shows. */
 const renderedBlockHeights = new Map<string, number>();

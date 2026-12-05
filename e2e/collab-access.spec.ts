@@ -152,3 +152,37 @@ test("undo takes back only your own edits, never a collaborator's", async ({ pag
     await collaborator.context.close();
   }
 });
+
+test("a collaborator inside a rendered table shows on the table", async ({ page, browser, seedDoc }) => {
+  test.slow();
+  const id = await seedDoc(
+    "Collab table cursor",
+    "# Table\n\nIntro.\n\n| Name | Value |\n| ---- | ----- |\n| a    | 1     |\n\nOutro.\n",
+  );
+  const collaborator = await signInCollaborator(browser);
+  try {
+    await sql`insert into document_permissions (document_id, user_id, role) values (${id}, ${collaborator.userId}, 'editor')`;
+    await openDoc(page, id);
+    await openDoc(collaborator.page, id);
+    await expect(presence(page)).toBeVisible();
+    const table = page.locator(".cm-content [data-live-block=table]");
+    await expect(table).not.toHaveClass(/vault-cm-remote-presence/);
+
+    // The collaborator opens the table's source and types in a cell.
+    const cell = collaborator.page.locator(".cm-content [data-live-block=table] td", { hasText: "1" }).first();
+    const box = (await cell.boundingBox())!;
+    await collaborator.page.mouse.dblclick(box.x + 18, box.y + box.height / 2);
+    await collaborator.page.keyboard.type("2");
+    await expect.poll(() => editorText(page)).toContain("12");
+
+    // The owner still sees the table rendered, ringed and named.
+    await expect(table).toHaveClass(/vault-cm-remote-presence/);
+    await expect(table).toHaveAttribute("data-remote-name", /collaborator/i);
+
+    // Leaving the table clears it.
+    await collaborator.page.locator(".cm-line", { hasText: "Outro." }).click();
+    await expect(table).not.toHaveClass(/vault-cm-remote-presence/);
+  } finally {
+    await collaborator.context.close();
+  }
+});

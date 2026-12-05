@@ -2,8 +2,9 @@
 
 Date: 2026-10-14. Tracker: Phase 27.
 
-**Status: first implementation pass done 2026-10-14 (see §7); slice 4 and
-parts of slices 1, 5, 6 and 7 remain.** The investigation below was made at
+**Status: first implementation pass done 2026-10-14 (see §7); slice 4's
+typing path done 2026-12-04 (see §9); parts of slices 1, 4, 5, 6 and 7
+remain.** The investigation below was made at
 revision `eb9377a`; its numbers describe the code before §7's changes.
 
 ## 1. Goal and recommendation
@@ -571,8 +572,9 @@ warns. The working shape is a data-returning action plus a client-side
   bounded content search.
 - 2.3 coalescing events / stale-response discard beyond the shared request;
   `TaskQueryBlock` snapshots (slice 5 follow-up).
-- Slice 4 entirely; slice 6.2–6.3 (thumbnails, conditional revalidation) and
-  library pagination; slice 7 items other than the service worker.
+- Slice 4 (typing path done in §9; see its "Left"); slice 6.2–6.3
+  (thumbnails, conditional revalidation) and library pagination; slice 7
+  items other than the service worker.
 - On a phone, the hidden desktop panel still mounts once during hydration
   (the server render assumes desktop), so it fetches once per full load.
 
@@ -642,3 +644,80 @@ skeleton was not added (it would turn private-document 404s into streamed
 200s and flash on ~150 ms switches); `staleTimes`/cache components rejected
 (stale Markdown would flash before the collab sync, and revoked access would
 linger client-side).
+
+## 9. Slice 4: Live typing without whole-document scans (2026-12-04)
+
+Fixture and method: `e2e/live-typing.perf.spec.ts` (skipped unless
+`VAULT_PERF=1`) seeds a 2,065-line document with 700 headings and 35 each of
+tables, math blocks, callouts, fences and lists, puts the caret at the end of a
+paragraph in the middle, and types 80 keys (after 10 warm-up keys, 120 ms
+apart). Key-to-frame is the keydown's `timeStamp` to a task posted from the
+first `requestAnimationFrame` after the input task, i.e. after CodeMirror's
+measure and the paint. `VAULT_PERF_PROFILE=<file>` also writes a CPU profile.
+Dev server (`next dev --webpack`), headless Chromium, the developer's laptop
+with other agents' dev servers and e2e runs active, so numbers are directional.
+
+**Profile before** (90 keys): the outline list re-rendered all 700 items on
+every keystroke (~58 ms/key of dev React work, `DocumentOutline`, because the
+component re-rendered with its parent even though `headings` was unchanged);
+the Live block scan ran twice per keystroke (~14 ms/key: once for the new state
+in `liveRevealField`, once for a state that only differed by an effect, in the
+input handler's `selectedLiveBlock`), each of its seven scanners walking every
+line with `Text.line` and `isInsideSyntaxRange` testing every code/occupied
+range per line; `codeFenceLineNumbers` walked the whole syntax tree three times
+per update (~4 ms/key); the inline Live pass copied the document
+(`doc.toString()`) to rescan extension containers on every update.
+
+Changes:
+
+- `live-blocks.ts`: blocks are cached per document *and* syntax tree, so
+  selection-only and effect-only transactions reuse the previous state's scan.
+  A transaction that keeps every line and only edits lines no scanner can read
+  as block syntax (no `|`, `$`, `![`, no `>`/`:`/backtick/`~` line start), on
+  lines no block or code-block boundary touches, and whose code ranges moved
+  exactly with the text, maps the previous blocks through the change instead
+  of scanning (`liveBlockEditField` records the edit; `liveBlocksMovedFrom`
+  exposes the relation). Everything else scans in full, as before, but a full
+  scan now reads the lines once per revision and looks ranges up by binary
+  search (~7 → ~2 ms in Node on the fixture). The code-range walk skips
+  inline-only blocks and nested trees.
+- `code-fences.ts`: `codeFenceLineNumbers` is cached per tree and document and
+  skips inline-only blocks; its sets are now `ReadonlySet`.
+- `MarkdownEditor.tsx`: the lines the inline pass skips (Live blocks plus
+  extension containers) are cached per block scan and carried over for moved
+  blocks, so typing no longer copies the document per update.
+- `DocumentOutline.tsx`: the list is memoized on headings, active slug and a
+  stable select handler.
+
+Equivalence: unit tests in `components/markdown/live-blocks.test.ts` (edits
+inside and at the edges of tables, math, callouts and fences; a fence that
+re-pairs everything after it; code-range changes from an inert edit; a seeded
+random-edit run comparing the incremental result with a fresh scan). During
+development the new scan was also compared with the previous implementation
+on 300,000 random states (six seeded runs of 2,000 documents with 25 edits
+each; about 91,000 states took the mapped path) with no difference.
+
+**Key-to-frame, interleaved A/B on the same server** (A = before, B = after;
+three runs each, 80 keys per run):
+
+| | Median | p95 |
+|---|---|---|
+| Before | 59.5 / 61.7 / 57.4 ms | 201.8 / 211.0 / 197.8 ms |
+| After | 48.6 / 48.7 / 51.5 ms | 58.8 / 58.3 / 70.7 ms |
+
+Earlier, noisier before-runs (more concurrent load) measured medians of
+74–98 ms and p95 of 240–430 ms. **Profile after**: no full block scan while
+typing prose (`getLiveBlocks` ~0.2 ms/key); the remaining editor-side cost is
+CodeMirror's own update and measure plus the calc extension's decorations
+(~1.3 ms/key) and the code-run chrome (~1 ms/key).
+
+Left: one syntax-tree walk each for code ranges and fence lines per edit
+(~0.5 ms, tree-sized, not text-sized); the decoration field still rebuilds a
+widget per block per edit (cheap, `eq` keeps the DOM); `EditorOutline`'s
+deferred heading extraction re-reads the whole Markdown string per keystroke
+(~3.6 ms/key in dev, off the input path); React re-renders of the page chrome
+(toolbar icons, `IconPicker`) on every keystroke; calc relocates and evaluates
+on every edit (`extensions/calc/live.ts`, SDK boundary). A line break, or
+typing table/math/callout syntax, still scans in full (~2 ms). Selection-only
+changes no longer rescan, but the cursor-movement p50/p95 from the exit checks
+was not measured separately.
