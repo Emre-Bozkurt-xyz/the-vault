@@ -764,6 +764,22 @@ Plan: `docs/29_LIVE_UPDATES_PLAN.md` (2026-12-05). One event bus (Postgres `vaul
 
 ---
 
+## Phase 31 - Agent Knowledge Base
+
+Plan: `docs/30_AGENT_KNOWLEDGE_BASE_PLAN.md` (2026-12-06). A `.kb` folder in the user's vault that every agent reads and writes through MCP.
+
+| Status | Task | Notes |
+|---|---|---|
+| [x] | Step 1 - Pilot content | 2026-12-06. Created through the MCP tools in the user's vault: README (rules), Index, Capture, a profile, eight hubs. |
+| [~] | Step 2 - Hidden folders | 2026-12-06. Dot folders left out of new tab Recent, new tab search and Ctrl+K search (`lib/folder-paths.ts`). Unit-tested; browser check and push pending. |
+| [~] | Step 3 - MCP onboarding | 2026-12-06. "Knowledge base" paragraph in `lib/mcp/instructions.ts`. Push pending; then confirm a fresh claude.ai chat finds `.kb` unprompted. |
+| [ ] | Step 4 - Links in reads | Outbound links and backlinks with summaries in `read_document` or a `get_links` tool. |
+| [ ] | Step 5 - One-call context | Index plus the notes most relevant to a described task. |
+| [ ] | Step 6 - Gardener | Scheduled agent that files Capture bullets, fixes dead links, flags contradictions. |
+| [ ] | Step 7 - Better search | Only if lexical search keeps missing (plan §5). |
+
+---
+
 ## Live Mode UX Pass
 
 | Status | Task | Notes |

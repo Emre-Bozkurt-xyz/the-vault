@@ -4,8 +4,11 @@ import {
   buildDocumentFolderPaths,
   buildFolderPaths,
   collectFolderSubtreeIds,
+  collectHiddenFolderIds,
+  isHiddenFolderName,
   resolveFolderAncestry,
   resolveFolderRef,
+  withoutHiddenFolderDocuments,
 } from "@/lib/folder-paths";
 
 describe("buildFolderPaths", () => {
@@ -185,5 +188,50 @@ describe("collectFolderSubtreeIds", () => {
         "a",
       ),
     ).toEqual(["a", "b"]);
+  });
+});
+
+describe("hidden folders", () => {
+  const folders = [
+    { id: "kb", name: ".kb", parentId: null },
+    { id: "projects", name: "projects", parentId: "kb" },
+    { id: "deep", name: "deep", parentId: "projects" },
+    { id: "notes", name: "Notes", parentId: null },
+    { id: "dotted", name: "v1.2 notes", parentId: "notes" },
+  ];
+
+  it("treats a leading dot as hidden, not a dot elsewhere", () => {
+    expect(isHiddenFolderName(".kb")).toBe(true);
+    expect(isHiddenFolderName("  .kb")).toBe(true);
+    expect(isHiddenFolderName("v1.2 notes")).toBe(false);
+  });
+
+  it("hides a dot folder and everything beneath it", () => {
+    expect([...collectHiddenFolderIds(folders)].sort()).toEqual([
+      "deep",
+      "kb",
+      "projects",
+    ]);
+  });
+
+  it("does not loop on a cycle", () => {
+    expect(
+      collectHiddenFolderIds([
+        { id: "a", name: "A", parentId: "b" },
+        { id: "b", name: "B", parentId: "a" },
+      ]).size,
+    ).toBe(0);
+  });
+
+  it("drops only the documents filed in hidden folders", () => {
+    expect(
+      withoutHiddenFolderDocuments(folders, [
+        { id: "1", folderId: null },
+        { id: "2", folderId: "deep" },
+        { id: "3", folderId: "dotted" },
+        { id: "4", folderId: "gone" },
+        { id: "5" },
+      ]).map((document) => document.id),
+    ).toEqual(["1", "3", "4", "5"]);
   });
 });

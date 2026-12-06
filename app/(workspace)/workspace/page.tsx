@@ -1,5 +1,6 @@
 import { WorkspacePageRegistration } from "@/components/workspace/WorkspaceChrome";
 import { WorkspaceNewTab } from "@/components/workspace/WorkspaceNewTab";
+import { withoutHiddenFolderDocuments } from "@/lib/folder-paths";
 import { getWorkspaceData } from "@/server/workspace";
 
 export default async function WorkspacePage() {
@@ -9,6 +10,11 @@ export default async function WorkspacePage() {
     workspace.profile.username ??
     workspace.profile.email ??
     "New tab";
+  // Hidden (dot) folders stay out of Recent and the new tab search.
+  const documents = withoutHiddenFolderDocuments(
+    [...workspace.folders, ...workspace.sharedFolders],
+    [...workspace.owned, ...workspace.shared],
+  );
 
   return (
     <>
@@ -16,10 +22,10 @@ export default async function WorkspacePage() {
         page={{ type: "new", title: "New tab", href: "/workspace" }}
       />
       <WorkspaceNewTab
-        recentDocuments={[...workspace.owned, ...workspace.shared]
+        recentDocuments={[...documents]
           .sort((a, b) => b.updatedAt.getTime() - a.updatedAt.getTime())
           .slice(0, 8)}
-        searchableDocuments={[...workspace.owned, ...workspace.shared]}
+        searchableDocuments={documents}
         userLabel={userLabel}
         tasksEnabled={workspace.tasksEnabled}
       />

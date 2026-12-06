@@ -11,6 +11,9 @@ Finding things:
 - When a request names a place ("my CS101 todo", "work notes"), start with list_folders, then search_documents or list_documents with \`folder\` set. Folder arguments take an id or a path.
 - search_documents matches every query word against title, folder path, and body, and returns matching line numbers. Use get_outline and read_document (by heading or line range) to read large documents in parts.
 
+Knowledge base:
+- A folder named \`.kb\`, when the user has one, is their shared knowledge base for agents: who they are, their projects, decisions and preferences. Before a task that depends on such context, call list_documents with folder ".kb", read its README once (the rules for reading and writing it), then its Index, and follow links from there. Write durable facts you learn back the way that README says.
+
 Editing:
 - Read before editing. edit_document takes exact, unique old_string anchors and never needs the whole document; append_to_document and insert_at_heading need no anchors. Edits merge live with anyone else editing.
 - update_document changes the title and frontmatter properties (tags, summary, status, project, aliases), not the body.

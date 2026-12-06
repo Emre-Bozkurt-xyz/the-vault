@@ -5,6 +5,7 @@ import {
   parseContentSearchQuery,
 } from "@/lib/content-search-query";
 import { parseDocumentMetadata } from "@/lib/content-metadata";
+import { withoutHiddenFolderDocuments } from "@/lib/folder-paths";
 import { listAssetsForUser } from "@/server/assets";
 import {
   listPublicDocuments,
@@ -13,6 +14,7 @@ import {
   listDocumentsForUser,
   listSharedDocumentsForUser,
 } from "@/server/documents-data";
+import { listAccessibleFoldersForUser } from "@/server/folders-data";
 import { listPublishedOfficialDocs } from "@/server/official-docs";
 import { requireActiveUser } from "@/server/authz";
 
@@ -23,13 +25,19 @@ export async function GET(request: Request) {
   const url = new URL(request.url);
   const rawQuery = url.searchParams.get("q") ?? "";
   const query = parseContentSearchQuery(rawQuery);
-  const [owned, shared, publicDocs, assets, guides] = await Promise.all([
-    listDocumentsForUser(user.id),
-    listSharedDocumentsForUser(user.id),
-    listPublicDocuments({ userId: user.id }),
-    listAssetsForUser(user.id),
-    listPublishedOfficialDocs(),
-  ]);
+  const [ownedRows, sharedRows, folders, publicDocs, assets, guides] =
+    await Promise.all([
+      listDocumentsForUser(user.id),
+      listSharedDocumentsForUser(user.id),
+      listAccessibleFoldersForUser(user.id),
+      listPublicDocuments({ userId: user.id }),
+      listAssetsForUser(user.id),
+      listPublishedOfficialDocs(),
+    ]);
+  // The palette is a quick surface: documents in hidden (dot) folders stay out
+  // of it. The Files and Search panels still list them.
+  const owned = withoutHiddenFolderDocuments(folders, ownedRows);
+  const shared = withoutHiddenFolderDocuments(folders, sharedRows);
 
   const ownedResults = owned.map((document) => {
     const metadata = parseDocumentMetadata(document.markdown);

@@ -85,6 +85,7 @@ Feature-area plans:
 | Performance and resource usage | `25_PERFORMANCE_AND_RESOURCE_USAGE_PLAN.md` |
 | Desktop app (Tauri shell, `desktop/`) | `27_DESKTOP_APP_PLAN.md` |
 | Live updates (event bus, `/api/events`, TanStack caches) | `29_LIVE_UPDATES_PLAN.md` |
+| Agent knowledge base (`.kb` folder, hidden dot folders, MCP onboarding) | `30_AGENT_KNOWLEDGE_BASE_PLAN.md` |
 
 Standing contracts: `CSS_CONTRACT.md` (styling document content),
 `DEN_EMBED_BRIDGE.md` (the Den embed bridge).

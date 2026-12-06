@@ -204,3 +204,56 @@ export function collectFolderSubtreeIds(
 
   return result;
 }
+
+/**
+ * A folder whose name starts with "." is hidden, as on a Unix filesystem: it
+ * stays in the Files panel and in the Search panel, but its documents are left
+ * out of the quick surfaces (Recent on the new tab page, the new tab search,
+ * the command palette's search). Meant for folders agents write to often, such
+ * as a `.kb` knowledge base, so their edits do not crowd out the user's own.
+ */
+export function isHiddenFolderName(name: string): boolean {
+  return name.trimStart().startsWith(".");
+}
+
+/**
+ * The ids of every hidden folder: one with a hidden name, or beneath one. As
+ * in {@link buildFolderPaths}, an ancestor the caller cannot see, or a cycle,
+ * ends the walk.
+ */
+export function collectHiddenFolderIds(folders: FolderPathNode[]): Set<string> {
+  const byId = new Map(folders.map((folder) => [folder.id, folder]));
+  const hidden = new Set<string>();
+
+  for (const folder of folders) {
+    const seen = new Set<string>();
+    let current: FolderPathNode | undefined = folder;
+
+    while (current && !seen.has(current.id)) {
+      if (hidden.has(current.id) || isHiddenFolderName(current.name)) {
+        hidden.add(folder.id);
+        break;
+      }
+
+      seen.add(current.id);
+      current = current.parentId ? byId.get(current.parentId) : undefined;
+    }
+  }
+
+  return hidden;
+}
+
+/** Drops the documents filed in a hidden folder (see {@link isHiddenFolderName}). */
+export function withoutHiddenFolderDocuments<
+  TDocument extends { folderId?: string | null },
+>(folders: FolderPathNode[], documents: readonly TDocument[]): TDocument[] {
+  const hidden = collectHiddenFolderIds(folders);
+
+  if (hidden.size === 0) {
+    return [...documents];
+  }
+
+  return documents.filter(
+    (document) => !document.folderId || !hidden.has(document.folderId),
+  );
+}
