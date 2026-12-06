@@ -15,6 +15,7 @@ import {
 } from "@/components/ui/dialog";
 import { UserSearchField } from "@/components/user-search-field";
 import { formatTagInput } from "@/lib/content-metadata";
+import { useLiveFriends } from "@/lib/live/friends";
 import { cn } from "@/lib/utils";
 import {
   getFolderSettingsData,
@@ -112,7 +113,10 @@ export function FolderSettingsDialog({
     mutate(updateFolderDefaultTagsAction, fd);
   }
 
-  const priorityUsers = (data?.friends ?? []).map((friend) => ({
+  // Live, like the document share picker: friendships changed elsewhere
+  // reach the open dialog. Seeded from the dialog's own load once it is in.
+  const friends = useLiveFriends(isLoaded ? data?.friends : undefined, { enabled: open });
+  const priorityUsers = friends.map((friend) => ({
     id: friend.id,
     nickname: friend.name,
     username: friend.username ?? null,

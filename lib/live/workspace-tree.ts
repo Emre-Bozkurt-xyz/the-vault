@@ -264,10 +264,8 @@ export function replaceWorkspaceTree(
   }
   return {
     docs: sameShallow(docs, current.docs) ? current.docs : docs,
-    folders: sameFolders(current.folders, next.folders) ? current.folders : next.folders,
-    sharedFolders: sameFolders(current.sharedFolders, next.sharedFolders)
-      ? current.sharedFolders
-      : next.sharedFolders,
+    folders: replaceFolders(current.folders, next.folders),
+    sharedFolders: replaceFolders(current.sharedFolders, next.sharedFolders),
     services: sameServices(current.services, next.services) ? current.services : next.services,
     pinnedDocumentIds: sameList(current.pinnedDocumentIds, next.pinnedDocumentIds)
       ? current.pinnedDocumentIds
@@ -281,6 +279,29 @@ function sameServices(a: readonly WorkspaceServiceItem[], b: readonly WorkspaceS
 
 function sameList(a: readonly string[], b: readonly string[]) {
   return a.length === b.length && a.every((value, index) => value === b[index]);
+}
+
+/** Whether a folder read may overwrite the one held: never an older read. */
+function isFolderNotOlder(incoming: { version?: number }, current: { version?: number } | undefined) {
+  return !current || (incoming.version ?? 0) >= (current.version ?? 0);
+}
+
+/**
+ * A whole fresh folder list over the held one: folders not in it are gone,
+ * and one held at a newer version (a rename fetched after this snapshot was
+ * rendered) keeps its newer self. Returns `current` when nothing changed.
+ */
+function replaceFolders<T extends { id: string; version?: number }>(
+  current: Readonly<Record<string, T>>,
+  next: Readonly<Record<string, T>>,
+): Readonly<Record<string, T>> {
+  const merged: Record<string, T> = {};
+  for (const folder of Object.values(next)) {
+    const existing = current[folder.id];
+    merged[folder.id] =
+      existing && (!isFolderNotOlder(folder, existing) || sameShallow(existing, folder)) ? existing : folder;
+  }
+  return sameFolders(current, merged) ? current : merged;
 }
 
 function sameFolders<T extends object>(
@@ -341,6 +362,7 @@ function mergeFolderRecords<K extends "folders" | "sharedFolders">(
   for (const folder of returned) {
     returnedIds.add(folder.id);
     const existing = current[folder.id];
+    if (!isFolderNotOlder(folder, existing)) continue;
     if (!existing || !sameShallow(existing, folder)) {
       next[folder.id] = folder;
       changed = true;

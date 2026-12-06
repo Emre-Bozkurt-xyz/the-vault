@@ -27,6 +27,7 @@ import { DocumentTasksSection } from "@/components/tasks/DocumentTasksSection";
 import { DocumentBacklinksSection } from "@/components/markdown/DocumentBacklinks";
 import { DocumentReadingFrame } from "@/components/markdown/DocumentReadingFrame";
 import { DocumentStyling } from "@/components/markdown/DocumentStyling";
+import { LiveRouteRefresh } from "@/components/live/LiveRouteRefresh";
 import { MarkdownDocument } from "@/components/markdown/MarkdownDocument";
 import { resolveInheritedTagsForDocument } from "@/lib/folder-tags";
 import { MarkdownEditor } from "@/components/markdown/MarkdownEditor";
@@ -219,6 +220,9 @@ export default async function DocumentPage({
 
   return (
     <>
+      {/* Its attached snippet CSS changed (an author's edit, attach or
+          detach): re-render with it, as the author's own tabs do. */}
+      <LiveRouteRefresh topics={["styles"]} ids={[document.id]} />
       <WorkspacePageRegistration
         page={{
           type: "document",

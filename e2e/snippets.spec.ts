@@ -1,6 +1,6 @@
 import type { Page } from "@playwright/test";
 
-import { editorText, openDoc } from "./support/fixtures";
+import { editorText, gotoLive, notifyLive, openDoc } from "./support/fixtures";
 import { expect, test } from "./support/snippets";
 
 /**
@@ -184,6 +184,28 @@ test.describe("CSS snippets", () => {
     await expect(page.locator(".vault-md-h1")).toBeVisible();
     await expect(page.locator("[data-vault-snippet-scope]")).toHaveCount(0);
     await expect(page.getByRole("button", { name: /Custom styling/ })).toHaveCount(0);
+  });
+
+  test("an author's snippet reaches a reader's open page without a reload", async ({
+    page,
+    seedUser,
+    seedSharedDoc,
+    seedSnippet,
+  }) => {
+    test.slow();
+    const author = await seedUser();
+    const id = await seedSharedDoc({ ownerId: author, title: "Snippets live", markdown: DOC, role: "viewer" });
+    await gotoLive(page, `/docs/${id}`);
+    await expect(page.locator(".vault-md-h1")).toBeVisible();
+    await expect(page.locator(`style[data-vault-snippet-for="${id}"]`)).toHaveCount(0);
+    await page.evaluate(() => ((window as Window & { __sameLoad?: boolean }).__sameLoad = true));
+
+    // What attachSnippetAction does: attach, then tell the document's readers.
+    await seedSnippet({ documentId: id, css: SNIPPET, ownerId: author });
+    await notifyLive("styles", [id]);
+
+    await expect.poll(() => computed(page, ".vault-md-h1", "color"), { timeout: 10_000 }).toBe(HEADING);
+    expect(await page.evaluate(() => (window as Window & { __sameLoad?: boolean }).__sameLoad)).toBe(true);
   });
 
   test("Manage snippets opens the Snippets tab from the command palette", async ({ page, seedDoc, seedSnippet }) => {

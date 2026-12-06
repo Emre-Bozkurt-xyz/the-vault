@@ -105,6 +105,9 @@ describe.skipIf(!databaseUrl)("live events (database)", () => {
       docMember,
     ]);
     expect(await audience.resolveLiveAudience("tasks", [docInChild], [docMember, owner])).toEqual([owner]);
+    // Snippet CSS reaches every reader of the document, as `docs` does.
+    expect(new Set(await audience.resolveLiveAudience("styles", [docInChild], [docMember, folderMember, stranger])))
+      .toEqual(new Set([docMember, folderMember]));
     expect(await audience.resolveLiveAudience("friends", [docInChild], [owner])).toEqual([]);
   });
 

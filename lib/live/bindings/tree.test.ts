@@ -147,4 +147,23 @@ describe("tree binding", () => {
     await flush();
     expect(tree().pinnedDocumentIds).toEqual([ids.a]);
   });
+
+  it("refetches for the settings the tree is built from, and ignores the rest", async () => {
+    publishLocalLiveEvent("settings", ["appearance/theme"]);
+    publishLocalLiveEvent("settings", ["extensions/vault.tasks"]);
+    await flush();
+    expect(network.pending).toHaveLength(0);
+
+    publishLocalLiveEvent("settings", ["workspace/pinned"]);
+    await flush();
+    expect(network.pending.map((request) => request.url)).toEqual(["/api/workspace/tree"]);
+    network.pending[0].resolve(snapshot({ [ids.a]: "A" }));
+    await flush();
+
+    publishLocalLiveEvent("settings", ["files-assets/defaults"]);
+    await flush();
+    expect(network.pending[1]?.url).toBe("/api/workspace/tree");
+    network.pending[1].resolve(snapshot({ [ids.a]: "A" }));
+    await flush();
+  });
 });

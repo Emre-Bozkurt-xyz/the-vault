@@ -127,6 +127,7 @@ type Resolver = (ids: readonly string[], candidates: readonly string[]) => Promi
  */
 const resolvers: Partial<Record<LiveTopic, Resolver>> = {
   docs: documentAudience,
+  styles: documentAudience,
   folders: folderAudience,
   tasks: documentOwners,
   assets: assetOwners,

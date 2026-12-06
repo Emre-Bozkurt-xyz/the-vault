@@ -250,6 +250,22 @@ export async function deleteSnippetForUser(
   return { ok: true };
 }
 
+/**
+ * The documents one of the user's snippets is attached to: whose readers see
+ * its CSS, and so hear when it changes (the `styles` live topic). Empty for a
+ * snippet the user does not own.
+ */
+export async function listDocumentIdsUsingSnippet(userId: string, snippetId: string): Promise<string[]> {
+  const parsed = idSchema.safeParse(snippetId);
+  if (!parsed.success) return [];
+  const rows = await db
+    .select({ documentId: documentSnippets.documentId })
+    .from(documentSnippets)
+    .innerJoin(snippets, eq(snippets.id, documentSnippets.snippetId))
+    .where(and(eq(documentSnippets.snippetId, parsed.data), eq(snippets.ownerId, userId)));
+  return rows.map((row) => row.documentId);
+}
+
 async function assertDocumentOwner(userId: string, documentId: string) {
   const parsed = idSchema.safeParse(documentId);
   if (!parsed.success) {

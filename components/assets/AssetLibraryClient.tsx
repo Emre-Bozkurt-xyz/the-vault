@@ -76,6 +76,7 @@ import { collectDroppedFiles, filesFromDirectoryInput, uploadDroppedTree } from 
 import { useAssetUploads } from "@/components/assets/useAssetUploads";
 import { useBulkDownload } from "@/components/assets/useBulkDownload";
 import { useMissingAssets } from "@/components/assets/useMissingAssets";
+import { useServerSyncedState } from "@/components/settings/use-server-synced-state";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
@@ -202,8 +203,10 @@ export function AssetLibraryClient({
     (next: SetStateAction<AssetLibraryItem[]>) => setLibraryField("assets", next),
     [setLibraryField],
   );
-  const [view, setView] = useState(initialPrefs.view);
-  const [showNames, setShowNames] = useState(initialPrefs.showNames);
+  // Follow the stored choice when another tab or device changes it (the
+  // `settings` notice re-renders this page), unless this tab changed it itself.
+  const [view, setView] = useServerSyncedState(initialPrefs.view);
+  const [showNames, setShowNames] = useServerSyncedState(initialPrefs.showNames);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const folderInputRef = useRef<HTMLInputElement>(null);
   // The place, folder, filters, the single selected asset and the viewer live

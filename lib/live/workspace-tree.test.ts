@@ -244,6 +244,61 @@ describe("replaceWorkspaceTree", () => {
   });
 });
 
+describe("folder version guard", () => {
+  const folder = (name: string, version: number) => ({ id: "f9", name, parentId: null, sortOrder: 0, version });
+  const shared = (role: "editor" | "viewer", version: number) => ({
+    id: "sf9",
+    name: "Theirs",
+    parentId: null,
+    ownerId: "u2",
+    ownerName: "Ada",
+    ownerUsername: "ada",
+    role,
+    version,
+  });
+
+  it("an items response never undoes a newer folder read", () => {
+    const tree = normalizeWorkspaceTree(snapshot({ folders: [folder("Renamed", 2000)] }));
+    const merged = mergeWorkspaceTreeItems(
+      tree,
+      { documentIds: [], folderIds: ["f9"] },
+      lists({ folders: [folder("Old name", 1000)] }),
+    );
+    expect(merged).toBe(tree);
+    expect(merged.folders.f9.name).toBe("Renamed");
+  });
+
+  it("a whole snapshot rendered before a rename keeps the renamed folder", () => {
+    const current = normalizeWorkspaceTree(
+      snapshot({ folders: [folder("Renamed", 2000)], sharedFolders: [shared("editor", 2000)] }),
+    );
+    const stale = normalizeWorkspaceTree(
+      snapshot({ folders: [folder("Old name", 1000)], sharedFolders: [shared("viewer", 1000)] }),
+    );
+    const replaced = replaceWorkspaceTree(current, stale);
+    expect(replaced.folders).toBe(current.folders);
+    expect(replaced.sharedFolders).toBe(current.sharedFolders);
+  });
+
+  it("takes newer and same-version reads, and drops folders a snapshot no longer has", () => {
+    const current = normalizeWorkspaceTree(snapshot({ folders: [folder("Old name", 1000)] }));
+    expect(replaceWorkspaceTree(current, normalizeWorkspaceTree(snapshot({ folders: [folder("New", 2000)] }))).folders.f9.name).toBe("New");
+    expect(
+      mergeWorkspaceTreeItems(current, { documentIds: [], folderIds: ["f9"] }, lists({ folders: [folder("Same time", 1000)] }))
+        .folders.f9.name,
+    ).toBe("Same time");
+    expect(replaceWorkspaceTree(current, normalizeWorkspaceTree(snapshot())).folders).toEqual({});
+  });
+
+  it("treats a folder without a version (a local record) as older than any read", () => {
+    const local = normalizeWorkspaceTree(snapshot({ folders: [{ id: "f9", name: "Local", parentId: null, sortOrder: 0 }] }));
+    expect(
+      mergeWorkspaceTreeItems(local, { documentIds: [], folderIds: ["f9"] }, lists({ folders: [folder("Server", 1)] }))
+        .folders.f9.name,
+    ).toBe("Server");
+  });
+});
+
 describe("local patches", () => {
   it("retitles without touching the server version", () => {
     const tree = base();

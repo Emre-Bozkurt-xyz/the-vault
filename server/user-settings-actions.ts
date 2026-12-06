@@ -27,9 +27,14 @@ import {
  * Tells the user's other open tabs (and devices) that their settings changed
  * (the `settings` live topic, docs/29_LIVE_UPDATES_PLAN.md §2.3); they re-read
  * them (`LiveSettingsSync`). Called after the write commits.
+ *
+ * `setting` names what changed (`namespace/key`, or `extensions/<id>`) and
+ * travels as the notice's id, so a view that depends on one setting skips the
+ * rest: the file tree refetches only for `workspace/pinned` and the Bin
+ * retention in `files-assets/defaults` (`lib/live/bindings/tree.ts`).
  */
-function publishSettingsChanged(userId: string) {
-  return publishLiveEvent({ topic: "settings", users: [userId] });
+function publishSettingsChanged(userId: string, setting: string) {
+  return publishLiveEvent({ topic: "settings", ids: [setting], users: [userId] });
 }
 
 const themeIdSchema = z.enum([
@@ -59,7 +64,7 @@ export async function setUserExtensionEnabledAction(formData: FormData) {
     enabled,
     allowedExtensionIds: getInstalledExtensionIds(),
   });
-  await publishSettingsChanged(user.id);
+  await publishSettingsChanged(user.id, `extensions/${extensionId}`);
 
   // The whole layout, not just the settings route: the settings modal is mounted
   // in the workspace layout, and an extension turning on or off adds or removes
@@ -86,7 +91,7 @@ export async function saveAppearanceSettingsAction(input: unknown) {
     key: "theme",
     value: parsed,
   });
-  await publishSettingsChanged(user.id);
+  await publishSettingsChanged(user.id, "appearance/theme");
 
   revalidatePath("/dashboard/settings");
 }
@@ -108,7 +113,7 @@ export async function saveWorkspaceSettingsAction(input: unknown) {
     key: "defaults",
     value,
   });
-  await publishSettingsChanged(user.id);
+  await publishSettingsChanged(user.id, "workspace/defaults");
 
   revalidatePath("/dashboard/settings");
 }
@@ -132,7 +137,7 @@ export async function saveEditorSettingsAction(input: unknown) {
     key: "defaults",
     value,
   });
-  await publishSettingsChanged(user.id);
+  await publishSettingsChanged(user.id, "editor/defaults");
 
   revalidatePath("/dashboard/settings");
 }
@@ -165,7 +170,7 @@ export async function saveFilesAssetsSettingsAction(input: unknown) {
     key: "defaults",
     value,
   });
-  await publishSettingsChanged(user.id);
+  await publishSettingsChanged(user.id, "files-assets/defaults");
 
   revalidatePath("/dashboard/settings");
 }
@@ -190,7 +195,7 @@ export async function setConfirmMoveToBinAction(input: unknown) {
     key: "defaults",
     value: { ...(current?.value ?? {}), confirmMoveToBin },
   });
-  await publishSettingsChanged(user.id);
+  await publishSettingsChanged(user.id, "files-assets/defaults");
 }
 
 /**
@@ -212,7 +217,7 @@ export async function setMediaLibraryViewAction(input: unknown) {
   const current = parseMediaLibraryPrefs((await getUserSetting(scope))?.value);
 
   await upsertUserSetting({ ...scope, value: { ...current, ...patch } });
-  await publishSettingsChanged(user.id);
+  await publishSettingsChanged(user.id, "files-assets/media-library");
 }
 
 export async function saveHotkeysSettingsAction(input: unknown) {
@@ -248,7 +253,7 @@ export async function saveHotkeysSettingsAction(input: unknown) {
       keybindings,
     },
   });
-  await publishSettingsChanged(user.id);
+  await publishSettingsChanged(user.id, "hotkeys/defaults");
 
   revalidatePath("/dashboard/settings");
 }
@@ -272,7 +277,7 @@ export async function saveCoreFeaturesSettingsAction(input: unknown) {
     key: "core-features",
     value,
   });
-  await publishSettingsChanged(user.id);
+  await publishSettingsChanged(user.id, "workspace/core-features");
 
   revalidatePath("/dashboard/settings");
 }
@@ -293,7 +298,7 @@ export async function saveAdvancedSettingsAction(input: unknown) {
     key: "defaults",
     value,
   });
-  await publishSettingsChanged(user.id);
+  await publishSettingsChanged(user.id, "advanced/defaults");
 
   revalidatePath("/dashboard/settings");
 }
@@ -321,7 +326,7 @@ export async function resetUserExtensionSettingsAction(formData: FormData) {
     version: extension.version,
     allowedExtensionIds: getInstalledExtensionIds(),
   });
-  await publishSettingsChanged(user.id);
+  await publishSettingsChanged(user.id, `extensions/${extensionId}`);
 
   revalidatePath("/", "layout");
 }
@@ -368,7 +373,7 @@ export async function upsertUserExtensionSettingsAction(input: unknown) {
     version: extension.version,
     allowedExtensionIds: getInstalledExtensionIds(),
   });
-  await publishSettingsChanged(user.id);
+  await publishSettingsChanged(user.id, `extensions/${parsed.extensionId}`);
 
   // Extension settings are read where documents render (a calendar's week start,
   // where `/def` files definitions), and the modal's own pages are server-built
@@ -423,5 +428,5 @@ export async function setPinnedDocumentsAction(input: unknown) {
     key: "pinned",
     value: { documentIds },
   });
-  await publishSettingsChanged(user.id);
+  await publishSettingsChanged(user.id, "workspace/pinned");
 }

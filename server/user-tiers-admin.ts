@@ -10,6 +10,8 @@ import {
   TierError,
   createUserTier,
   deleteUserTier,
+  listDefaultTierFollowerIds,
+  listTierMemberIds,
   setDefaultUserTier,
   setUserTier,
   updateUserTier,
@@ -64,18 +66,33 @@ export async function updateTierAction(formData: FormData) {
   const tierId = idSchema.parse(formData.get("tierId"));
   const input = readTierForm(formData);
   await runTierChange(() => updateUserTier(tierId, input));
+  await publishTierChanged(await listTierMemberIds(tierId));
 }
 
 export async function setDefaultTierAction(formData: FormData) {
   await requireAdmin();
   const tierId = idSchema.parse(formData.get("tierId"));
   await runTierChange(() => setDefaultUserTier(tierId));
+  // Everyone without a tier of their own now follows a different one.
+  await publishTierChanged(await listDefaultTierFollowerIds());
 }
 
 export async function deleteTierAction(formData: FormData) {
   await requireAdmin();
   const tierId = idSchema.parse(formData.get("tierId"));
+  // Read before: the delete moves them to the default tier (`tier_id` null).
+  const members = await listTierMemberIds(tierId);
   await runTierChange(() => deleteUserTier(tierId));
+  await publishTierChanged(members);
+}
+
+/**
+ * Tells users whose quota or upload grant a tier change moved: their open
+ * asset views refetch storage (docs/29_LIVE_UPDATES_PLAN.md, step 4). Runs
+ * after the change commits; a failed change redirected before getting here.
+ */
+async function publishTierChanged(userIds: string[]) {
+  if (userIds.length > 0) await publishAssetsChanged({ ownerIds: userIds });
 }
 
 /** Puts a user on a tier; `default` returns them to the default tier. */
@@ -86,9 +103,7 @@ export async function setUserTierAction(formData: FormData) {
   const tierId = raw === "default" ? null : idSchema.parse(raw);
   await setUserTier(userId, tierId);
   // Their quota and upload grant changed: open asset views refetch storage.
-  // (Editing a whole tier is not announced; those users see it on their next
-  // refetch, which is at most a minute away while a tab is in use.)
-  await publishAssetsChanged({ ownerIds: [userId] });
+  await publishTierChanged([userId]);
   revalidatePath("/dashboard/admin/users");
   revalidatePath("/dashboard/admin/assets");
   revalidatePath(TIERS_PATH);

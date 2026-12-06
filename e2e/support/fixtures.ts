@@ -69,6 +69,25 @@ export const test = base.extend<Seeding>({
 
 export { expect };
 
+/**
+ * Sends a live notice as the server's publish helpers do (`publishLiveEvent`,
+ * docs/29_LIVE_UPDATES_PLAN.md): for a test that wrote the database directly.
+ */
+export async function notifyLive(topic: string, ids: string[], users?: string[]) {
+  await sql`select pg_notify('vault_events', ${JSON.stringify({ t: topic, i: ids, ...(users ? { u: users } : {}) })})`;
+}
+
+/** Opens `path` and waits until the page's live stream is connected. */
+export async function gotoLive(page: Page, path: string) {
+  const stream = page.waitForResponse((response) => response.url().endsWith("/api/events"), {
+    timeout: 180_000,
+  });
+  await page.goto(path, { waitUntil: "domcontentloaded", timeout: 180_000 });
+  expect((await stream).status()).toBe(200);
+  // The server starts LISTENing when the first stream subscribes.
+  await page.waitForTimeout(1000);
+}
+
 /** Opens a document and waits for its editor (or board) to be ready. */
 export async function openDoc(page: Page, id: string, ready = ".cm-content") {
   await page.goto(`/docs/${id}`, { waitUntil: "domcontentloaded" });

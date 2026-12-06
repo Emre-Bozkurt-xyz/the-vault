@@ -14,6 +14,7 @@ import {
   deleteSnippetForUser,
   detachSnippetFromDocument,
   getSnippetForUser,
+  listDocumentIdsUsingSnippet,
   listDocumentSnippetAttachmentsForOwner,
   listSnippetsForUser,
   reorderDocumentSnippets,
@@ -29,8 +30,18 @@ import { upsertUserSetting } from "@/server/user-settings";
  * write that succeeded.
  */
 async function publishSnippetsChanged<T extends { ok: boolean }>(userId: string, result: T): Promise<T> {
-  if (result.ok) await publishLiveEvent({ topic: "settings", users: [userId] });
+  if (result.ok) await publishLiveEvent({ topic: "settings", ids: ["snippets"], users: [userId] });
   return result;
+}
+
+/**
+ * Tells everyone who can read these documents that the snippet CSS applied to
+ * them changed (the `styles` live topic): their open document pages
+ * re-render with it (`LiveRouteRefresh` on the document page). The audience is
+ * resolved from the ids, as for `docs`.
+ */
+async function publishDocumentStylesChanged(documentIds: readonly string[]) {
+  if (documentIds.length > 0) await publishLiveEvent({ topic: "styles", ids: documentIds });
 }
 
 export async function listSnippetsAction() {
@@ -60,7 +71,7 @@ export async function setViewerStylingPreferenceAction(apply: boolean) {
     key: "snippets",
     value: { applyAuthorStyling: apply },
   });
-  await publishLiveEvent({ topic: "settings", users: [user.id] });
+  await publishLiveEvent({ topic: "settings", ids: ["appearance/snippets"], users: [user.id] });
   return { ok: true as const };
 }
 
@@ -69,12 +80,21 @@ export async function updateSnippetAction(
   input: { name?: string; description?: string | null; sourceCss?: string },
 ) {
   const user = await requireActiveUser();
-  return publishSnippetsChanged(user.id, await updateSnippetForUser(user.id, snippetId, input));
+  const result = await updateSnippetForUser(user.id, snippetId, input);
+  // A rename or a new description changes no document's styling.
+  if (result.ok && input.sourceCss !== undefined) {
+    await publishDocumentStylesChanged(await listDocumentIdsUsingSnippet(user.id, snippetId));
+  }
+  return publishSnippetsChanged(user.id, result);
 }
 
 export async function deleteSnippetAction(snippetId: string) {
   const user = await requireActiveUser();
-  return publishSnippetsChanged(user.id, await deleteSnippetForUser(user.id, snippetId));
+  // Read before: deleting the snippet removes its attachments.
+  const documentIds = await listDocumentIdsUsingSnippet(user.id, snippetId);
+  const result = await deleteSnippetForUser(user.id, snippetId);
+  if (result.ok) await publishDocumentStylesChanged(documentIds);
+  return publishSnippetsChanged(user.id, result);
 }
 
 /**
@@ -136,6 +156,7 @@ export async function attachSnippetAction(
   const result = await attachSnippetToDocument(user.id, documentId, snippetId);
   if (result.ok) {
     revalidatePath(`/docs/${documentId}`);
+    await publishDocumentStylesChanged([documentId]);
   }
   return publishSnippetsChanged(user.id, result);
 }
@@ -148,6 +169,7 @@ export async function detachSnippetAction(
   const result = await detachSnippetFromDocument(user.id, documentId, snippetId);
   if (result.ok) {
     revalidatePath(`/docs/${documentId}`);
+    await publishDocumentStylesChanged([documentId]);
   }
   return publishSnippetsChanged(user.id, result);
 }
@@ -164,6 +186,7 @@ export async function reorderDocumentSnippetsAction(
   );
   if (result.ok) {
     revalidatePath(`/docs/${documentId}`);
+    await publishDocumentStylesChanged([documentId]);
   }
   return publishSnippetsChanged(user.id, result);
 }

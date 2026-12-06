@@ -13,6 +13,9 @@ export const liveTopics = [
   "friends",
   "settings",
   "public",
+  // Document ids whose attached snippet CSS changed; their readers' open
+  // pages re-render (docs/29_LIVE_UPDATES_PLAN.md §5).
+  "styles",
 ] as const;
 
 export type LiveTopic = (typeof liveTopics)[number];

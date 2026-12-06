@@ -71,7 +71,7 @@ Channel `vault_events`, JSON payload:
 
 | Field | Meaning |
 |---|---|
-| `t` | Topic (`LiveTopic`): `docs`, `folders`, `assets`, `tasks`, `friends`, `settings`, `public` |
+| `t` | Topic (`LiveTopic`): `docs`, `folders`, `assets`, `tasks`, `friends`, `settings`, `public`, `styles` |
 | `i` | Optional ids within the topic. Absent = "anything in the topic changed" |
 | `u` | Optional explicit recipients (user ids), added to the resolved audience |
 | `all` | Optional `true`: every connected user (public data only: gallery) |
@@ -91,8 +91,9 @@ changed" (correct, a little more refetching). SSE frames are `event: live`,
 | `assets` | asset ids (optional) | asset owners | assets panel, `/assets` library, gallery asset cards |
 | `tasks` | document ids | document owners (personal scope, as before) | every task surface via `vault:tasks-changed` |
 | `friends` | none | explicit `u` (both sides of the request) | friends page, share dialogs' friend pickers |
-| `settings` | none | explicit `u` (the user) | other tabs re-read preferences |
+| `settings` | the setting that changed (`namespace/key`, `extensions/<id>`, `snippets`) | explicit `u` (the user) | other tabs re-read preferences; the file tree only for `workspace/pinned` and `files-assets/defaults` |
 | `public` | document or asset ids | `all` | gallery panel, `/gallery`, search panel public group |
+| `styles` | document ids | as `docs` | an open document page re-renders with its attached snippet CSS |
 
 ### 2.4 Client query layer (TanStack Query v5)
 
@@ -173,14 +174,28 @@ overwrites a newer record.
   revoke reaching the dev collaborator; no fetch for a notice outside the
   audience.
 
-**Follow-ups.**
-- Share-dialog friend pickers read friends on the server; they don't follow
-  `friends` notices (a doc-page refresh while editing was judged riskier).
-- `AssetLibraryClient` seeds its view/show-names preferences once; they don't
-  follow `settings` notices from other tabs.
-- Snippet CSS changes reach the author's tabs, not other readers of a document.
-- Every `settings` notice refetches the whole tree (pins live in settings); a
-  narrower signal for `workspace/pinned` would save fetches.
-- Editing a whole tier doesn't notify its users (they see it on the next refetch).
-- Folders carry no version guard (listings don't select `updated_at`); the
-  serial fetch queue keeps ordering.
+**Follow-ups, done 2026-12-06.**
+- Share pickers (document sharing, folder settings) read friends through
+  `useLiveFriends` (`lib/live/friends.ts`, `GET /api/workspace/friends`),
+  refetched on `friends`; kept fresh by notices alone (`staleTime: Infinity`),
+  and the folder dialog's query runs only while it is open.
+- `AssetLibraryClient` keeps view and show-names in `useServerSyncedState`, so
+  a choice saved in another tab arrives with the `settings` refresh.
+- Snippet CSS reaches every reader: attach, detach, reorder, a CSS edit and a
+  delete publish `styles` with the document ids (the snippet's own, read
+  before a delete), and the document page mounts `LiveRouteRefresh` on
+  `styles` filtered to its id (`useLiveRouterRefresh`'s `ids` option). A
+  rename or description edit publishes nothing.
+- `settings` notices name the setting; the tree refetches only for the pins
+  and the Bin retention (`treeSettings` in `lib/live/bindings/tree.ts`), or a
+  notice without ids (a reconnect).
+- Tier edits notify the tier's users (`listTierMemberIds`: members, plus
+  users without a tier while it is the default); setting the default notifies
+  every default follower; a delete notifies the members read before it.
+- Folders carry `version` (the folder's `updated_at`; for a shared folder the
+  later of it and the share's along the chain), guarded like documents in
+  item merges and whole-tree replaces, so a layout snapshot rendered before a
+  rename no longer undoes it.
+
+**Still open.** Public pages (`/public/<slug>`, share links) have no live
+stream; their readers see snippet changes on reload.

@@ -82,6 +82,11 @@ export type WorkspaceFolderItem = {
   name: string;
   parentId: string | null;
   sortOrder: number;
+  /**
+   * The folder's server `updatedAt` (epoch ms) when it was read: the live
+   * tree's stale-response guard, as for documents. Absent on local records.
+   */
+  version?: number;
 };
 
 export type WorkspaceSharedFolderItem = {
@@ -92,6 +97,11 @@ export type WorkspaceSharedFolderItem = {
   ownerName: string | null;
   ownerUsername: string | null;
   role: "editor" | "viewer";
+  /**
+   * The folder's server `updatedAt` (epoch ms) when it was read: the live
+   * tree's stale-response guard, as for documents. Absent on local records.
+   */
+  version?: number;
 };
 
 export type WorkspacePublicDocumentItem = {

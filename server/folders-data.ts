@@ -37,6 +37,7 @@ export async function listFoldersForUser(userId: string, filter: FolderIdFilter 
       name: folders.name,
       parentId: folders.parentId,
       sortOrder: folders.sortOrder,
+      updatedAt: folders.updatedAt,
     })
     .from(folders)
     .where(
@@ -61,17 +62,20 @@ export async function listSharedFoldersForUser(userId: string, filter: FolderIdF
     ownerName: string | null;
     ownerUsername: string | null;
     rank: number;
+    version: number;
   }>(sql`
     with recursive accessible as (
       select
         f.id, f.parent_id, f.name, f.owner_id,
+        -- The share's own changes (a role) count as changes to the folder.
+        greatest(f.updated_at, fp.updated_at) as updated_at,
         case when fp.role = 'editor' then 2 else 1 end as rank
       from ${folders} f
       join ${folderPermissions} fp
         on fp.folder_id = f.id and fp.user_id = ${userId}
       where f.deleted_at is null
       union all
-      select c.id, c.parent_id, c.name, c.owner_id, a.rank
+      select c.id, c.parent_id, c.name, c.owner_id, greatest(c.updated_at, a.updated_at), a.rank
       from ${folders} c
       join accessible a on c.parent_id = a.id
       where c.deleted_at is null
@@ -83,7 +87,8 @@ export async function listSharedFoldersForUser(userId: string, filter: FolderIdF
       a.owner_id as "ownerId",
       u.name as "ownerName",
       u.username as "ownerUsername",
-      max(a.rank) as "rank"
+      max(a.rank) as "rank",
+      (extract(epoch from max(a.updated_at)) * 1000)::float8 as "version"
     from accessible a
     join ${users} u on u.id = a.owner_id
     ${idFilter}
@@ -98,6 +103,7 @@ export async function listSharedFoldersForUser(userId: string, filter: FolderIdF
     ownerName: row.ownerName,
     ownerUsername: row.ownerUsername,
     role: (Number(row.rank) >= 2 ? "editor" : "viewer") as "editor" | "viewer",
+    updatedAt: new Date(Number(row.version)),
   }));
 }
 

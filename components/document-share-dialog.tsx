@@ -7,6 +7,7 @@ import {
   consumePendingDocumentCommand,
   subscribeToDocumentCommand,
 } from "@/lib/document-command-events";
+import { useLiveFriends } from "@/lib/live/friends";
 import { DocumentLinkAccessFields } from "@/components/document-link-access-fields";
 import { Button } from "@/components/ui/button";
 import {
@@ -71,7 +72,9 @@ export function DocumentShareDialog({
   const currentMode = activeShareLink
     ? `${activeShareLink.scope}-${activeShareLink.role}`
     : "off";
-  const priorityUsers = friends.map((friend) => ({
+  // Live: a friendship accepted or ended elsewhere reaches the open picker.
+  const liveFriends = useLiveFriends(friends);
+  const priorityUsers = liveFriends.map((friend) => ({
     id: friend.id,
     nickname: friend.name,
     username: friend.username ?? null,

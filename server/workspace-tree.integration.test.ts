@@ -143,6 +143,34 @@ describe.skipIf(!databaseUrl)("workspace tree items (database)", () => {
     }
   });
 
+  it("gives folders a version that moves with the folder, and for a share with its role", async () => {
+    const read = async (userId: string) => {
+      const lists = await tree.loadWorkspaceTreeItems(userId, { documentIds: [], folderIds: [folder] });
+      return [...lists.folders, ...lists.sharedFolders].find((item) => item.id === folder)!;
+    };
+    const set = (at: string) =>
+      db.update(schema.folders).set({ updatedAt: new Date(at) }).where(orm.eq(schema.folders.id, folder));
+    const setShare = (at: string) =>
+      db
+        .update(schema.folderPermissions)
+        .set({ updatedAt: new Date(at) })
+        .where(orm.eq(schema.folderPermissions.folderId, folder));
+
+    await set("2026-01-01T00:00:00.000Z");
+    await setShare("2026-01-01T00:00:00.000Z");
+    expect((await read(owner)).version).toBe(Date.parse("2026-01-01T00:00:00.000Z"));
+    expect((await read(folderMember)).version).toBe(Date.parse("2026-01-01T00:00:00.000Z"));
+
+    await set("2026-02-01T00:00:00.123Z");
+    expect((await read(owner)).version).toBe(Date.parse("2026-02-01T00:00:00.123Z"));
+    expect((await read(folderMember)).version).toBe(Date.parse("2026-02-01T00:00:00.123Z"));
+
+    // A role change touches only the share, and still moves what the member reads.
+    await setShare("2026-03-01T00:00:00.000Z");
+    expect((await read(owner)).version).toBe(Date.parse("2026-02-01T00:00:00.123Z"));
+    expect((await read(folderMember)).version).toBe(Date.parse("2026-03-01T00:00:00.000Z"));
+  });
+
   it("asks nothing of the database for empty id lists", async () => {
     const items = await tree.loadWorkspaceTreeItems(owner, { documentIds: [], folderIds: [] });
     expect(items).toEqual({ owned: [], shared: [], archived: [], folders: [], sharedFolders: [] });

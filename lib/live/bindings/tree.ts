@@ -21,7 +21,9 @@ import {
  * - `docs` / `folders` notices with ids refetch just those items and merge
  *   them; without ids (a reconnect, "everything changed") or with more than
  *   {@link maxWorkspaceTreeItemFetch} of them, the whole tree refetches.
- * - `settings` refetches the whole tree: pinned documents live there.
+ * - `settings` refetches the whole tree when it names a setting the tree
+ *   depends on ({@link treeSettings}) or names none (a reconnect); the rest
+ *   (theme, keybindings, ...) leave it alone.
  * - This tab's optimistic changes (`dispatchWorkspaceDocumentChanged` /
  *   `Removed`: a title typed, a rename, a new document, Move to Bin) patch
  *   the cache at once; the server's notice for the write then reconciles.
@@ -29,6 +31,13 @@ import {
  * Notices gather for a microtask and while a fetch runs, so a burst becomes
  * one request, and fetches never overlap.
  */
+/**
+ * The settings the tree is built from, as `settings` notices name them
+ * (`server/user-settings-actions.ts`): the pinned documents, and the Bin
+ * retention in `files-assets/defaults` (a shorter one purges documents).
+ */
+export const treeSettings = ["workspace/pinned", "files-assets/defaults"] as const;
+
 export const treeBinding: LiveBinding = (queryClient) => {
   const pendingDocuments = new Set<string>();
   const pendingFolders = new Set<string>();
@@ -94,7 +103,8 @@ export const treeBinding: LiveBinding = (queryClient) => {
   const unsubscribe = [
     subscribeLiveTopic("docs", collect(pendingDocuments)),
     subscribeLiveTopic("folders", collect(pendingFolders)),
-    subscribeLiveTopic("settings", () => {
+    subscribeLiveTopic("settings", (settings) => {
+      if (settings && !treeSettings.some((setting) => settings.has(setting))) return;
       pendingWhole = true;
       schedule();
     }),

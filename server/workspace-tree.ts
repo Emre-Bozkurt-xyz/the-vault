@@ -138,6 +138,7 @@ export async function loadWorkspaceTreeLists(
     name: folder.name,
     parentId: folder.parentId,
     sortOrder: folder.sortOrder,
+    version: folder.updatedAt.getTime(),
   }));
 
   const sharedFolders: WorkspaceSharedFolderItem[] = sharedFolderRows.map((folder) => ({
@@ -148,6 +149,7 @@ export async function loadWorkspaceTreeLists(
     ownerName: folder.ownerName,
     ownerUsername: folder.ownerUsername,
     role: folder.role,
+    version: folder.updatedAt.getTime(),
   }));
 
   return {

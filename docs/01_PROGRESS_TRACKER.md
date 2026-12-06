@@ -760,7 +760,7 @@ Plan: `docs/29_LIVE_UPDATES_PLAN.md` (2026-12-05). One event bus (Postgres `vaul
 | [x] | Step 4 - Live assets | 2026-12-05. Every asset write publishes to its owner (`server/asset-live.ts`); panel, library and Bin on TanStack Query. |
 | [x] | Step 5 - Friends, settings, public gallery | 2026-12-05. `friends`/`settings` notices, settings applied in other tabs (theme, keybindings, extensions, forms), live public-document list in the gallery/search panels and `/gallery`. |
 | [x] | Browser check and e2e | `npm run test:e2e`: 107 passed, 1 skipped. New `e2e/live-updates.spec.ts` (3 tests): tree create/rename/delete, share and revoke reaching a second user, no fetch for a notice outside the audience. |
-| [ ] | Follow-ups | Plan §5. |
+| [x] | Follow-ups | 2026-12-06, plan §5: live friend pickers, asset library view prefs follow other tabs, `styles` topic carries snippet CSS to every reader, `settings` notices name the setting (tree refetches only for pins and Bin retention), tier edits notify their users, folder version guard. `npm run test:e2e`: 111 passed, 1 skipped (new: a reader receives a snippet live). Open: public pages have no stream. |
 
 ---
 

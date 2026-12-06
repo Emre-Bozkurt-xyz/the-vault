@@ -19,10 +19,24 @@ export const liveRefreshDelayMs = 300;
  * it runs when the tab shows again. Client state survives a refresh, so an
  * open form keeps what is typed in it.
  */
-export function useLiveRouterRefresh(topics: readonly LiveTopic[], delayMs = liveRefreshDelayMs) {
+export function useLiveRouterRefresh(
+  topics: readonly LiveTopic[],
+  {
+    ids,
+    delayMs = liveRefreshDelayMs,
+  }: {
+    /**
+     * Only notices naming one of these ids (or naming none: a reconnect)
+     * refresh; e.g. a document page and its own id on `styles`.
+     */
+    ids?: readonly string[];
+    delayMs?: number;
+  } = {},
+) {
   const router = useRouter();
   // Stable across renders even when the caller passes a fresh array.
   const topicKey = [...new Set(topics)].sort().join(",");
+  const idKey = ids ? [...new Set(ids)].sort().join(",") : null;
 
   useEffect(() => {
     if (!topicKey) return;
@@ -50,7 +64,13 @@ export function useLiveRouterRefresh(topics: readonly LiveTopic[], delayMs = liv
       timer = setTimeout(refresh, delayMs);
     };
 
-    const offs = (topicKey.split(",") as LiveTopic[]).map((topic) => subscribeLiveTopic(topic, schedule));
+    const only = idKey === null ? null : idKey.split(",");
+    const onNotice = (noticeIds: ReadonlySet<string> | null) => {
+      if (only && noticeIds && !only.some((id) => noticeIds.has(id))) return;
+      schedule();
+    };
+
+    const offs = (topicKey.split(",") as LiveTopic[]).map((topic) => subscribeLiveTopic(topic, onNotice));
     document.addEventListener("visibilitychange", onVisibility);
 
     return () => {
@@ -58,5 +78,5 @@ export function useLiveRouterRefresh(topics: readonly LiveTopic[], delayMs = liv
       document.removeEventListener("visibilitychange", onVisibility);
       if (timer) clearTimeout(timer);
     };
-  }, [router, topicKey, delayMs]);
+  }, [router, topicKey, idKey, delayMs]);
 }

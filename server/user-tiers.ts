@@ -210,6 +210,29 @@ export async function deleteUserTier(tierId: string) {
   await db.delete(userTiers).where(and(eq(userTiers.id, tierId), eq(userTiers.isDefault, false)));
 }
 
+/**
+ * Who gets their limits from this tier: users on it, and, while it is the
+ * default, users with no tier of their own. For the live notice a tier edit
+ * sends them (their open asset views refetch storage and upload rules).
+ */
+export async function listTierMemberIds(tierId: string): Promise<string[]> {
+  const rows = await db
+    .select({ id: users.id })
+    .from(users)
+    .where(
+      sql`${users.tierId} = ${tierId} or (${users.tierId} is null and exists (
+        select 1 from ${userTiers} where ${userTiers.id} = ${tierId} and ${userTiers.isDefault}
+      ))`,
+    );
+  return rows.map((row) => row.id);
+}
+
+/** Users with no tier of their own, who follow whichever tier is the default. */
+export async function listDefaultTierFollowerIds(): Promise<string[]> {
+  const rows = await db.select({ id: users.id }).from(users).where(sql`${users.tierId} is null`);
+  return rows.map((row) => row.id);
+}
+
 // ── Per-user ────────────────────────────────────────────────────────────────
 
 /** Puts a user on a tier, or back on the default tier with `null`. */
