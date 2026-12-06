@@ -44,6 +44,7 @@ describe("classifyMcpToolCall", () => {
     }
 
     for (const tool of [
+      "get_context",
       "read_document",
       "search_documents",
       "list_documents",

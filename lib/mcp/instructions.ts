@@ -6,13 +6,13 @@
  */
 export const vaultMcpInstructions = `Vault is the user's personal notes and documents app. Documents are Markdown, organized in folders, and may be shared between users.
 
+Knowledge base:
+- A folder named \`.kb\`, when the user has one, is their shared knowledge base for agents: who they are, their projects, decisions and preferences. Before a task that depends on such context, call get_context first with a short description of the task; it returns the rules, the index and the most relevant notes. Follow links from there with read_document, and write durable facts you learn back the way the rules say.
+
 Finding things:
 - Documents are addressed by id; every listing also gives a \`path\` (folder path + title, e.g. "Courses/CS101/Todo"). Several documents can share a title in different folders, so reason with paths, not titles alone.
 - When a request names a place ("my CS101 todo", "work notes"), start with list_folders, then search_documents or list_documents with \`folder\` set. Folder arguments take an id or a path.
-- search_documents matches every query word against title, folder path, and body, and returns matching line numbers. Use get_outline and read_document (by heading or line range) to read large documents in parts.
-
-Knowledge base:
-- A folder named \`.kb\`, when the user has one, is their shared knowledge base for agents: who they are, their projects, decisions and preferences. Before a task that depends on such context, call list_documents with folder ".kb", read its README once (the rules for reading and writing it), then its Index, and follow links from there. Write durable facts you learn back the way that README says.
+- search_documents is ranked: query words match whole words and word starts in title, aliases, summary, tags, folder path, headings and body, and partial matches come lower with the terms each missed. Use get_outline and read_document (by heading or line range) to read large documents in parts; both also return the document's links and backlinks.
 
 Editing:
 - Read before editing. edit_document takes exact, unique old_string anchors and never needs the whole document; append_to_document and insert_at_heading need no anchors. Edits merge live with anyone else editing.

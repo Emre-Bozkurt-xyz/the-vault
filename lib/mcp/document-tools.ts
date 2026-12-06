@@ -15,6 +15,12 @@ import {
   sliceMarkdownByHeading,
   sliceMarkdownByLineRange,
 } from "@/lib/mcp/markdown-slice";
+import { buildDocumentLinks } from "@/lib/mcp/document-links";
+import {
+  KNOWLEDGE_BASE_DEFAULTS,
+  buildKnowledgeBaseContext,
+  findKnowledgeBase,
+} from "@/lib/mcp/knowledge-base";
 import { failure, json, runTool } from "@/lib/mcp/tool-result";
 import {
   describeDocumentLocation,
@@ -26,8 +32,9 @@ import {
   countLines,
   documentPreview,
   outlineWithLines,
+  parseSearchQuery,
   parseSearchTerms,
-  scoreDocument,
+  rankDocuments,
 } from "@/lib/mcp/workspace-index";
 
 const folderInput = z
@@ -95,6 +102,24 @@ function documentSummary(document: WorkspaceDocument, tags: string[]) {
   };
 }
 
+const includeLinksInput = z
+  .boolean()
+  .default(true)
+  .describe(
+    "Include `links` (outbound, backlinks, unresolved; each capped at 30 with true totals). Set false to skip the cost.",
+  );
+
+/** Links and backlinks of one document, resolved only within what the user can read. */
+async function linksFor(
+  userId: string,
+  document: { id: string; title: string; markdown: string; updatedAt: Date },
+  path: string,
+) {
+  const snapshot = await loadWorkspaceSnapshot(userId);
+
+  return buildDocumentLinks({ ...document, path }, snapshot.documents);
+}
+
 /**
  * Registers the read-only Vault document tools on an MCP server. Every tool
  * resolves the acting user via {@link resolveMcpUserId} and reads only through
@@ -102,6 +127,56 @@ function documentSummary(document: WorkspaceDocument, tags: string[]) {
  * folder the user could not open in the app.
  */
 export function registerVaultDocumentTools(server: McpServer): void {
+  server.registerTool(
+    "get_context",
+    {
+      title: "Get knowledge base context",
+      description:
+        "Call first when a task depends on knowing the user, their projects, decisions or preferences. Returns the user's `.kb` knowledge base in one call: its README rules, its Index, and the notes most relevant to `task` (whole bodies within maxChars, with links to follow via read_document).",
+      inputSchema: {
+        task: z
+          .string()
+          .max(1000)
+          .optional()
+          .describe("A short description of what you are about to do or want to know. Omit for rules and index only."),
+        includeRules: z
+          .boolean()
+          .default(true)
+          .describe("Include the README rules (default true). Pass false if you already read them this session."),
+        limit: z
+          .number()
+          .int()
+          .min(1)
+          .max(KNOWLEDGE_BASE_DEFAULTS.maxLimit)
+          .optional()
+          .describe(`How many relevant notes to return (default ${KNOWLEDGE_BASE_DEFAULTS.limit}).`),
+        maxChars: z
+          .number()
+          .int()
+          .min(0)
+          .max(KNOWLEDGE_BASE_DEFAULTS.maxMaxChars)
+          .optional()
+          .describe(
+            `Character budget for the relevant notes' bodies (default ${KNOWLEDGE_BASE_DEFAULTS.maxChars}); notes that do not fit come without markdown.`,
+          ),
+      },
+    },
+    async ({ task, includeRules, limit, maxChars }, extra) =>
+      runTool(async () => {
+        const userId = resolveMcpUserId(extra);
+        const snapshot = await loadWorkspaceSnapshot(userId);
+        const found = task ? findKnowledgeBase(snapshot) : null;
+        // Tags include folder-inherited ones, as in search_documents.
+        const tags = found
+          ? await listTagsForDocumentIds(found.documents.map((document) => document.id))
+          : undefined;
+
+        return json(
+          buildKnowledgeBaseContext(snapshot, { task, includeRules, limit, maxChars, tags }),
+        );
+      }),
+  );
+
   server.registerTool(
     "list_folders",
     {
@@ -253,12 +328,12 @@ export function registerVaultDocumentTools(server: McpServer): void {
     {
       title: "Search documents",
       description:
-        "Find documents the current user can open. The query is split into words (use \"double quotes\" for a phrase); a document matches when every word appears in its title, its folder path, or its body — so 'cs101 todo' finds the Todo note inside a CS101 folder. Results are ranked (title and folder hits first) and each includes its full path, tags, and the matching body lines with 1-based line numbers, ready for read_document's startLine/endLine. Filter by tags, folder (with subfolders by default), and scope. Provide at least a query, tags, or folder.",
+        "Find documents the current user can open. Query words match whole words or word starts ('deploy' finds 'deployment'), ignoring case and accents; \"double quotes\" match an exact phrase. Searches title, aliases, summary, tags, folder path, headings and body, weighted in that order, so 'cs101 todo' finds the Todo note in a CS101 folder. Results are ranked: documents matching every word first, then partial matches, each listing matchedTerms and missedTerms. Each result has its full path, tags, and matching lines with 1-based line numbers for read_document's startLine/endLine. Filter by tags, folder (with subfolders by default), and scope. Provide at least a query, tags, or folder.",
       inputSchema: {
         query: z
           .string()
           .optional()
-          .describe("Words to match in titles, folder paths, and bodies."),
+          .describe("Words or \"phrases\" to look for; common stop words are ignored."),
         tags: tagsInput,
         folder: folderInput,
         recursive: recursiveInput,
@@ -275,7 +350,8 @@ export function registerVaultDocumentTools(server: McpServer): void {
     async ({ query, tags, folder, recursive, scope, limit }, extra) =>
       runTool(async () => {
         const userId = resolveMcpUserId(extra);
-        const terms = parseSearchTerms(query ?? "");
+        const parsed = parseSearchQuery(query ?? "");
+        const terms = parsed.terms;
         const requiredTags = tags ? normalizeTagList(tags) : [];
 
         if (terms.length === 0 && requiredTags.length === 0 && !folder) {
@@ -291,21 +367,28 @@ export function registerVaultDocumentTools(server: McpServer): void {
           candidates.map((document) => document.id),
         );
 
-        const ranked = candidates
-          .flatMap((document) => {
-            if (requiredTags.length > 0) {
-              const documentTags = new Set(tagMap.get(document.id) ?? []);
-              if (!requiredTags.every((tag) => documentTags.has(tag))) return [];
-            }
+        // Tags include folder-inherited ones, so they are both the filter and
+        // the tag field the ranking scores.
+        const searchable = candidates.flatMap((document) => {
+          const documentTags = tagMap.get(document.id) ?? [];
+          if (
+            requiredTags.length > 0 &&
+            !requiredTags.every((tag) => documentTags.includes(tag))
+          ) {
+            return [];
+          }
+          return [{ ...document, tags: documentTags }];
+        });
 
-            const scored = scoreDocument(document, terms);
-            return scored ? [{ document, ...scored }] : [];
-          })
-          // Stable sort keeps the snapshot's newest-first order among ties.
-          .sort((a, b) => b.score - a.score);
+        // Ranked: every term matched first, then partial matches, each by
+        // score; ties keep the snapshot's newest-first order.
+        const ranked = rankDocuments(searchable, terms);
 
         const matches = ranked.slice(0, limit ?? 20).map((match) => ({
-          ...documentSummary(match.document, tagMap.get(match.document.id) ?? []),
+          ...documentSummary(match.document, match.document.tags),
+          ...(terms.length > 0
+            ? { matchedTerms: match.matchedTerms, missedTerms: match.missedTerms }
+            : {}),
           ...(match.hits.length > 0
             ? { hits: match.hits }
             : { preview: documentPreview(match.document.markdown) }),
@@ -313,10 +396,15 @@ export function registerVaultDocumentTools(server: McpServer): void {
 
         return json({
           query: query ?? null,
+          terms: terms.map((term) => term.text),
+          ...(parsed.ignoredTerms.length > 0
+            ? { ignoredTerms: parsed.ignoredTerms }
+            : {}),
           tags: requiredTags,
           folder: folder ?? null,
           scope,
           total: ranked.length,
+          fullMatches: ranked.filter((match) => match.complete).length,
           count: matches.length,
           matches,
         });
@@ -328,12 +416,13 @@ export function registerVaultDocumentTools(server: McpServer): void {
     {
       title: "Get document outline",
       description:
-        "Return a document's location (path, folder), tags, line count, and heading outline (level, text, slug, 1-based line) without its body. Use this to navigate a large document cheaply before reading a section with read_document (by heading, or by startLine/endLine from the outline).",
+        "Return a document's location (path, folder), tags, line count, and heading outline (level, text, slug, 1-based line) without its body. Use this to navigate a large document cheaply before reading a section with read_document (by heading, or by startLine/endLine from the outline). Also lists the documents it links to and that link to it.",
       inputSchema: {
         documentId: z.string().uuid().describe("The document id."),
+        includeLinks: includeLinksInput,
       },
     },
-    async ({ documentId }, extra) =>
+    async ({ documentId, includeLinks }, extra) =>
       runTool(async () => {
         const userId = resolveMcpUserId(extra);
         const document = await getDocumentForUser(userId, documentId);
@@ -346,6 +435,9 @@ export function registerVaultDocumentTools(server: McpServer): void {
           describeDocumentLocation(userId, document),
           listTagsForDocumentIds([document.id]),
         ]);
+        const links = includeLinks
+          ? await linksFor(userId, document, location.path)
+          : null;
 
         return json({
           id: document.id,
@@ -356,6 +448,7 @@ export function registerVaultDocumentTools(server: McpServer): void {
           version: document.updatedAt,
           lineCount: countLines(document.markdown),
           headings: outlineWithLines(document.markdown),
+          ...(links ? { links } : {}),
         });
       }),
   );
@@ -365,7 +458,7 @@ export function registerVaultDocumentTools(server: McpServer): void {
     {
       title: "Read a document",
       description:
-        "Read a document's markdown, with its path (folder + title), tags, and total line count. By default returns the whole body; pass startLine/endLine (1-based, inclusive) or a heading to read only part of it (cheaper for large docs) — the response says which lines were returned. The returned `version` (updatedAt) lets you detect concurrent changes.",
+        "Read a document's markdown, with its path (folder + title), tags, and total line count. By default returns the whole body; pass startLine/endLine (1-based, inclusive) or a heading to read only part of it (cheaper for large docs) — the response says which lines were returned. The returned `version` (updatedAt) lets you detect concurrent changes. Also returns `links`: documents it links to and that link to it.",
       inputSchema: {
         documentId: z.string().uuid().describe("The document id."),
         startLine: z
@@ -386,9 +479,10 @@ export function registerVaultDocumentTools(server: McpServer): void {
           .describe(
             "Return only the section under this heading (matched by text or slug), up to the next same/higher-level heading.",
           ),
+        includeLinks: includeLinksInput,
       },
     },
-    async ({ documentId, startLine, endLine, heading }, extra) =>
+    async ({ documentId, startLine, endLine, heading, includeLinks }, extra) =>
       runTool(async () => {
         const userId = resolveMcpUserId(extra);
         const document = await getDocumentForUser(userId, documentId);
@@ -428,6 +522,10 @@ export function registerVaultDocumentTools(server: McpServer): void {
           describeDocumentLocation(userId, document),
           listTagsForDocumentIds([document.id]),
         ]);
+        // Links come from the whole document, not the returned slice.
+        const links = includeLinks
+          ? await linksFor(userId, document, location.path)
+          : null;
 
         return json({
           id: document.id,
@@ -439,6 +537,7 @@ export function registerVaultDocumentTools(server: McpServer): void {
           lineCount,
           ...(lines ? { lines } : {}),
           markdown: body,
+          ...(links ? { links } : {}),
         });
       }),
   );

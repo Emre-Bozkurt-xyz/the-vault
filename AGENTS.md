@@ -220,6 +220,9 @@ skill is the procedure; in short:
 - Tick or add rows in **`docs/01_PROGRESS_TRACKER.md`**: `[ ]` not started,
   `[~]` in progress (use it for partial work), `[x]` done, `[!]` blocked.
 - If the implementation departs from a plan, update the plan.
+- If the project's status, focus or a decision changed, update its hub note
+  in the user's knowledge base (`.kb/projects/Vault` in their vault, over the
+  Vault MCP tools; plan `docs/30_AGENT_KNOWLEDGE_BASE_PLAN.md`).
 
 Skip all of it for questions, exploration, reverted work and cosmetic edits.
 

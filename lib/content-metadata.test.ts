@@ -16,6 +16,22 @@ describe("frontmatter flow lists", () => {
   });
 });
 
+describe("readFrontmatterStrings", () => {
+  it("reads the named keys as strings and leaves the rest null", async () => {
+    const { readFrontmatterStrings } = await import("@/lib/content-metadata");
+    expect(
+      readFrontmatterStrings('---\ntype: project\nupdated: "2026-12-06"\nstatus: [active, x]\n---\nBody', [
+        "type",
+        "updated",
+        "status",
+        "missing",
+      ]),
+    ).toEqual({ type: "project", updated: "2026-12-06", status: "active", missing: null });
+    expect(readFrontmatterStrings("type: not frontmatter", ["type"])).toEqual({ type: null });
+    expect(readFrontmatterStrings("---\ntype:\n---\n", ["type"])).toEqual({ type: null });
+  });
+});
+
 describe("page icon and cover", () => {
   it("reads them from frontmatter", async () => {
     const { parseDocumentAppearance } = await import("@/lib/content-metadata");

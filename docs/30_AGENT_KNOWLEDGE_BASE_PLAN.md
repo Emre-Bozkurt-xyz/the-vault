@@ -52,19 +52,28 @@ and a `type` in its frontmatter and an `Up:` link to the note that lists it.
 | 1. Pilot content | Done 2026-12-06 | `.kb` created in the user's vault through the MCP tools: README, Index, Capture, a profile, eight project and reference hubs |
 | 2. Hidden folders | Implemented 2026-12-06 | Documents in dot folders are left out of new tab Recent, the new tab search and `/api/content/search` (Ctrl+K) |
 | 3. MCP onboarding | Implemented 2026-12-06 | A "Knowledge base" paragraph in the MCP `instructions` |
-| 4. Links in reads | Not started | `read_document` (or a `get_links` tool) returns outbound links and backlinks with each target's path and summary. `server/backlinks.ts` already computes backlinks for the UI |
-| 5. One-call context | Not started | A tool that returns the Index plus the notes most relevant to a described task |
-| 6. Gardener | Not started | A scheduled agent that files Capture bullets into their notes, fixes dead links and flags contradictions |
-| 7. Better search | Only if needed | See §5 |
+| 4. Links in reads | Implemented 2026-12-06 | `read_document` and `get_outline` return `links` (outbound, backlinks, unresolved; capped at 30 with true totals; `includeLinks: false` skips it). Pure resolver in `lib/mcp/document-links.ts`, limited to the caller's readable snapshot |
+| 5. One-call context | Implemented 2026-12-06 | `get_context` (`lib/mcp/knowledge-base.ts`): README, Index and the notes most relevant to `task`, whole bodies within a `maxChars` budget. Only a root `.kb` folder the caller owns counts |
+| 6. Gardener | Running since 2026-12-06 | A cloud scheduled task (Mon and Thu 08:17 America/Toronto, Sonnet, Vault connector only) that follows the `.kb/Gardener runbook` note and reports in `.kb/Gardener log`. It lives outside this repo; its first run found and fixed one missing `Up:` link |
+| 7. Better search | Implemented 2026-12-06 | `search_documents` is ranked: whole words and word starts, accent-insensitive, field weights, partial matches listed lower with the terms they missed (`rankDocuments` in `lib/mcp/workspace-index.ts`). Semantic search stays parked |
+| 8. Write-back habit | Implemented 2026-12-06 | `update-docs` step 6 and `AGENTS.md` §6: update the project's `.kb` hub when status, focus or a decision changes |
+| 9. Project setup pattern | Proposed 2026-12-06 | The notes `.kb/patterns/New project setup` and `Project setup findings`: a lean docs and agent-contract pattern for new projects. The user has not reviewed it |
 
 ## 5. Observations from the pilot
 
-- `search_documents` is a multi-term AND over substrings. "NDA partner" found
+- `search_documents` was a multi-term AND over substrings (fixed in step 7). "NDA partner" found
   nothing because no note held both words, and "NDA" matched inside
   "Calendar". Summaries and aliases help; ranked or semantic search may be
   needed (step 7).
-- Entering costs three calls today (`list_documents`, README, Index). Step 5
+- Entering cost three calls (`list_documents`, README, Index); `get_context`
   makes it one.
+- A paragraph in the MCP `instructions` was a weak trigger: a claude.ai chat
+  asked "tell me about vault" listed all folders and the newest documents,
+  then read the hub, and never read the README or Index. The instructions now
+  lead with the knowledge base, and `get_context`'s own description says when
+  to call it. Re-test after the deploy.
+- `read_document` now loads the whole readable snapshot to compute backlinks.
+  Fine at tens of documents; revisit (a link index) if a vault grows large.
 - An MCP edit appears in search at once, so agents can write and then find.
 
 ## 6. Open questions

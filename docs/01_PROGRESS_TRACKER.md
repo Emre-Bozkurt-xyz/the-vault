@@ -771,12 +771,14 @@ Plan: `docs/30_AGENT_KNOWLEDGE_BASE_PLAN.md` (2026-12-06). A `.kb` folder in the
 | Status | Task | Notes |
 |---|---|---|
 | [x] | Step 1 - Pilot content | 2026-12-06. Created through the MCP tools in the user's vault: README (rules), Index, Capture, a profile, eight hubs. |
-| [~] | Step 2 - Hidden folders | 2026-12-06. Dot folders left out of new tab Recent, new tab search and Ctrl+K search (`lib/folder-paths.ts`). Unit-tested; browser check and push pending. |
-| [~] | Step 3 - MCP onboarding | 2026-12-06. "Knowledge base" paragraph in `lib/mcp/instructions.ts`. Push pending; then confirm a fresh claude.ai chat finds `.kb` unprompted. |
-| [ ] | Step 4 - Links in reads | Outbound links and backlinks with summaries in `read_document` or a `get_links` tool. |
-| [ ] | Step 5 - One-call context | Index plus the notes most relevant to a described task. |
-| [ ] | Step 6 - Gardener | Scheduled agent that files Capture bullets, fixes dead links, flags contradictions. |
-| [ ] | Step 7 - Better search | Only if lexical search keeps missing (plan §5). |
+| [x] | Step 2 - Hidden folders | 2026-12-06. Dot folders left out of new tab Recent, new tab search and Ctrl+K search (`lib/folder-paths.ts`). Deployed. |
+| [x] | Step 3 - MCP onboarding | 2026-12-06. "Knowledge base" paragraph leads `lib/mcp/instructions.ts` and names `get_context`. |
+| [x] | Step 4 - Links in reads | 2026-12-06. `links` in `read_document` and `get_outline` (`lib/mcp/document-links.ts`). |
+| [x] | Step 5 - One-call context | 2026-12-06. `get_context` (`lib/mcp/knowledge-base.ts`). |
+| [x] | Step 6 - Gardener | 2026-12-06. Cloud scheduled task following the `.kb/Gardener runbook` note; first run succeeded. |
+| [x] | Step 7 - Better search | 2026-12-06. Ranked `search_documents` (`rankDocuments`). Semantic search parked. |
+| [x] | Steps 8-9 - Write-back habit, project setup pattern | 2026-12-06. `update-docs` step 6; `.kb/patterns/New project setup` (proposed, not reviewed by the user). |
+| [ ] | Confirm in real use | A fresh claude.ai chat calls `get_context` unprompted; agents write back without being told. |
 
 ---
 

@@ -126,6 +126,9 @@ distinguishable. Folder arguments everywhere accept an id or a path
 | `create_document` | Optional `folder` (needs folder edit rights; inherited tags synced) |
 | `move_document` / `create_folder` | Filing and folder creation via `server/folders-data.ts` (`moveDocumentToFolderForUser`, `createFolderForUser`), shared with the sidebar actions |
 | `list_extension_actions` | Also returns `disabledExtensions` (installed, off, with their action ids) so an agent can ask the user to enable one |
+| `get_context` | 2026-12-06 (docs/30): the caller's `.kb` knowledge base in one call: README, Index and the notes most relevant to a `task` |
+| `read_document` / `get_outline` | 2026-12-06: also return `links` (outbound, backlinks, unresolved) |
+| `search_documents` | 2026-12-06: ranked, whole words and word starts, partial matches listed lower with `matchedTerms`/`missedTerms` (no longer a strict AND) |
 
 The server also sends MCP `instructions` (`lib/mcp/instructions.ts`) describing
 the find → read → edit workflow and when to use extension actions.

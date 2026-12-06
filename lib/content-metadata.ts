@@ -341,6 +341,27 @@ export function parseDocumentAppearance(markdown: string): DocumentAppearance {
 }
 
 /**
+ * Reads plain top-level frontmatter fields as trimmed strings (a list gives its
+ * first item), null when absent or empty, with the same YAML subset as
+ * {@link parseDocumentMetadata}. For keys it does not model, such as `type`.
+ */
+export function readFrontmatterStrings<K extends string>(
+  markdown: string,
+  keys: readonly K[],
+  maxLength = maxPropertyLength,
+): Record<K, string | null> {
+  const frontmatter = extractFrontmatter(markdown);
+  const fields = frontmatter ? parseSimpleYamlFields(frontmatter) : null;
+  const result = {} as Record<K, string | null>;
+
+  for (const key of keys) {
+    result[key] = fields ? normalizeOptionalString(fields.get(key), maxLength) : null;
+  }
+
+  return result;
+}
+
+/**
  * Sets (or with `null` removes) one top-level frontmatter field, keeping every
  * other line as written; adds a frontmatter block when there is none and drops
  * one left empty.

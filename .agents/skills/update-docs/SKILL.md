@@ -84,5 +84,12 @@ across several rows.
 5. Keep §19 Next Best Tasks and the §1 status table current if your work
    changed what is next or an area's state.
 
+6. **If the project's status, current focus or a decision changed,** update
+   Vault's hub note in the user's knowledge base: the note `.kb/projects/Vault`
+   in their vault, through the Vault MCP tools (`.kb/README` there has the
+   rules). The hub holds a few lines and points back at these docs; never
+   copy them into it. If the Vault tools are not available in your session,
+   skip this and say so in your summary.
+
 Use absolute dates, never "recently" or "now". Prefer extending existing
 sections over adding new ones.
