@@ -1,7 +1,6 @@
 "use client";
 
 import { useState } from "react";
-import { useRouter } from "next/navigation";
 import { Trash2 } from "lucide-react";
 
 import { archiveDocumentAction } from "@/server/documents";
@@ -12,9 +11,9 @@ import {
   useConfirmMoveToBin,
 } from "@/components/workspace/move-to-bin-preference";
 import { dispatchWorkspaceDocumentRemoved } from "@/components/workspace/workspace-events";
+import { publishLocalLiveEvent } from "@/lib/live/bus";
 
 export function DocumentArchiveForm({ documentId }: { documentId: string }) {
-  const router = useRouter();
   const [confirming, setConfirming] = useState(false);
   const confirmMoveToBin = useConfirmMoveToBin();
 
@@ -29,9 +28,9 @@ export function DocumentArchiveForm({ documentId }: { documentId: string }) {
 
     void archiveDocumentAction(documentId).then((result) => {
       if (!result.ok) {
-        // The optimistic removal already happened; resync from the server so the
+        // The optimistic removal already happened; refetch the document so the
         // still-active document reappears in the file tree.
-        router.refresh();
+        publishLocalLiveEvent("docs", [documentId]);
       }
     });
   }

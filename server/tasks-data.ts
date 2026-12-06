@@ -29,7 +29,7 @@ import type { TextEdit } from "@/lib/tasks/edit";
 import { listAccessibleFoldersForUser } from "@/server/folders-data";
 import { parseTasks, type TaskPriority, type TaskStatus } from "@/lib/tasks/parse";
 import { createDocumentForUser } from "@/server/documents-data";
-import { notifyTaskSourceChanged } from "@/server/task-events";
+import { publishLiveEvent } from "@/server/live-events";
 import { getUserExtensionSetting, upsertUserExtensionSettings } from "@/server/user-settings";
 
 /**
@@ -436,6 +436,8 @@ async function resolveDailyNoteDocument(userId: string, day: string): Promise<st
     const [created] = await tx.insert(documents).values({ ownerId: userId, title: day })
       .returning({ id: documents.id });
     await tx.insert(documentPermissions).values({ documentId: created.id, userId, role: "owner" });
+    // Delivered on commit: the file tree gains the new daily note.
+    await publishLiveEvent({ topic: "docs", ids: [created.id] }, tx);
     return created.id;
   });
 }
@@ -870,7 +872,7 @@ async function reindexAfterWrite(documentId: string, markdown: string) {
 
   // The index already holds the new text, so other tabs and devices can
   // refetch now rather than after the collab server's debounced store.
-  await notifyTaskSourceChanged(documentId);
+  await publishLiveEvent({ topic: "tasks", ids: [documentId] });
 }
 
 export type PageTask = AgendaTask & {

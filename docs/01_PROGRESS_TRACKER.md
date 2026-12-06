@@ -748,6 +748,22 @@ Plan: `docs/27_DESKTOP_APP_PLAN.md` (2026-12-01). A Tauri v2 shell that loads th
 
 ---
 
+## Phase 30 - Live Updates
+
+Plan: `docs/29_LIVE_UPDATES_PLAN.md` (2026-12-05). One event bus (Postgres `vault_events` → `/api/events` SSE → client bus → TanStack Query), id-only notices, granular refetch.
+
+| Status | Task | Notes |
+|---|---|---|
+| [x] | Step 1 - Server bus | 2026-12-05. `server/live-events.ts`, `server/live-audience.ts`, `lib/live/wire.ts`, `/api/events`; tasks moved onto it; collab server publishes `tasks` and throttled `docs`; old task-only pipe removed. Integration-tested against Postgres. |
+| [x] | Step 2 - Client bus and query layer | 2026-12-05. `lib/live/bus.ts`, bindings, `LiveProvider` (TanStack Query v5); asset and task window events routed through the bus. |
+| [x] | Step 3 - Live file tree | 2026-12-05. Publishes from every document/folder/share/group write (revocations pass the pre-write audience), `/api/workspace/tree` + `/items`, normalized tree cache, `router.refresh()` gone from tree writes, live background-tab titles. |
+| [x] | Step 4 - Live assets | 2026-12-05. Every asset write publishes to its owner (`server/asset-live.ts`); panel, library and Bin on TanStack Query. |
+| [x] | Step 5 - Friends, settings, public gallery | 2026-12-05. `friends`/`settings` notices, settings applied in other tabs (theme, keybindings, extensions, forms), live public-document list in the gallery/search panels and `/gallery`. |
+| [x] | Browser check and e2e | `npm run test:e2e`: 107 passed, 1 skipped. New `e2e/live-updates.spec.ts` (3 tests): tree create/rename/delete, share and revoke reaching a second user, no fetch for a notice outside the audience. |
+| [ ] | Follow-ups | Plan §5. |
+
+---
+
 ## Live Mode UX Pass
 
 | Status | Task | Notes |

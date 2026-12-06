@@ -21,6 +21,7 @@ import {
 
 import { DocumentCanvas } from "@/components/markdown/DocumentCanvas";
 import { closeWorkspaceSettings } from "@/components/settings/SettingsModalController";
+import { useServerSyncedState } from "@/components/settings/use-server-synced-state";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import type { SnippetDiagnostic } from "@/lib/snippets/compile";
@@ -94,8 +95,8 @@ export function SnippetsSettingsSection({
   layout = "modal",
   initialEditing = null,
 }: SnippetsSettingsSectionProps) {
-  const [snippets, setSnippets] = useState(initialSnippets);
-  const [applyStyling, setApplyStyling] = useState(initialApplyAuthorStyling);
+  const [snippets, setSnippets] = useServerSyncedState(initialSnippets);
+  const [applyStyling, setApplyStyling] = useServerSyncedState(initialApplyAuthorStyling);
   const [editing, setEditingState] = useState<SnippetDetail | null>(initialEditing);
 
   // On the tab, the open snippet lives in the URL so a reload or a reopened
@@ -116,7 +117,7 @@ export function SnippetsSettingsSection({
   const refresh = useCallback(async () => {
     const rows = await listSnippetsAction();
     setSnippets(rows);
-  }, []);
+  }, [setSnippets]);
 
   // The settings modal is server-rendered once and reused; re-sync on mount so
   // reopening the panel reflects snippets created earlier without a page reload.

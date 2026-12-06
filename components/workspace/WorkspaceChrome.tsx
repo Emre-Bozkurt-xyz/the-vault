@@ -7,12 +7,28 @@ import {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
   type ReactNode,
 } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 
-import { buildDocumentFolderPaths } from "@/lib/folder-paths";
+import { liveKeys } from "@/lib/live/query-keys";
+import {
+  deriveDocumentFolderPaths,
+  deriveDocumentIcons,
+  deriveDocumentTitles,
+  deriveWorkspaceTreeLists,
+  normalizeWorkspaceTree,
+  patchWorkspaceTreeDocument,
+  replaceWorkspaceTree,
+  type WorkspaceTree,
+} from "@/lib/live/workspace-tree";
+import {
+  fetchWorkspaceTree,
+  updateCachedWorkspaceTree,
+} from "@/lib/live/workspace-tree-sync";
 import { subscribeToWorkspaceNavigation } from "@/lib/workspace-navigation";
 import { WorkspaceDocsPanel } from "@/components/workspace/WorkspaceDocsPanel";
 import { WorkspaceFileBrowser } from "@/components/workspace/WorkspaceFileBrowser";
@@ -22,10 +38,7 @@ import { WorkspaceTasksPanel } from "@/components/workspace/WorkspaceTasksPanel"
 import { WorkspaceAdminPanel } from "@/components/workspace/WorkspaceAdminPanel";
 import { WorkspaceAssetsPanel } from "@/components/workspace/WorkspaceAssetsPanel";
 import { VaultWorkspaceShell } from "@/components/workspace/VaultWorkspaceShell";
-import {
-  subscribeToWorkspaceDocumentChanges,
-  subscribeToWorkspaceDocumentRemovals,
-} from "@/components/workspace/workspace-events";
+import { subscribeToWorkspaceDocumentChanges } from "@/components/workspace/workspace-events";
 import type {
   ActiveDocumentCommandContext,
   WorkspaceArchivedItem,
@@ -150,7 +163,8 @@ export function WorkspaceChrome({
   const [recentPages, setRecentPages] = useState<WorkspacePageDescriptor[]>(
     () => seedRecentPages(workspace.tabs),
   );
-  const [workspaceState, setWorkspaceState] = useState(workspace);
+  const tree = useLiveWorkspaceTree(workspace);
+  const lists = useMemo(() => deriveWorkspaceTreeLists(tree), [tree]);
 
   // The command palette shows these on an empty query. Each navigation moves its
   // page to the front, so the list reflects last-opened order within the session
@@ -170,46 +184,38 @@ export function WorkspaceChrome({
   // lookup so a document reached through a shared folder still shows where it
   // lives; a folder the viewer cannot see contributes nothing (see
   // `buildDocumentFolderPaths`).
+  const { owned, shared, folders, sharedFolders } = lists;
   const folderPathByHref = useMemo(
-    () =>
-      buildDocumentFolderPaths(
-        [...workspaceState.folders, ...workspaceState.sharedFolders],
-        [...workspaceState.owned, ...workspaceState.shared],
-      ),
-    [
-      workspaceState.folders,
-      workspaceState.sharedFolders,
-      workspaceState.owned,
-      workspaceState.shared,
-    ],
+    () => deriveDocumentFolderPaths({ owned, shared, folders, sharedFolders }),
+    [owned, shared, folders, sharedFolders],
   );
+  const iconByHref = useMemo(() => deriveDocumentIcons({ owned, shared }), [owned, shared]);
+  const titleByHref = useMemo(() => deriveDocumentTitles({ owned, shared }), [owned, shared]);
 
-  const iconByHref = useMemo(() => {
-    const icons = new Map<string, string>();
-    for (const doc of [...workspaceState.owned, ...workspaceState.shared]) {
-      if (doc.icon) icons.set(doc.href.split("?")[0] ?? doc.href, doc.icon);
-    }
-    return icons;
-  }, [workspaceState.owned, workspaceState.shared]);
-
-  useEffect(() => {
-    setWorkspaceState(workspace);
-  }, [workspace]);
-
-  const upsertDocument = useMemo(
-    () => (document: WorkspaceDocumentItem) => {
-      setWorkspaceState((current) => applyDocumentChange(current, {
-        ...document,
-        updatedAt: document.updatedAt.toISOString(),
-      }));
+  const queryClient = useQueryClient();
+  // The open page announcing its document (`WorkspacePageRegistration`): a
+  // local patch, which a newer server read always wins over.
+  const upsertDocument = useCallback(
+    (document: WorkspaceDocumentItem) => {
+      updateCachedWorkspaceTree(queryClient, (current) =>
+        patchWorkspaceTreeDocument(current, {
+          id: document.id,
+          title: document.title,
+          updatedAt: document.updatedAt,
+          visibility: document.visibility,
+          role: document.role,
+          folderId: document.folderId,
+          icon: document.icon,
+        }),
+      );
     },
-    [],
+    [queryClient],
   );
 
+  // The tree cache itself is patched by the live tree binding
+  // (`lib/live/bindings/tree.ts`); this only retitles the active page.
   useEffect(() => {
     return subscribeToWorkspaceDocumentChanges((detail) => {
-      setWorkspaceState((current) => applyDocumentChange(current, detail));
-
       const detailHref = detail.href?.split("?")[0];
 
       if (detailHref && detailHref === baseCurrentHref && detail.title) {
@@ -222,12 +228,6 @@ export function WorkspaceChrome({
     });
   }, [baseCurrentHref, currentHref]);
 
-  useEffect(() => {
-    return subscribeToWorkspaceDocumentRemovals(({ id }) => {
-      setWorkspaceState((current) => removeDocumentFromWorkspace(current, id));
-    });
-  }, []);
-
   const contextValue = useMemo(
     () => ({
       setActivePage: handleSetActivePage,
@@ -237,8 +237,8 @@ export function WorkspaceChrome({
       setActiveDocument,
       recentPages,
       isAdmin,
-      tasksEnabled: workspaceState.tasksEnabled,
-      confirmMoveToBin: workspaceState.confirmMoveToBin,
+      tasksEnabled: workspace.tasksEnabled,
+      confirmMoveToBin: workspace.confirmMoveToBin,
     }),
     [
       handleSetActivePage,
@@ -247,8 +247,8 @@ export function WorkspaceChrome({
       activeDocument,
       recentPages,
       isAdmin,
-      workspaceState.tasksEnabled,
-      workspaceState.confirmMoveToBin,
+      workspace.tasksEnabled,
+      workspace.confirmMoveToBin,
     ],
   );
 
@@ -262,41 +262,42 @@ export function WorkspaceChrome({
         initialTabs={workspace.tabs}
         folderPathByHref={folderPathByHref}
         iconByHref={iconByHref}
+        titleByHref={titleByHref}
         contentClassName="max-w-none px-0 py-0 md:px-0 md:py-0"
         filePanel={
           <WorkspaceFileBrowser
-            owned={workspaceState.owned}
-            shared={workspaceState.shared}
-            published={workspaceState.published}
-            archived={workspaceState.archived}
-            binRetentionDays={workspaceState.binRetentionDays}
-            folders={workspaceState.folders}
-            sharedFolders={workspaceState.sharedFolders}
-            services={workspaceState.services}
-            pinnedDocumentIds={workspaceState.pinnedDocumentIds}
+            owned={lists.owned}
+            shared={lists.shared}
+            published={lists.published}
+            archived={lists.archived}
+            binRetentionDays={workspace.binRetentionDays}
+            folders={lists.folders}
+            sharedFolders={lists.sharedFolders}
+            services={lists.services}
+            pinnedDocumentIds={lists.pinnedDocumentIds}
             activeHref={currentHref.split("?")[0]}
           />
         }
         docsPanel={
           <WorkspaceDocsPanel
-            docs={workspaceState.guideGroups}
+            docs={workspace.guideGroups}
           />
         }
         searchPanel={
           <WorkspaceSearchPanel
-            owned={workspaceState.owned}
-            shared={workspaceState.shared}
-            publicDocuments={workspaceState.publicDocuments}
-            guideGroups={workspaceState.guideGroups}
+            owned={lists.owned}
+            shared={lists.shared}
+            publicDocuments={workspace.publicDocuments}
+            guideGroups={workspace.guideGroups}
           />
         }
         galleryPanel={
           <WorkspaceGalleryPanel
-            publicDocuments={workspaceState.publicDocuments}
+            publicDocuments={workspace.publicDocuments}
           />
         }
         assetsPanel={<WorkspaceAssetsPanel />}
-        tasksEnabled={workspaceState.tasksEnabled}
+        tasksEnabled={workspace.tasksEnabled}
         tasksPanel={<WorkspaceTasksPanel />}
         adminPanel={<WorkspaceAdminPanel isAdmin={isAdmin} />}
         rightPanel={rightPanelState.panel}
@@ -305,9 +306,37 @@ export function WorkspaceChrome({
       >
         {children}
       </VaultWorkspaceShell>
-      <NewDocumentDialog folders={workspaceState.folders} documents={workspaceState.owned} />
+      <NewDocumentDialog folders={lists.folders} documents={lists.owned} />
     </WorkspaceChromeContext.Provider>
   );
+}
+
+/**
+ * The live file tree (docs/29_LIVE_UPDATES_PLAN.md §2.5): the TanStack cache
+ * under `liveKeys.workspaceTree()`, seeded from the layout's server-rendered
+ * snapshot so the first paint needs no fetch, kept current by the tree
+ * binding. A newer snapshot (the layout re-rendered by a server action's
+ * revalidation or `router.refresh()`) is merged in as a whole-tree resync.
+ */
+function useLiveWorkspaceTree(snapshot: WorkspaceChromeData): WorkspaceTree {
+  const queryClient = useQueryClient();
+  const [initialTree] = useState(() => normalizeWorkspaceTree(snapshot));
+  const { data } = useQuery({
+    queryKey: liveKeys.workspaceTree(),
+    queryFn: () => fetchWorkspaceTree(queryClient),
+    initialData: initialTree,
+  });
+
+  const seededFrom = useRef(snapshot);
+  useEffect(() => {
+    if (seededFrom.current === snapshot) return;
+    seededFrom.current = snapshot;
+    queryClient.setQueryData<WorkspaceTree>(liveKeys.workspaceTree(), (current) =>
+      replaceWorkspaceTree(current, normalizeWorkspaceTree(snapshot)),
+    );
+  }, [queryClient, snapshot]);
+
+  return data;
 }
 
 export function WorkspacePageRegistration({
@@ -395,165 +424,6 @@ function dedupePagesByHref(
   }
 
   return next;
-}
-
-function applyDocumentChange(
-  workspace: WorkspaceChromeData,
-  detail: {
-    id: string;
-    title?: string;
-    href?: string;
-    updatedAt?: string;
-    visibility?: "private" | "public";
-    role?: "owner" | "editor" | "viewer";
-    folderId?: string | null;
-    icon?: string | null;
-  },
-): WorkspaceChromeData {
-  const updateList = (items: WorkspaceDocumentItem[]) => {
-    let found = false;
-    let changed = false;
-    const nextItems = items.map((item) => {
-      if (item.id !== detail.id) {
-        return item;
-      }
-
-      found = true;
-      const merged = mergeDocumentItem(item, detail);
-      if (sameDocumentItem(item, merged)) {
-        return item;
-      }
-      changed = true;
-      return merged;
-    });
-
-    return { items: changed ? nextItems : items, found, changed };
-  };
-  const owned = updateList(workspace.owned);
-  const shared = updateList(workspace.shared);
-
-  // Every opened document re-announces itself; when nothing about it changed,
-  // keep the same lists so the side panels and tab paths do not rebuild.
-  if ((owned.found || shared.found) && !owned.changed && !shared.changed) {
-    return workspace;
-  }
-  const shouldBeOwned = detail.role === "owner" || (!owned.found && !shared.found);
-  const shouldBeShared =
-    detail.role === "editor" || detail.role === "viewer" || shared.found;
-  let nextOwned = owned.items;
-  let nextShared = shared.items;
-
-  if (!owned.found && !shared.found) {
-    const item = createDocumentItemFromChange(detail);
-
-    if (shouldBeShared && !shouldBeOwned) {
-      nextShared = [item, ...nextShared];
-    } else {
-      nextOwned = [item, ...nextOwned];
-    }
-  }
-
-  nextOwned = sortDocumentsByUpdatedAt(nextOwned);
-  nextShared = sortDocumentsByUpdatedAt(nextShared);
-
-  return {
-    ...workspace,
-    owned: nextOwned,
-    shared: nextShared,
-    published: nextOwned.filter(
-      (document) =>
-        document.visibility === "public" && document.role === "owner",
-    ),
-  };
-}
-
-function removeDocumentFromWorkspace(
-  workspace: WorkspaceChromeData,
-  documentId: string,
-): WorkspaceChromeData {
-  const removedOwned = workspace.owned.find((item) => item.id === documentId);
-  const owned = workspace.owned.filter((item) => item.id !== documentId);
-  const shared = workspace.shared.filter((item) => item.id !== documentId);
-
-  // Archiving an owned document moves it into the Bin; reflect that optimistically
-  // so the section updates without a round-trip (a reload reconciles from server).
-  const archived =
-    removedOwned && !workspace.archived.some((item) => item.id === documentId)
-      ? [
-          { id: removedOwned.id, title: removedOwned.title, deletedAt: new Date() },
-          ...workspace.archived,
-        ]
-      : workspace.archived;
-
-  return {
-    ...workspace,
-    owned,
-    shared,
-    archived,
-    published: workspace.published.filter((item) => item.id !== documentId),
-  };
-}
-
-function sameDocumentItem(a: WorkspaceDocumentItem, b: WorkspaceDocumentItem) {
-  return (
-    a.title === b.title &&
-    a.href === b.href &&
-    new Date(a.updatedAt).getTime() === new Date(b.updatedAt).getTime() &&
-    a.visibility === b.visibility &&
-    a.role === b.role &&
-    a.folderId === b.folderId &&
-    a.icon === b.icon
-  );
-}
-
-function mergeDocumentItem(
-  item: WorkspaceDocumentItem,
-  detail: {
-    title?: string;
-    href?: string;
-    updatedAt?: string;
-    visibility?: "private" | "public";
-    role?: "owner" | "editor" | "viewer";
-    folderId?: string | null;
-    icon?: string | null;
-  },
-): WorkspaceDocumentItem {
-  return {
-    ...item,
-    title: detail.title ?? item.title,
-    href: detail.href ?? item.href,
-    updatedAt: detail.updatedAt ? new Date(detail.updatedAt) : item.updatedAt,
-    visibility: detail.visibility ?? item.visibility,
-    role: detail.role ?? item.role,
-    folderId: detail.folderId !== undefined ? detail.folderId : item.folderId,
-    icon: detail.icon !== undefined ? detail.icon : item.icon,
-  };
-}
-
-function createDocumentItemFromChange(detail: {
-  id: string;
-  title?: string;
-  href?: string;
-  updatedAt?: string;
-  visibility?: "private" | "public";
-  role?: "owner" | "editor" | "viewer";
-  folderId?: string | null;
-  icon?: string | null;
-}): WorkspaceDocumentItem {
-  return {
-    id: detail.id,
-    title: detail.title?.trim() || "Untitled document",
-    href: detail.href ?? `/docs/${detail.id}`,
-    updatedAt: detail.updatedAt ? new Date(detail.updatedAt) : new Date(),
-    visibility: detail.visibility ?? "private",
-    role: detail.role ?? "owner",
-    folderId: detail.folderId ?? null,
-    icon: detail.icon ?? null,
-  };
-}
-
-function sortDocumentsByUpdatedAt(items: WorkspaceDocumentItem[]) {
-  return [...items].sort((a, b) => b.updatedAt.getTime() - a.updatedAt.getTime());
 }
 
 function inferWorkspacePage(

@@ -53,6 +53,7 @@ import { getUploadLimits } from "@/server/deployment-settings";
 import { effectiveStorageQuotaSql, effectiveUnrestrictedUploadsSql } from "@/server/user-tiers";
 import { getAssetContentStats } from "@/server/content-interactions";
 import { deleteRenditionObjects, scheduleRenditionsAfterUpload } from "@/server/asset-renditions";
+import { publishAssetsChanged } from "@/server/asset-live";
 
 const ALLOWED_MIME_TYPES: Record<string, { kind: AssetKind; extension: string }> = {
   "image/png": { kind: "image", extension: "png" },
@@ -460,6 +461,8 @@ export async function createUploadedAsset(input: {
     await releaseUserStorage(input.userId, buffer.byteLength).catch(() => undefined);
     throw error;
   }
+
+  await publishAssetsChanged({ ownerIds: [input.userId], ids: [assetId] });
 
   return {
     id: assetId,
@@ -972,6 +975,13 @@ export async function updateAssetForUser(input: {
     throw new AssetError("Display name is required.", 400, "DISPLAY_NAME_REQUIRED");
   }
 
+  // Whether the gallery listed it before this save (it must hear if it stops).
+  const [before] = await db
+    .select({ visibility: assets.visibility })
+    .from(assets)
+    .where(and(eq(assets.id, input.assetId), eq(assets.ownerId, input.userId)))
+    .limit(1);
+
   const [asset] = await db
     .update(assets)
     .set({
@@ -1014,6 +1024,13 @@ export async function updateAssetForUser(input: {
       tags: input.tags,
     });
   }
+
+  await publishAssetsChanged({
+    ownerIds: [input.userId],
+    ids: [asset.id],
+    publicIds:
+      asset.visibility === "public" || before?.visibility === "public" ? [asset.id] : [],
+  });
 
   return {
     ...asset,
@@ -1102,7 +1119,7 @@ export async function trashAssetsForUser(input: { userId: string; assetIds: stri
   if (input.assetIds.length === 0) return [];
   const now = new Date();
 
-  return db
+  const rows = await db
     .update(assets)
     .set({ status: "trashed", trashedAt: now, updatedAt: now })
     .where(
@@ -1113,14 +1130,17 @@ export async function trashAssetsForUser(input: { userId: string; assetIds: stri
         isNull(assets.deletedAt),
       ),
     )
-    .returning({ id: assets.id, trashedAt: assets.trashedAt });
+    .returning({ id: assets.id, trashedAt: assets.trashedAt, visibility: assets.visibility });
+
+  await publishLifecycleChange(input.userId, rows);
+  return rows.map(({ id, trashedAt }) => ({ id, trashedAt }));
 }
 
 /** Takes the user's assets back out of the Bin. No quota change: binned bytes still counted. */
 export async function restoreAssetsForUser(input: { userId: string; assetIds: string[] }) {
   if (input.assetIds.length === 0) return [];
 
-  return db
+  const rows = await db
     .update(assets)
     .set({
       status: "ready",
@@ -1139,7 +1159,23 @@ export async function restoreAssetsForUser(input: { userId: string; assetIds: st
         isNull(assets.trashedViaFolderId),
       ),
     )
-    .returning({ id: assets.id });
+    .returning({ id: assets.id, visibility: assets.visibility });
+
+  await publishLifecycleChange(input.userId, rows);
+  return rows.map(({ id }) => ({ id }));
+}
+
+/** Binning or restoring changes the owner's views, and the gallery's for public assets. */
+async function publishLifecycleChange(
+  ownerId: string,
+  rows: { id: string; visibility: "private" | "public" }[],
+) {
+  if (rows.length === 0) return;
+  await publishAssetsChanged({
+    ownerIds: [ownerId],
+    ids: rows.map((row) => row.id),
+    publicIds: rows.filter((row) => row.visibility === "public").map((row) => row.id),
+  });
 }
 
 /** "Delete forever" from the Bin. Only binned assets are affected. */
@@ -1272,6 +1308,16 @@ async function permanentlyDeleteAssets(
     return rows;
   });
 
+  if (deleted.length > 0) {
+    // Owner and system deletes only take binned assets, which the gallery
+    // already stopped listing; an admin may delete a live public one.
+    await publishAssetsChanged({
+      ownerIds: deleted.map((row) => row.ownerId),
+      ids: deleted.map((row) => row.id),
+      publicIds: actor === "admin" ? deleted.map((row) => row.id) : [],
+    });
+  }
+
   for (let index = 0; index < deleted.length; index += OBJECT_DELETE_CONCURRENCY) {
     const batch = deleted.slice(index, index + OBJECT_DELETE_CONCURRENCY);
     const settled = await Promise.allSettled(
@@ -1375,6 +1421,9 @@ export async function recalculateUserStorage(userId: string) {
     .update(users)
     .set({ storageUsedBytes: total, updatedAt: new Date() })
     .where(eq(users.id, userId));
+
+  // The storage meter in the owner's asset views.
+  await publishAssetsChanged({ ownerIds: [userId] });
 
   return total;
 }

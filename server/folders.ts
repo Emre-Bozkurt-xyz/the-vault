@@ -29,6 +29,11 @@ import {
   resyncDocumentTags,
 } from "@/server/folders-data";
 import { notifyCollabAccessChanged } from "@/server/collab-access-events";
+import {
+  folderAudienceBefore,
+  publishDocumentsChanged,
+  publishFoldersChanged,
+} from "@/server/workspace-tree-live";
 
 const folderIdSchema = z.string().uuid();
 const folderNameSchema = z.string().trim().min(1, "Name is required").max(120);
@@ -56,10 +61,28 @@ const optionalFolderIdSchema = z
   .union([folderIdSchema, z.literal(""), z.null(), z.undefined()])
   .transform((value) => (value ? value : null));
 
+/**
+ * Re-renders the workspace for a change the open page shows itself (a
+ * document's folder breadcrumb, its inherited tags). The file tree does not
+ * need it: it hears every folder write live (docs/29_LIVE_UPDATES_PLAN.md).
+ */
 function revalidateWorkspace() {
-  // The folder tree lives in the workspace layout, which wraps every workspace
-  // route, so revalidate the whole layout to refresh the sidebar everywhere.
   revalidatePath("/", "layout");
+}
+
+/**
+ * Tells the live file tree that a folder's subtree changed for everyone who
+ * can see it, plus `users` (who could until now): the folders themselves and
+ * the documents filed in them, whose inherited role and "via" folder follow
+ * the folder.
+ */
+async function publishFolderSubtreeChanged(
+  folderIds: string[],
+  users: readonly string[] = [],
+) {
+  const documentIds = await listDocumentIdsUnderFolders(folderIds);
+  await publishFoldersChanged(folderIds, { users });
+  await publishDocumentsChanged(documentIds, { users });
 }
 
 /**
@@ -111,16 +134,18 @@ async function requireOwnedFolder(userId: string, folderId: string) {
   return folder;
 }
 
-export async function createFolderAction(formData: FormData) {
+export async function createFolderAction(formData: FormData): Promise<{ id: string }> {
   const user = await requireActiveUser();
   const name = folderNameSchema.parse(formData.get("name"));
   const parentId = optionalFolderIdSchema.parse(formData.get("parentId"));
+  const created = await createFolderForUser(user.id, { name, parentId });
 
-  if (!(await createFolderForUser(user.id, { name, parentId }))) {
+  if (!created) {
     notFound();
   }
 
-  revalidateWorkspace();
+  // The file tree hears about it live; the caller shows it at once.
+  return created;
 }
 
 export async function renameFolderAction(formData: FormData) {
@@ -135,6 +160,8 @@ export async function renameFolderAction(formData: FormData) {
     .set({ name, updatedAt: sql`now()` })
     .where(and(eq(folders.id, folderId), eq(folders.ownerId, user.id)));
 
+  // Shared documents beneath carry the name of the folder they came through.
+  await publishFolderSubtreeChanged(await collectFolderSubtree(user.id, folderId));
   revalidateWorkspace();
 }
 
@@ -155,6 +182,9 @@ export async function deleteFolderAction(formData: FormData) {
   // Collected before the unfiling, because afterwards these documents have no
   // folder to look them up by.
   const unfiledDocumentIds = await listDocumentIdsUnderFolders(subtree);
+  // Everyone who reaches the subtree now; afterwards the resolver finds only
+  // the deleted folders' owner and the unfiled documents' own people.
+  const audience = await folderAudienceBefore(subtree);
 
   await db.transaction(async (tx) => {
     await tx
@@ -170,6 +200,8 @@ export async function deleteFolderAction(formData: FormData) {
 
   // Unfiled documents lose the access the folder's collaborators inherited.
   await notifyCollabAccessChanged({ documentIds: unfiledDocumentIds });
+  await publishFoldersChanged(subtree, { users: audience });
+  await publishDocumentsChanged(unfiledDocumentIds, { users: audience });
   // Unfiled documents keep their own frontmatter tags and lose the folder's.
   await resyncDocumentTags(unfiledDocumentIds);
 
@@ -195,6 +227,9 @@ export async function moveFolderAction(formData: FormData) {
     }
   }
 
+  // Holders of a share on the old ancestor chain lose the subtree.
+  const audience = await folderAudienceBefore([folderId]);
+
   await db
     .update(folders)
     .set({ parentId, updatedAt: sql`now()` })
@@ -202,10 +237,11 @@ export async function moveFolderAction(formData: FormData) {
 
   // The subtree now sits under a different ancestor chain, so everything in it
   // inherits a different tag set, and different folder collaborators.
-  const movedDocumentIds = await listDocumentIdsUnderFolders(
-    await collectFolderSubtree(user.id, folderId),
-  );
+  const movedFolderIds = await collectFolderSubtree(user.id, folderId);
+  const movedDocumentIds = await listDocumentIdsUnderFolders(movedFolderIds);
   await notifyCollabAccessChanged({ documentIds: movedDocumentIds });
+  await publishFoldersChanged(movedFolderIds, { users: audience });
+  await publishDocumentsChanged(movedDocumentIds, { users: audience });
   await resyncDocumentTags(movedDocumentIds);
 
   revalidateWorkspace();
@@ -304,7 +340,10 @@ export async function shareFolderAction(formData: FormData) {
       set: { role: input.role, updatedAt: sql`now()` },
     });
 
-  revalidateWorkspace();
+  await publishFolderSubtreeChanged(
+    await collectFolderSubtree(user.id, input.folderId),
+    [targetUser.id],
+  );
 }
 
 export async function updateFolderCollaboratorRoleAction(formData: FormData) {
@@ -328,7 +367,10 @@ export async function updateFolderCollaboratorRoleAction(formData: FormData) {
     );
 
   await notifyCollabAccessChanged({ userId: input.userId });
-  revalidateWorkspace();
+  await publishFolderSubtreeChanged(
+    await collectFolderSubtree(user.id, input.folderId),
+    [input.userId],
+  );
 }
 
 export async function removeFolderCollaboratorAction(formData: FormData) {
@@ -350,7 +392,11 @@ export async function removeFolderCollaboratorAction(formData: FormData) {
     );
 
   await notifyCollabAccessChanged({ userId: input.userId });
-  revalidateWorkspace();
+  // The resolver runs after the delete and no longer finds them: name them.
+  await publishFolderSubtreeChanged(
+    await collectFolderSubtree(user.id, input.folderId),
+    [input.userId],
+  );
 }
 
 /**

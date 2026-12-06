@@ -1,5 +1,14 @@
 import type { WorkspaceDocumentItem } from "@/components/workspace/workspace-types";
 
+/*
+ * This tab's optimistic document changes. The live file tree
+ * (`lib/live/bindings/tree.ts`) patches its query cache from these at once —
+ * a title typed in the editor, a rename or Move to Bin in the Files panel, a
+ * document just created — and the server's live notice for the write then
+ * reconciles it (docs/29_LIVE_UPDATES_PLAN.md §2.1). Tabs, open editors and
+ * task views listen too.
+ */
+
 export const workspaceDocumentChangedEvent = "vault:workspace-document-changed";
 export const workspaceDocumentRemovedEvent = "vault:workspace-document-removed";
 

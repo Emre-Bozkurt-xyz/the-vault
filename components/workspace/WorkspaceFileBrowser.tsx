@@ -82,6 +82,7 @@ import {
 import { cn } from "@/lib/utils";
 import { NavPendingMarker, navPendingRowClass } from "@/components/workspace/NavPendingMarker";
 import { showWorkspaceToast } from "@/lib/workspace-toast";
+import { publishLocalLiveEvent } from "@/lib/live/bus";
 import { setPinnedDocumentsAction } from "@/server/user-settings-actions";
 import { hasNewDocumentDialog, openNewDocumentDialog } from "@/lib/new-document-events";
 import type {
@@ -313,12 +314,14 @@ export function WorkspaceFileBrowser({
     if (parentId) {
       expandFolder(parentId);
     }
-    runAction(() => {
+    startTransition(async () => {
       const fd = new FormData();
       fd.set("name", trimmed);
       fd.set("parentId", parentId ?? "");
-      return fd;
-    }, createFolderAction);
+      const created = await createFolderAction(fd);
+      // Show it now; the server's live notice reaches every other tab.
+      if (created) publishLocalLiveEvent("folders", [created.id]);
+    });
   }
 
   function renameFolder(folderId: string, name: string) {
@@ -399,7 +402,8 @@ export function WorkspaceFileBrowser({
     dispatchWorkspaceDocumentRemoved({ id: doc.id });
     void archiveDocumentAction(doc.id).then((result) => {
       if (!result.ok) {
-        router.refresh();
+        // Undo the optimistic Bin move: refetch the document as it really is.
+        publishLocalLiveEvent("docs", [doc.id]);
       }
     });
   }
@@ -1239,7 +1243,6 @@ function BinSection({
   items: WorkspaceArchivedItem[];
   retentionDays: number | null;
 }) {
-  const router = useRouter();
   const [open, setOpen] = useState(false);
   const [isPending, startTransition] = useTransition();
 
@@ -1248,8 +1251,9 @@ function BinSection({
       const fd = new FormData();
       fd.set("documentId", documentId);
       await restoreArchivedDocumentAction(fd);
-      // Re-pull getWorkspaceData so the doc leaves the Bin and returns to Files.
-      router.refresh();
+      // Refetch just this document, so it leaves the Bin and returns to Files
+      // now; the server's live notice confirms it in every other tab.
+      publishLocalLiveEvent("docs", [documentId]);
     });
   }
 

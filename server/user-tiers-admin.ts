@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { z } from "zod";
 
+import { publishAssetsChanged } from "@/server/asset-live";
 import { requireAdmin } from "@/server/authz";
 import {
   TierError,
@@ -84,6 +85,10 @@ export async function setUserTierAction(formData: FormData) {
   const raw = formData.get("tierId");
   const tierId = raw === "default" ? null : idSchema.parse(raw);
   await setUserTier(userId, tierId);
+  // Their quota and upload grant changed: open asset views refetch storage.
+  // (Editing a whole tier is not announced; those users see it on their next
+  // refetch, which is at most a minute away while a tab is in use.)
+  await publishAssetsChanged({ ownerIds: [userId] });
   revalidatePath("/dashboard/admin/users");
   revalidatePath("/dashboard/admin/assets");
   revalidatePath(TIERS_PATH);

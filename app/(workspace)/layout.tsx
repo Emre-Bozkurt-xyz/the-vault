@@ -1,4 +1,6 @@
 import { ExtensionHostProvider } from "@/components/extensions/ExtensionHostProvider";
+import { LiveProvider } from "@/components/live/LiveProvider";
+import { LiveSettingsSync } from "@/components/live/LiveSettingsSync";
 import { KeybindingsProvider } from "@/components/shortcuts/KeybindingsProvider";
 import { WorkspaceChrome } from "@/components/workspace/WorkspaceChrome";
 import { WorkspaceHistoryRestore } from "@/components/workspace/WorkspaceHistoryRestore";
@@ -56,8 +58,14 @@ export default async function WorkspaceLayout({
           enabledIds={viewerExtensions.enabledIds}
           settings={viewerExtensions.settings}
         >
-          <WorkspaceChrome workspace={workspace}>{children}</WorkspaceChrome>
-          <WorkspaceSettingsModalMount />
+          <LiveProvider>
+            <WorkspaceChrome workspace={workspace}>{children}</WorkspaceChrome>
+            <WorkspaceSettingsModalMount />
+            <LiveSettingsSync
+              themeId={preferences.appearance.themeId}
+              confirmMoveToBin={preferences.filesAssets.confirmMoveToBin}
+            />
+          </LiveProvider>
         </ExtensionHostProvider>
       </KeybindingsProvider>
     </>

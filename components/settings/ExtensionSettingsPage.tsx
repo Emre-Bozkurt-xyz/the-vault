@@ -7,6 +7,7 @@ import {
   SelectControl,
   ToggleControl,
 } from "@/components/settings/PreferenceSettingsSections";
+import { useServerSyncedState } from "@/components/settings/use-server-synced-state";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import type {
@@ -49,7 +50,7 @@ export function ExtensionSettingsPage({
   folderOptions,
   documentOptions,
 }: ExtensionSettingsPageProps) {
-  const [values, setValues] = useState(initialValues);
+  const [values, setValues] = useServerSyncedState(initialValues);
   const [error, setError] = useState<string | null>(null);
   const [isPending, startTransition] = useTransition();
 

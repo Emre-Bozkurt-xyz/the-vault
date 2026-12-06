@@ -7,6 +7,7 @@ import { checkRateLimit } from "@/lib/rate-limit";
 import { compileSnippetCached, serveSnippetCss } from "@/lib/snippets/cache";
 import type { SnippetDiagnostic } from "@/lib/snippets/compile";
 import { requireActiveUser } from "@/server/authz";
+import { publishLiveEvent } from "@/server/live-events";
 import {
   attachSnippetToDocument,
   createSnippetForUser,
@@ -19,6 +20,18 @@ import {
   updateSnippetForUser,
 } from "@/server/snippets";
 import { upsertUserSetting } from "@/server/user-settings";
+
+/**
+ * Tells the user's other open tabs that their snippets (or a document's
+ * attached ones) changed: the `settings` live topic
+ * (docs/29_LIVE_UPDATES_PLAN.md §2.3), on which they re-read the settings
+ * modal and re-render the page, attached snippet CSS included. Only after a
+ * write that succeeded.
+ */
+async function publishSnippetsChanged<T extends { ok: boolean }>(userId: string, result: T): Promise<T> {
+  if (result.ok) await publishLiveEvent({ topic: "settings", users: [userId] });
+  return result;
+}
 
 export async function listSnippetsAction() {
   const user = await requireActiveUser();
@@ -35,7 +48,7 @@ export async function createSnippetAction(input: {
   description?: string;
 }) {
   const user = await requireActiveUser();
-  return createSnippetForUser(user.id, input);
+  return publishSnippetsChanged(user.id, await createSnippetForUser(user.id, input));
 }
 
 /** Global viewer opt-out: whether to apply CSS styling authored by others. */
@@ -47,6 +60,7 @@ export async function setViewerStylingPreferenceAction(apply: boolean) {
     key: "snippets",
     value: { applyAuthorStyling: apply },
   });
+  await publishLiveEvent({ topic: "settings", users: [user.id] });
   return { ok: true as const };
 }
 
@@ -55,12 +69,12 @@ export async function updateSnippetAction(
   input: { name?: string; description?: string | null; sourceCss?: string },
 ) {
   const user = await requireActiveUser();
-  return updateSnippetForUser(user.id, snippetId, input);
+  return publishSnippetsChanged(user.id, await updateSnippetForUser(user.id, snippetId, input));
 }
 
 export async function deleteSnippetAction(snippetId: string) {
   const user = await requireActiveUser();
-  return deleteSnippetForUser(user.id, snippetId);
+  return publishSnippetsChanged(user.id, await deleteSnippetForUser(user.id, snippetId));
 }
 
 /**
@@ -123,7 +137,7 @@ export async function attachSnippetAction(
   if (result.ok) {
     revalidatePath(`/docs/${documentId}`);
   }
-  return result;
+  return publishSnippetsChanged(user.id, result);
 }
 
 export async function detachSnippetAction(
@@ -135,7 +149,7 @@ export async function detachSnippetAction(
   if (result.ok) {
     revalidatePath(`/docs/${documentId}`);
   }
-  return result;
+  return publishSnippetsChanged(user.id, result);
 }
 
 export async function reorderDocumentSnippetsAction(
@@ -151,5 +165,5 @@ export async function reorderDocumentSnippetsAction(
   if (result.ok) {
     revalidatePath(`/docs/${documentId}`);
   }
-  return result;
+  return publishSnippetsChanged(user.id, result);
 }

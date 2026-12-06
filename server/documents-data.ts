@@ -13,6 +13,7 @@ import {
   and,
   desc,
   eq,
+  inArray,
   isNotNull,
   isNull,
   ne,
@@ -51,6 +52,17 @@ import { buildWikiLinkResolutionMap } from "@/lib/wiki-links";
 import { reconcileDocumentAssetLinks } from "@/server/assets";
 import { syncDocumentMetadata } from "@/server/content-metadata";
 import { notifyCollabAccessChanged } from "@/server/collab-access-events";
+import {
+  documentAudienceBefore,
+  publishDocumentsChanged,
+} from "@/server/workspace-tree-live";
+
+/**
+ * Optional id filter for the workspace-tree listings: the same rows the full
+ * listing would return, restricted to `ids` (`GET /api/workspace/items`). An
+ * empty list matches nothing.
+ */
+export type DocumentIdFilter = { ids?: readonly string[] };
 
 export async function createDocumentForUser(
   userId: string,
@@ -92,6 +104,7 @@ export async function createDocumentForUser(
     await syncDocumentMetadata({ documentId: document.id, markdown });
   }
 
+  await publishDocumentsChanged([document.id]);
   return { id: document.id, title };
 }
 
@@ -109,6 +122,8 @@ export async function archiveDocumentForUser(
     return false;
   }
 
+  // Everyone who sees it now loses it to the owner's Bin.
+  const audience = await documentAudienceBefore([parsedDocumentId.data]);
   let archived = false;
 
   await db.transaction(async (tx) => {
@@ -144,7 +159,10 @@ export async function archiveDocumentForUser(
     archived = true;
   });
 
-  if (archived) await notifyCollabAccessChanged({ documentIds: [parsedDocumentId.data] });
+  if (archived) {
+    await notifyCollabAccessChanged({ documentIds: [parsedDocumentId.data] });
+    await publishDocumentsChanged([parsedDocumentId.data], { users: audience });
+  }
   return archived;
 }
 
@@ -165,6 +183,7 @@ export async function setDocumentTitleForUser(
   }
 
   let updated = false;
+  let renamed = false;
 
   await db.transaction(async (tx) => {
     const [current] = await tx
@@ -194,11 +213,13 @@ export async function setDocumentTitleForUser(
         .update(documents)
         .set({ title: nextTitle, updatedAt: sql`now()` })
         .where(and(eq(documents.id, parsedId.data), isNull(documents.deletedAt)));
+      renamed = true;
     }
 
     updated = true;
   });
 
+  if (renamed) await publishDocumentsChanged([parsedId.data]);
   return updated;
 }
 
@@ -319,6 +340,8 @@ export async function restoreDocumentVersionForUser(
     documentId: parsedId.data,
     markdown: restoredMarkdown,
   });
+  // The title (and icon) may have changed back.
+  await publishDocumentsChanged([parsedId.data]);
 
   return true;
 }
@@ -348,6 +371,7 @@ export async function restoreArchivedDocumentForUser(
     .set({ deletedAt: null, updatedAt: sql`now()` })
     .where(eq(documents.id, parsedId.data));
 
+  await publishDocumentsChanged([parsedId.data]);
   return true;
 }
 
@@ -359,7 +383,7 @@ export async function purgeExpiredArchivedDocumentsForUser(
     return;
   }
 
-  await db
+  const purged = await db
     .delete(documents)
     .where(
       and(
@@ -367,19 +391,43 @@ export async function purgeExpiredArchivedDocumentsForUser(
         isNotNull(documents.deletedAt),
         sql`${documents.deletedAt} < now() - make_interval(days => ${retentionDays})`,
       ),
+    )
+    .returning({ id: documents.id });
+
+  // Only the owner saw them (in the Bin); the rows are gone, so name them.
+  if (purged.length > 0) {
+    await publishDocumentsChanged(
+      purged.map((row) => row.id),
+      { users: [userId] },
     );
+  }
 }
 
-export async function listArchivedDocumentsForUser(userId: string) {
+export async function listArchivedDocumentsForUser(
+  userId: string,
+  filter: DocumentIdFilter = {},
+) {
+  if (filter.ids?.length === 0) return [];
   return db
     .select({
       id: documents.id,
       title: documents.title,
       deletedAt: documents.deletedAt,
+      updatedAt: documents.updatedAt,
     })
     .from(documents)
-    .where(and(eq(documents.ownerId, userId), isNotNull(documents.deletedAt)))
+    .where(
+      and(
+        eq(documents.ownerId, userId),
+        isNotNull(documents.deletedAt),
+        idFilter(filter),
+      ),
+    )
     .orderBy(desc(documents.deletedAt));
+}
+
+function idFilter(filter: DocumentIdFilter) {
+  return filter.ids ? inArray(documents.id, [...filter.ids]) : undefined;
 }
 
 export async function listDocumentsForUser(userId: string) {
@@ -402,7 +450,11 @@ export async function listDocumentsForUser(userId: string) {
  * other listings that only show titles. Bodies are the bulk of a vault's bytes,
  * so callers that never read `markdown` must not select it.
  */
-export async function listDocumentSummariesForUser(userId: string) {
+export async function listDocumentSummariesForUser(
+  userId: string,
+  filter: DocumentIdFilter = {},
+) {
+  if (filter.ids?.length === 0) return [];
   return db
     .select({
       id: documents.id,
@@ -414,11 +466,21 @@ export async function listDocumentSummariesForUser(userId: string) {
     })
     .from(documents)
     .leftJoin(documentMetadata, eq(documentMetadata.documentId, documents.id))
-    .where(and(eq(documents.ownerId, userId), isNull(documents.deletedAt)))
+    .where(
+      and(
+        eq(documents.ownerId, userId),
+        isNull(documents.deletedAt),
+        idFilter(filter),
+      ),
+    )
     .orderBy(desc(documents.updatedAt));
 }
 
-export async function listDocumentsInOwnedFoldersFromOthers(userId: string) {
+export async function listDocumentsInOwnedFoldersFromOthers(
+  userId: string,
+  filter: DocumentIdFilter = {},
+) {
+  if (filter.ids?.length === 0) return [];
   return db
     .select({
       id: documents.id,
@@ -437,6 +499,7 @@ export async function listDocumentsInOwnedFoldersFromOthers(userId: string) {
         ne(documents.ownerId, userId),
         isNull(documents.deletedAt),
         isNull(folders.deletedAt),
+        idFilter(filter),
       ),
     )
     .orderBy(desc(documents.updatedAt));
@@ -486,14 +549,22 @@ export async function listSharedDocumentsForUser(
  */
 export async function listSharedDocumentSummariesForUser(
   userId: string,
+  filter: DocumentIdFilter = {},
 ): Promise<SharedDocumentSummaryRow[]> {
-  return querySharedDocuments(userId, false);
+  return querySharedDocuments(userId, false, filter);
 }
 
 async function querySharedDocuments(
   userId: string,
   includeBody: boolean,
+  filter: DocumentIdFilter = {},
 ): Promise<SharedDocumentSummaryRow[]> {
+  if (filter.ids?.length === 0) return [];
+  // Filtering by id after the share resolution keeps every row a document has
+  // (direct and inherited), so the merged role is the same as unfiltered.
+  const inheritedIdFilter = filter.ids
+    ? sql`and d.id in ${[...filter.ids]}`
+    : sql``;
   const directRows = await db
     .select({
       id: documents.id,
@@ -517,6 +588,7 @@ async function querySharedDocuments(
         eq(documentPermissions.userId, userId),
         ne(documentPermissions.role, "owner"),
         isNull(documents.deletedAt),
+        idFilter(filter),
       ),
     );
 
@@ -564,6 +636,7 @@ async function querySharedDocuments(
     join ${users} u on u.id = d.owner_id
     left join ${documentMetadata} m on m.document_id = d.id
     where d.deleted_at is null and d.owner_id <> ${userId}
+    ${inheritedIdFilter}
   `);
 
   const byId = new Map<string, SharedDocumentSummaryRow>();

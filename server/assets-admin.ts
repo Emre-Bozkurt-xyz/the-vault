@@ -19,6 +19,7 @@ import {
   adminDeleteAsset,
   recalculateUserStorage,
 } from "@/server/assets";
+import { publishAssetsChanged } from "@/server/asset-live";
 import { requireAdmin } from "@/server/authz";
 import {
   effectiveStorageQuotaSql,
@@ -225,6 +226,8 @@ export async function updateUserQuotaAction(formData: FormData) {
   const quotaMb = inherit ? null : quotaMbSchema.parse(raw);
 
   await setUserStorageQuotaOverride(userId, quotaMb === null ? null : quotaMb * 1024 * 1024);
+  // The user's storage meter shows the quota.
+  await publishAssetsChanged({ ownerIds: [userId] });
 
   revalidatePath(ADMIN_ASSETS_PATH);
   revalidatePath("/dashboard/admin/users");

@@ -33,7 +33,7 @@ export type TasksChangedDetail = {
 
 /**
  * Tells any open task surface to refetch: after a capture, an undo, a write
- * from another surface, or a live notice from the server (`lib/tasks/live-events.ts`).
+ * from another surface, or a live notice from the server (the `tasks` topic, `lib/live/bindings.ts`).
  */
 export function dispatchTasksChanged(detail: TasksChangedDetail = {}) {
   if (typeof window === "undefined") return;

@@ -1,11 +1,12 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
 import { ChevronRight, Folder, FolderOpen, ImageIcon, Images, Link2, Trash2, Upload } from "lucide-react";
 
 import { UploadProgressList } from "@/components/assets/UploadProgressList";
+import { useAssetsSummary } from "@/components/assets/asset-queries";
 import { useAssetUploads } from "@/components/assets/useAssetUploads";
 import {
   SidePanel,
@@ -17,10 +18,9 @@ import {
   SidePanelSection,
   useActiveHref,
 } from "@/components/workspace/SidePanel";
-import { dispatchAssetsChanged, subscribeToAssetsChanged } from "@/lib/asset-events";
+import { usePanelVisible } from "@/components/workspace/panel-visibility";
+import { dispatchAssetsChanged } from "@/lib/asset-events";
 import { formatBytes } from "@/lib/format";
-import { useVisibleRefresh } from "@/components/workspace/panel-visibility";
-import { fetchAssetLibrary } from "@/lib/shared-request";
 import { childFolders, folderPath, type FolderNode } from "@/lib/asset-folders";
 import { cn } from "@/lib/utils";
 
@@ -30,52 +30,20 @@ const UPLOAD_ACCEPT =
 // highlighted while one is applied.
 const PLACE_KEYS = ["view", "folder"];
 
-/** `GET /api/assets?view=summary`. */
-type AssetsSummaryResponse = {
-  counts: { all: number };
-  binCount?: number;
-  sharedCount?: number;
-  folders?: FolderNode[];
-  storage?: { usedBytes: number; quotaBytes: number; unrestrictedUploadsAllowed: boolean };
-};
-
 /**
  * Assets mode of the left panel: where you are in the library, and nothing
  * else. Places (All files, Shared, Bin), the folder tree, and storage; type
  * filters live in the library's toolbar. Uploading works from any page.
- * Data comes from `GET /api/assets?view=summary` and refreshes whenever any
- * asset view reports a change.
+ * Data comes from `GET /api/assets?view=summary` on the live query cache
+ * (`useAssetsSummary`): it refreshes whenever the user's assets change, in
+ * this tab or anywhere else. While the panel is collapsed the query is off, so
+ * a change only marks it stale and it loads once when the panel shows again.
+ * A failed load keeps whatever it had; the panel is a convenience view.
  */
 export function WorkspaceAssetsPanel() {
-  const [data, setData] = useState<AssetsSummaryResponse | null>(null);
+  const { data = null } = useAssetsSummary(usePanelVisible());
   const fileInputRef = useRef<HTMLInputElement>(null);
   const isActive = useActiveHref();
-
-  const cancelledRef = useRef(false);
-  // While the panel is collapsed, changes only mark the list stale; it reloads
-  // once, when the panel is shown again.
-  const requestLoad = useVisibleRefresh(
-    useCallback(() => {
-      fetchAssetLibrary("summary")
-        .then((next) => next as AssetsSummaryResponse | null)
-        .then((next) => {
-          if (next && !cancelledRef.current) setData(next);
-        })
-        // Keep whatever we had; the panel is a convenience view.
-        .catch(() => undefined);
-    }, []),
-  );
-
-  useEffect(() => {
-    cancelledRef.current = false;
-    requestLoad();
-    const unsubscribe = subscribeToAssetsChanged(() => requestLoad());
-
-    return () => {
-      cancelledRef.current = true;
-      unsubscribe();
-    };
-  }, [requestLoad]);
 
   const uploads = useAssetUploads({
     onSettled: () => dispatchAssetsChanged(),

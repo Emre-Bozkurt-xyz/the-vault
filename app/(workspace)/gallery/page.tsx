@@ -1,6 +1,7 @@
 import { Search } from "lucide-react";
 
 import { PublicAssetGallery } from "@/components/assets/PublicAssetGallery";
+import { LiveRouteRefresh } from "@/components/live/LiveRouteRefresh";
 import { Button } from "@/components/ui/button";
 import { WorkspacePage } from "@/components/workspace/WorkspacePage";
 import { WorkspacePageRegistration } from "@/components/workspace/WorkspaceChrome";
@@ -45,6 +46,7 @@ export default async function GalleryPage({
       <WorkspacePageRegistration
         page={{ type: "gallery", title: "Gallery", href: "/gallery" }}
       />
+      <LiveRouteRefresh topics={["public"]} />
       <WorkspacePage className="max-w-5xl">
         <div className="flex flex-col gap-4 border-b border-border/70 pb-5 sm:flex-row sm:items-end sm:justify-between">
           <div>

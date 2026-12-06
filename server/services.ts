@@ -14,6 +14,7 @@ import {
 import { getDocumentAccess } from "@/lib/permissions";
 import { hashServiceToken } from "@/lib/service-tokens";
 import { notifyCollabAccessChanged } from "@/server/collab-access-events";
+import { publishDocumentsChanged } from "@/server/workspace-tree-live";
 
 /**
  * Group ownership + service-principal domain logic (Den embed bridge,
@@ -177,6 +178,8 @@ export async function addGroupMember(
       target: [groupMembers.groupId, groupMembers.userId],
     });
 
+  // Their Services section gains the group: a whole-tree resync for them.
+  await publishDocumentsChanged([], { users: [vaultUserId] });
   return true;
 }
 
@@ -195,6 +198,8 @@ export async function removeGroupMember(
       and(eq(groupMembers.groupId, groupId), eq(groupMembers.userId, vaultUserId)),
     );
   await notifyCollabAccessChanged({ userId: vaultUserId });
+  // No longer a member, so no resolver finds them: name them.
+  await publishDocumentsChanged([], { users: [vaultUserId] });
 }
 
 /**
@@ -231,6 +236,7 @@ export async function createGroupOwnedDocument(input: {
     return [createdDocument];
   });
 
+  await publishDocumentsChanged([document.id]);
   return { id: document.id };
 }
 
@@ -327,6 +333,7 @@ export async function cloneDocumentIntoGroup(input: {
     return createdDocument.id;
   });
 
+  await publishDocumentsChanged([newDocumentId]);
   return { id: newDocumentId };
 }
 

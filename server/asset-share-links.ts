@@ -6,6 +6,7 @@ import { db } from "@/db";
 import { assetFolders, assetShareLinks, assets, users } from "@/db/schema";
 import { decodeShareToken, encodeShareToken, shareTokenSecret } from "@/lib/share-token";
 import { AssetError, buildAssetRenditionUrls } from "@/server/assets";
+import { publishAssetsChanged } from "@/server/asset-live";
 import { isUserBanActive } from "@/server/authz";
 
 /**
@@ -145,7 +146,14 @@ export async function upsertShareLink(input: {
       set: { allowDownload: input.allowDownload, expiresAt, updatedAt: now },
     })
     .returning();
+  await publishLinkChange(link);
   return present(link);
+}
+
+/** The Shared place and the link badges in the owner's asset views. */
+async function publishLinkChange(link: Pick<LinkRow, "ownerId" | "folderId" | "assetId">) {
+  const targetId = link.folderId ?? link.assetId;
+  await publishAssetsChanged({ ownerIds: [link.ownerId], ids: targetId ? [targetId] : [] });
 }
 
 async function requireOwnLiveLink(userId: string, linkId: string) {
@@ -167,11 +175,12 @@ async function requireOwnLiveLink(userId: string, linkId: string) {
 
 /** Stops the link working, at once. */
 export async function revokeShareLink(userId: string, linkId: string) {
-  await requireOwnLiveLink(userId, linkId);
+  const link = await requireOwnLiveLink(userId, linkId);
   await db
     .update(assetShareLinks)
     .set({ revokedAt: new Date(), updatedAt: new Date() })
     .where(and(eq(assetShareLinks.id, linkId), isNull(assetShareLinks.revokedAt)));
+  await publishLinkChange(link);
 }
 
 /** New URL, same settings; the old one stops working. */
@@ -193,6 +202,7 @@ export async function resetShareLink(userId: string, linkId: string) {
       })
       .returning();
   });
+  await publishLinkChange(fresh);
   return present(fresh);
 }
 

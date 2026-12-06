@@ -21,6 +21,7 @@ import {
   putAssetObject,
 } from "@/lib/storage/r2";
 import { RenditionDecodeError, renderRenditions } from "@/server/asset-rendition-render";
+import { publishAssetsChanged } from "@/server/asset-live";
 import {
   VideoDecodeError,
   VideoToolMissingError,
@@ -250,6 +251,9 @@ export async function storeVideoPoster(input: {
     return false;
   }
 
+  // The video's tile swaps its placeholder for the poster.
+  await publishAssetsChanged({ ownerIds: [input.asset.ownerId], ids: [input.asset.id] });
+
   if (
     input.asset.renditionStatus === "ready" &&
     input.asset.renditionVersion !== null &&
@@ -421,7 +425,10 @@ export function scheduleRenditionsAfterUpload(assetId: string, bytes?: Buffer) {
   const run = async () => {
     try {
       const asset = await loadRenditionAsset(assetId);
-      if (asset) await ensureRenditions(asset, bytes);
+      // The size the justified grid lays out by arrives with the renditions.
+      if (asset && (await ensureRenditions(asset, bytes))) {
+        await publishAssetsChanged({ ownerIds: [asset.ownerId], ids: [asset.id] });
+      }
     } catch (error) {
       // The lazy path and the daily backfill will try again.
       console.error("[asset-renditions] post-upload render failed", { assetId, error });

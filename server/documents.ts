@@ -41,7 +41,7 @@ import {
   type ContentSearchQuery,
   contentSearchIsEmpty,
 } from "@/lib/content-search-query";
-import { normalizeTagSlug } from "@/lib/content-metadata";
+import { normalizeTagSlug, parseDocumentAppearance } from "@/lib/content-metadata";
 import { fillTemplate, findBuiltInTemplate } from "@/lib/document-templates";
 import { slugify } from "@/lib/slug";
 import { buildWikiLinkResolutionMap } from "@/lib/wiki-links";
@@ -61,6 +61,11 @@ import {
   restoreArchivedDocumentForUser,
 } from "@/server/documents-data";
 import { notifyCollabAccessChanged } from "@/server/collab-access-events";
+import {
+  publishDocumentSaved,
+  publishDocumentVisibilityChanged,
+  publishDocumentsChanged,
+} from "@/server/workspace-tree-live";
 
 const initialMarkdownContent = "# Untitled document\n\nStart writing...\n";
 const automaticVersionIntervalMs = 10 * 60 * 1000;
@@ -143,6 +148,7 @@ export async function createDocumentAction() {
     return [createdDocument];
   });
 
+  await publishDocumentsChanged([document.id]);
   redirect(`/docs/${document.id}`);
 }
 
@@ -306,9 +312,9 @@ export async function createDocumentInFolderAction(formData: FormData) {
     return [createdDocument];
   });
 
-  // Refresh the workspace layout so the sidebar tree places the new document in
-  // its folder; the redirect navigation alone keeps the cached (stale) layout.
-  revalidatePath("/", "layout");
+  // The file tree hears about it live (docs/29_LIVE_UPDATES_PLAN.md); the
+  // layout needs no revalidation for it.
+  await publishDocumentsChanged([document.id]);
   redirect(`/docs/${document.id}`);
 }
 
@@ -405,6 +411,10 @@ export async function saveMarkdownDocumentCore(input: {
   markdown: string;
   actorId: string;
 }): Promise<{ ok: true; updatedAt: string }> {
+  // Whether the file tree shows something new (title, icon), which is
+  // announced at once; a body-only save is announced at most once a minute.
+  let treeChanged = false;
+
   await db.transaction(async (tx) => {
     const [currentDocument] = await tx
       .select({
@@ -419,6 +429,11 @@ export async function saveMarkdownDocumentCore(input: {
     if (!currentDocument) {
       notFound();
     }
+
+    treeChanged =
+      currentDocument.title !== input.title ||
+      parseDocumentAppearance(currentDocument.markdown).icon !==
+        parseDocumentAppearance(input.markdown).icon;
 
     await maybeCreateAutomaticDocumentVersion(tx, {
       document: currentDocument,
@@ -449,6 +464,7 @@ export async function saveMarkdownDocumentCore(input: {
     documentId: input.documentId,
     markdown: input.markdown,
   });
+  await publishDocumentSaved(input.documentId, { treeChanged });
 
   return {
     ok: true,
@@ -469,6 +485,8 @@ export async function saveDocumentTitleCore(input: {
   title: string;
   actorId: string;
 }): Promise<{ ok: true; updatedAt: string }> {
+  let renamed = false;
+
   await db.transaction(async (tx) => {
     const [currentDocument] = await tx
       .select({
@@ -483,6 +501,8 @@ export async function saveDocumentTitleCore(input: {
     if (!currentDocument) {
       notFound();
     }
+
+    renamed = currentDocument.title !== input.title;
 
     await maybeCreateAutomaticDocumentVersion(tx, {
       document: currentDocument,
@@ -500,6 +520,7 @@ export async function saveDocumentTitleCore(input: {
       })
       .where(and(eq(documents.id, input.documentId), isNull(documents.deletedAt)));
   });
+  await publishDocumentSaved(input.documentId, { treeChanged: renamed });
 
   return {
     ok: true,
@@ -619,6 +640,8 @@ export async function restoreDocumentVersionAction(formData: FormData) {
     documentId: input.documentId,
     markdown: restoredMarkdown,
   });
+  // The title (and icon) may have changed back.
+  await publishDocumentsChanged([input.documentId]);
 
   redirect(`/docs/${input.documentId}`);
 }
@@ -685,16 +708,14 @@ export async function archiveDocumentAction(
 
 /**
  * Un-archives a document via a form submission (owner-gated by
- * {@link restoreArchivedDocumentForUser}) and revalidates the workspace layout
- * so the restored document reappears in the file tree and leaves the Bin.
+ * {@link restoreArchivedDocumentForUser}, which announces it to the live file
+ * tree, so the document reappears and leaves the Bin without a re-render).
  */
 export async function restoreArchivedDocumentAction(formData: FormData) {
   const user = await requireActiveUser();
   const documentId = documentIdSchema.parse(formData.get("documentId"));
 
   await restoreArchivedDocumentForUser(user.id, documentId);
-
-  revalidatePath("/", "layout");
 }
 
 /**
@@ -764,6 +785,7 @@ export async function shareDocumentAction(formData: FormData) {
       },
     });
 
+  await publishDocumentsChanged([input.documentId], { users: [targetUser.id] });
   redirect(`/docs/${input.documentId}`);
 }
 
@@ -813,6 +835,7 @@ export async function shareDocumentWithFriendAction(formData: FormData) {
       },
     });
 
+  await publishDocumentsChanged([input.documentId], { users: [input.userId] });
   redirect(`/docs/${input.documentId}`);
 }
 
@@ -846,6 +869,7 @@ export async function updateCollaboratorRoleAction(formData: FormData) {
     );
 
   await notifyCollabAccessChanged({ documentIds: [input.documentId] });
+  await publishDocumentsChanged([input.documentId], { users: [input.userId] });
   redirect(`/docs/${input.documentId}`);
 }
 
@@ -874,6 +898,8 @@ export async function removeCollaboratorAction(formData: FormData) {
     );
 
   await notifyCollabAccessChanged({ documentIds: [input.documentId] });
+  // The resolver runs after the delete and no longer finds them: name them.
+  await publishDocumentsChanged([input.documentId], { users: [input.userId] });
   redirect(`/docs/${input.documentId}`);
 }
 
@@ -989,6 +1015,7 @@ export async function publishDocumentAction(formData: FormData) {
     })
     .where(and(eq(documents.id, input.documentId), isNull(documents.deletedAt)));
 
+  await publishDocumentVisibilityChanged(input.documentId);
   redirect(`/docs/${input.documentId}`);
 }
 
@@ -1014,6 +1041,7 @@ export async function unpublishDocumentAction(formData: FormData) {
     })
     .where(and(eq(documents.id, input.documentId), isNull(documents.deletedAt)));
 
+  await publishDocumentVisibilityChanged(input.documentId);
   redirect(`/docs/${input.documentId}`);
 }
 

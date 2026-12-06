@@ -38,7 +38,6 @@ import {
 import { WorkspaceTabBar } from "@/components/workspace/WorkspaceTabBar";
 import { useScrollMemory } from "@/components/workspace/use-scroll-memory";
 import { CaptureSavedRefresh } from "@/components/desktop/CaptureSavedRefresh";
-import { LiveTaskEvents } from "@/components/tasks/LiveTaskEvents";
 import { MoveTasksDialogHost } from "@/components/tasks/MoveTasksDialog";
 import { QuickAddTaskDialogHost } from "@/components/tasks/QuickAddTaskDialog";
 import {
@@ -72,6 +71,8 @@ type VaultWorkspaceShellProps = {
   folderPathByHref?: Map<string, string>;
   /** Document href -> its page icon, for the tab strip. */
   iconByHref?: Map<string, string>;
+  /** Document href -> its live title, for background tabs in the strip. */
+  titleByHref?: Map<string, string>;
   contentClassName?: string;
   children: ReactNode;
   rightPanel?: ReactNode;
@@ -96,6 +97,7 @@ export function VaultWorkspaceShell({
   initialTabs,
   folderPathByHref,
   iconByHref,
+  titleByHref,
   contentClassName,
   children,
   rightPanel,
@@ -356,6 +358,7 @@ export function VaultWorkspaceShell({
           initialTabs={initialTabs}
           folderPathByHref={folderPathByHref}
           iconByHref={iconByHref}
+          titleByHref={titleByHref}
         />
 
         <div className="flex min-h-0 flex-1 overflow-hidden">
@@ -564,7 +567,6 @@ export function VaultWorkspaceShell({
       <WorkspaceCommandPalette />
       {tasksEnabled ? (
         <>
-          <LiveTaskEvents />
           <CaptureSavedRefresh />
           <MoveTasksDialogHost />
           <QuickAddTaskDialogHost />

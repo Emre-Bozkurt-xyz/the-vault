@@ -35,12 +35,22 @@ const accessRecheckIntervalMs = 2 * 60 * 1000;
 const storeRetryDelaysMs = [5_000, 15_000, 30_000, 60_000, 120_000, 300_000];
 
 /**
- * Task-change notices (server/task-events.ts, docs/24_TASKS_AND_AGENDA_PLAN.md
- * §5.4). A store notifies the owner's open task views only when the
- * document's task lines or headings changed since this process last stored it,
- * so typing prose sends nothing. The signature is seeded when a document loads.
+ * Live-update notices (server/live-events.ts, docs/29_LIVE_UPDATES_PLAN.md).
+ * Payloads use the `vault_events` wire format (lib/live/wire.ts):
+ * `{"t": topic, "i": [ids]}`; the web process resolves who hears them.
+ *
+ * - `tasks` (docs/24_TASKS_AND_AGENDA_PLAN.md §5.4): only when the document's
+ *   task lines or headings changed since this process last stored it, so
+ *   typing prose sends nothing. The signature is seeded when a document loads.
+ * - `docs`: at most once per `docsNoticeIntervalMs` per document, so open file
+ *   trees and recent lists pick up the new `updated_at` without a notice per
+ *   keystroke batch; at once when the frontmatter `icon` changed (seeded when
+ *   a document loads), since the tree and tabs show it.
  */
-const taskEventsChannel = "vault_tasks_changed";
+const liveEventsChannel = "vault_events";
+const docsNoticeIntervalMs = 60_000;
+const lastDocsNoticeAt = new Map();
+const documentIcons = new Map();
 const taskSignatures = new Map();
 // Deliberately looser than lib/tasks/parse.ts (it ignores fences and HTML
 // blocks): a false positive only costs one refetch of an unchanged index.
@@ -123,11 +133,15 @@ const server = new Server({
   },
 
   async afterLoadDocument({ document, documentName }) {
-    taskSignatures.set(documentName, taskSourceSignature(document.getText("markdown").toString()));
+    const markdown = document.getText("markdown").toString();
+    taskSignatures.set(documentName, taskSourceSignature(markdown));
+    documentIcons.set(documentName, parseDocumentMetadata(markdown).icon);
   },
 
   async afterUnloadDocument({ documentName }) {
     taskSignatures.delete(documentName);
+    lastDocsNoticeAt.delete(documentName);
+    documentIcons.delete(documentName);
     clearStoreRetry(documentName);
   },
 });
@@ -137,6 +151,8 @@ async function storeDocument(document, documentName) {
     const yjsState = Buffer.from(Y.encodeStateAsUpdate(document));
     const taskSignature = taskSourceSignature(markdown);
     const tasksChanged = taskSignatures.get(documentName) !== taskSignature;
+    const icon = parseDocumentMetadata(markdown).icon;
+    const iconChanged = documentIcons.has(documentName) && documentIcons.get(documentName) !== icon;
 
     await maybeCreateAutomaticDocumentVersion(documentName, markdown);
 
@@ -158,8 +174,13 @@ async function storeDocument(document, documentName) {
       }
 
       // Delivered on commit, so a listener's refetch sees the stored text.
-      if (tasksChanged && updated[0]) {
-        await tx`select pg_notify(${taskEventsChannel}, ${JSON.stringify({ o: updated[0].owner_id, d: documentName })})`;
+      if (tasksChanged) {
+        await tx`select pg_notify(${liveEventsChannel}, ${JSON.stringify({ t: "tasks", i: [documentName] })})`;
+      }
+      const now = Date.now();
+      if (iconChanged || now - (lastDocsNoticeAt.get(documentName) ?? 0) >= docsNoticeIntervalMs) {
+        lastDocsNoticeAt.set(documentName, now);
+        await tx`select pg_notify(${liveEventsChannel}, ${JSON.stringify({ t: "docs", i: [documentName] })})`;
       }
 
       await reconcileDocumentAssetLinks(tx, documentName, markdown);
@@ -175,6 +196,7 @@ async function storeDocument(document, documentName) {
     });
 
     taskSignatures.set(documentName, taskSignature);
+    documentIcons.set(documentName, icon);
 }
 
 const storeRetries = new Map();

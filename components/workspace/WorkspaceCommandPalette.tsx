@@ -76,6 +76,7 @@ import {
 import { captureTaskFromClient } from "@/lib/tasks/capture-client";
 import { openQuickAddTask } from "@/components/tasks/QuickAddTaskDialog";
 import { cn } from "@/lib/utils";
+import { publishLocalLiveEvent } from "@/lib/live/bus";
 
 type CommandSearchResult = {
   id: string;
@@ -475,7 +476,8 @@ export function WorkspaceCommandPalette() {
             dispatchWorkspaceDocumentRemoved({ id: doc.id });
             void archiveDocumentAction(doc.id).then((result) => {
               if (!result.ok) {
-                router.refresh();
+                // Undo the optimistic removal: refetch it as it really is.
+                publishLocalLiveEvent("docs", [doc.id]);
               }
             });
           },

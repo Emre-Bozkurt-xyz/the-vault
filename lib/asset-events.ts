@@ -1,15 +1,12 @@
-// Tells open asset views (the library page, the assets side panel) that the
-// user's assets changed somewhere else, e.g. an upload finished in the panel.
+// Tells open asset views (the library page, the assets side panel, the Bin)
+// that the user's assets changed. A thin name over the live bus's `assets`
+// topic (docs/29_LIVE_UPDATES_PLAN.md): this tab's own changes are delivered at
+// once, and the `assets` binding (`lib/live/bindings/assets.ts`) refetches the
+// asset queries; changes from other tabs, devices or agents arrive from the
+// server on the same topic.
 
-const assetsChangedEventName = "vault:assets-changed";
+import { publishLocalLiveEvent } from "@/lib/live/bus";
 
-export function dispatchAssetsChanged() {
-  if (typeof window === "undefined") return;
-  window.dispatchEvent(new Event(assetsChangedEventName));
-}
-
-export function subscribeToAssetsChanged(listener: () => void) {
-  if (typeof window === "undefined") return () => undefined;
-  window.addEventListener(assetsChangedEventName, listener);
-  return () => window.removeEventListener(assetsChangedEventName, listener);
+export function dispatchAssetsChanged(ids?: Iterable<string>) {
+  publishLocalLiveEvent("assets", ids);
 }

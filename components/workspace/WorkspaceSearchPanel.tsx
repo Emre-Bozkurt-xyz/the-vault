@@ -15,6 +15,7 @@ import {
   useActiveHref,
 } from "@/components/workspace/SidePanel";
 import { openWorkspaceCommandPalette } from "@/components/workspace/WorkspaceCommandPalette";
+import { useLivePublicDocuments } from "@/lib/live/public-documents";
 import type {
   WorkspaceDocumentItem,
   WorkspaceGuideGroup,
@@ -45,14 +46,18 @@ const PER_GROUP = 8;
 export function WorkspaceSearchPanel({
   owned,
   shared,
-  publicDocuments,
+  publicDocuments: initialPublicDocuments,
   guideGroups,
 }: {
   owned: WorkspaceDocumentItem[];
   shared: WorkspaceDocumentItem[];
+  /** The server-rendered list; the panel keeps it live (`public` topic). */
   publicDocuments: WorkspacePublicDocumentItem[];
   guideGroups: WorkspaceGuideGroup[];
 }) {
+  // Fetched here rather than in the always-mounted chrome: `public` notices go
+  // to every connected user, so only a showing panel should refetch on them.
+  const publicDocuments = useLivePublicDocuments(initialPublicDocuments);
   const isActive = useActiveHref();
   const [query, setQuery] = useState("");
   const normalizedQuery = query.trim().toLowerCase().replace(/^@/, "");

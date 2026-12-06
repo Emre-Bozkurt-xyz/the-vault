@@ -66,11 +66,20 @@ export function WorkspaceTabBar({
   initialTabs,
   folderPathByHref,
   iconByHref,
+  titleByHref,
 }: {
   activePage: WorkspacePageDescriptor;
   initialTabs?: WorkspaceTab[];
   /** Query-free document href -> its page icon (frontmatter `icon:`). */
   iconByHref?: Map<string, string>;
+  /**
+   * Query-free document href -> its current title, from the live tree
+   * (docs/29_LIVE_UPDATES_PLAN.md). Display only, and only for background
+   * tabs: a rename in another tab or by another user shows at once, while the
+   * active tab keeps following its own page (whose editor may hold a newer,
+   * still-unsaved title). The cookie keeps the stored title.
+   */
+  titleByHref?: Map<string, string>;
   /**
    * Query-free document href -> the display path of the folder holding it.
    * Derived live from the sidebar tree rather than stored on the tab, because
@@ -388,20 +397,24 @@ export function WorkspaceTabBar({
             items={tabs.map((tab) => tab.href)}
             strategy={horizontalListSortingStrategy}
           >
-            {tabs.map((tab) => (
-              <SortableTab
-                key={tab.href}
-                tab={tab}
-                isActive={tab.href === shownActiveHref}
-                folderPath={folderPathByHref?.get(
-                  tab.href.split("?")[0] ?? tab.href,
-                )}
-                pageIcon={iconByHref?.get(tab.href.split("?")[0] ?? tab.href)}
-                justDraggedRef={justDraggedRef}
-                onClose={closeTab}
-                onNavigate={setPendingHref}
-              />
-            ))}
+            {tabs.map((tab) => {
+              const baseHref = tab.href.split("?")[0] ?? tab.href;
+              const isActive = tab.href === shownActiveHref;
+              const liveTitle = isActive ? undefined : titleByHref?.get(baseHref);
+
+              return (
+                <SortableTab
+                  key={tab.href}
+                  tab={liveTitle && liveTitle !== tab.title ? { ...tab, title: liveTitle } : tab}
+                  isActive={isActive}
+                  folderPath={folderPathByHref?.get(baseHref)}
+                  pageIcon={iconByHref?.get(baseHref)}
+                  justDraggedRef={justDraggedRef}
+                  onClose={closeTab}
+                  onNavigate={setPendingHref}
+                />
+              );
+            })}
           </SortableContext>
         </div>
         <Link

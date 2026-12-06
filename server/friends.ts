@@ -7,6 +7,7 @@ import { z } from "zod";
 import { db } from "@/db";
 import { friendRequests, friendships, users } from "@/db/schema";
 import { requireActiveUser } from "@/server/authz";
+import { publishLiveEvent } from "@/server/live-events";
 
 const friendTargetSchema = z.object({
   userId: z.string().uuid().optional(),
@@ -14,6 +15,15 @@ const friendTargetSchema = z.object({
 });
 const requestIdSchema = z.string().uuid();
 const userIdSchema = z.string().uuid();
+
+/**
+ * Tells both sides of a friendship or request that it changed (the `friends`
+ * live topic, docs/29_LIVE_UPDATES_PLAN.md §2.3): their friends page and
+ * friend pickers refetch. Called after the write commits.
+ */
+function publishFriendsChanged(userA: string, userB: string) {
+  return publishLiveEvent({ topic: "friends", users: [userA, userB] });
+}
 
 function normalizeFriendPair(userA: string, userB: string) {
   return userA < userB
@@ -98,6 +108,7 @@ export async function sendFriendRequestAction(formData: FormData) {
         updatedAt: sql`now()`,
       },
     });
+  await publishFriendsChanged(user.id, recipient.id);
 
   redirect("/dashboard/friends");
 }
@@ -143,6 +154,7 @@ export async function acceptFriendRequestAction(formData: FormData) {
         target: [friendships.userLowId, friendships.userHighId],
       });
   });
+  await publishFriendsChanged(request.requesterId, request.recipientId);
 
   redirect("/dashboard/friends");
 }
@@ -154,6 +166,7 @@ export async function rejectFriendRequestAction(formData: FormData) {
 
   const [request] = await db
     .select({
+      requesterId: friendRequests.requesterId,
       recipientId: friendRequests.recipientId,
       status: friendRequests.status,
     })
@@ -176,6 +189,7 @@ export async function rejectFriendRequestAction(formData: FormData) {
       updatedAt: sql`now()`,
     })
     .where(eq(friendRequests.id, requestId));
+  await publishFriendsChanged(request.requesterId, request.recipientId);
 
   redirect("/dashboard/friends");
 }
@@ -186,14 +200,20 @@ export async function removeFriendAction(formData: FormData) {
   const friendId = userIdSchema.parse(formData.get("friendId"));
   const pair = normalizeFriendPair(user.id, friendId);
 
-  await db
+  const removed = await db
     .delete(friendships)
     .where(
       and(
         eq(friendships.userLowId, pair.userLowId),
         eq(friendships.userHighId, pair.userHighId),
       ),
-    );
+    )
+    .returning({ id: friendships.id });
+  // Only a real removal notifies: an arbitrary id must not let anyone poke
+  // another user's open tabs.
+  if (removed.length > 0) {
+    await publishFriendsChanged(user.id, friendId);
+  }
 
   redirect("/dashboard/friends");
 }

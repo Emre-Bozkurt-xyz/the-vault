@@ -8,22 +8,18 @@ import { auth } from "@/auth";
 import {
   listPublicDocuments,
 } from "@/server/documents";
-import {
-  listArchivedDocumentsForUser,
-  listDocumentSummariesForUser,
-  listDocumentsInOwnedFoldersFromOthers,
-  listSharedDocumentSummariesForUser,
-  purgeExpiredArchivedDocumentsForUser,
-} from "@/server/documents-data";
-import {
-  listFoldersForUser,
-  listSharedFoldersForUser,
-} from "@/server/folders-data";
+import { purgeExpiredArchivedDocumentsForUser } from "@/server/documents-data";
 import { requireCompletedProfile } from "@/server/profile";
 import { listPublishedOfficialDocs } from "@/server/official-docs";
 import { listServiceGroupsForUser } from "@/server/services";
 import { getUserExtensionSetting, listUserSettings } from "@/server/user-settings";
+import {
+  loadWorkspaceTreeLists,
+  publishedDocuments,
+  readPinnedDocumentIds,
+} from "@/server/workspace-tree";
 import { buildPreferences } from "@/lib/settings/preferences";
+import { toWorkspacePublicDocumentItem } from "@/server/public-documents-feed";
 import {
   parseWorkspaceLayout,
   parseWorkspaceTabs,
@@ -31,12 +27,8 @@ import {
   workspaceTabsCookie,
 } from "@/lib/workspace-layout";
 import type {
-  WorkspaceArchivedItem,
-  WorkspaceDocumentItem,
-  WorkspaceFolderItem,
   WorkspaceGuideGroup,
   WorkspacePublicDocumentItem,
-  WorkspaceSharedFolderItem,
 } from "@/components/workspace/workspace-types";
 
 /**
@@ -69,119 +61,27 @@ async function loadWorkspaceData() {
   const binRetentionDays = preferences.filesAssets.binRetentionDays;
   await purgeExpiredArchivedDocumentsForUser(session.user.id, binRetentionDays);
 
+  // The file tree's lists come from `server/workspace-tree.ts`, the same
+  // mapping `GET /api/workspace/tree` and `/items` use, so the live tree cache
+  // this seeds (docs/29_LIVE_UPDATES_PLAN.md §2.5) holds identical shapes.
   const [
-    ownedDocuments,
-    foreignFolderDocuments,
-    sharedDocuments,
+    tree,
     publicDocumentRows,
     officialDocs,
-    folderRows,
-    sharedFolderRows,
-    archivedDocuments,
     services,
     tasksSetting,
   ] = await Promise.all([
-    listDocumentSummariesForUser(session.user.id),
-    listDocumentsInOwnedFoldersFromOthers(session.user.id),
-    listSharedDocumentSummariesForUser(session.user.id),
+    loadWorkspaceTreeLists(session.user.id),
     listPublicDocuments({ userId: session.user.id, body: "none" }),
     listPublishedOfficialDocs(),
-    listFoldersForUser(session.user.id),
-    listSharedFoldersForUser(session.user.id),
-    listArchivedDocumentsForUser(session.user.id),
     listServiceGroupsForUser(session.user.id),
     getUserExtensionSetting({ userId: session.user.id, extensionId: "vault.tasks" }),
   ]);
+  const { owned, shared, archived, folders, sharedFolders } = tree;
+  const published = publishedDocuments(owned);
 
-  const ownedDocs: WorkspaceDocumentItem[] = ownedDocuments.map((document) => ({
-    id: document.id,
-    title: document.title,
-    href: `/docs/${document.id}`,
-    updatedAt: document.updatedAt,
-    visibility: document.visibility,
-    role: "owner",
-    folderId: document.folderId,
-    icon: document.icon,
-  }));
-
-  // Documents collaborators created inside the user's folders. The user can edit
-  // them through folder ownership, so they appear in the folder tree alongside
-  // owned documents (but are not counted as "Published", which stays personal).
-  const foreignFolderDocs: WorkspaceDocumentItem[] = foreignFolderDocuments.map(
-    (document) => ({
-      id: document.id,
-      title: document.title,
-      href: `/docs/${document.id}`,
-      updatedAt: document.updatedAt,
-      visibility: document.visibility,
-      role: "editor",
-      folderId: document.folderId,
-      icon: document.icon,
-    }),
-  );
-
-  const owned: WorkspaceDocumentItem[] = [...ownedDocs, ...foreignFolderDocs];
-
-  const folders: WorkspaceFolderItem[] = folderRows.map((folder) => ({
-    id: folder.id,
-    name: folder.name,
-    parentId: folder.parentId,
-    sortOrder: folder.sortOrder,
-  }));
-
-  const sharedFolders: WorkspaceSharedFolderItem[] = sharedFolderRows.map(
-    (folder) => ({
-      id: folder.id,
-      name: folder.name,
-      parentId: folder.parentId,
-      ownerId: folder.ownerId,
-      ownerName: folder.ownerName,
-      ownerUsername: folder.ownerUsername,
-      role: folder.role,
-    }),
-  );
-
-  const shared: WorkspaceDocumentItem[] = sharedDocuments.map((document) => ({
-    id: document.id,
-    title: document.title,
-    href: `/docs/${document.id}`,
-    updatedAt: document.updatedAt,
-    visibility: document.visibility,
-    role: document.role,
-    folderId: document.folderId,
-    ownerId: document.ownerId,
-    ownerName: document.ownerName,
-    ownerUsername: document.ownerUsername,
-    viaFolderName: document.viaFolderName,
-    icon: document.icon,
-  }));
-
-  const archived: WorkspaceArchivedItem[] = archivedDocuments.map(
-    (document) => ({
-      id: document.id,
-      title: document.title,
-      // `deletedAt` is non-null by the query's filter.
-      deletedAt: document.deletedAt as Date,
-    }),
-  );
-
-  const published: WorkspaceDocumentItem[] = ownedDocs.filter(
-    (document) => document.visibility === "public",
-  );
   const publicDocuments: WorkspacePublicDocumentItem[] = publicDocumentRows.map(
-    (document) => ({
-      id: document.id,
-      title: document.title,
-      href: document.publicSlug
-        ? `/workspace/public/${document.publicSlug}`
-        : "/gallery",
-      publicSlug: document.publicSlug,
-      updatedAt: document.updatedAt,
-      ownerName: document.ownerName,
-      ownerUsername: document.ownerUsername,
-      tags: document.tags,
-      stats: document.stats,
-    }),
+    toWorkspacePublicDocumentItem,
   );
   const guideGroups = officialDocs.reduce<WorkspaceGuideGroup[]>((groups, doc) => {
     const existing = groups.find((group) => group.category === doc.category);
@@ -222,11 +122,4 @@ async function loadWorkspaceData() {
     guideGroups,
     tasksEnabled: tasksSetting?.enabled ?? false,
   };
-}
-
-/** The `workspace/pinned` setting's document ids, in order (`setPinnedDocumentsAction`). */
-function readPinnedDocumentIds(rows: { namespace: string; key: string; value: unknown }[]): string[] {
-  const row = rows.find((setting) => setting.namespace === "workspace" && setting.key === "pinned");
-  const ids = (row?.value as { documentIds?: unknown } | undefined)?.documentIds;
-  return Array.isArray(ids) ? ids.filter((id): id is string => typeof id === "string") : [];
 }

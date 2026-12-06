@@ -20,6 +20,7 @@ import {
 import { ASSET_LIMITS } from "@/lib/config/asset-limits";
 import { checkRateLimit } from "@/lib/rate-limit";
 import { partsCoverFile, planMultipartUpload } from "@/lib/upload-limits";
+import { publishAssetsChanged } from "@/server/asset-live";
 import { scheduleRenditionsAfterUpload } from "@/server/asset-renditions";
 import {
   abortMultipart,
@@ -461,7 +462,7 @@ export async function completeAssetRestore(input: {
   assetId: string;
   token: string;
 }): Promise<RestoreOutcome> {
-  return withAssetLock(input.assetId.toLowerCase(), async () => {
+  const outcome = await withAssetLock(input.assetId.toLowerCase(), async () => {
     const asset = await requireRestorableAsset(input.userId, input.assetId);
     const { uploadId, replaceSizeBytes } = readToken(input.token, input.userId, asset.id);
     const replace = replaceSizeBytes !== null;
@@ -591,6 +592,10 @@ export async function completeAssetRestore(input: {
     }
     return { id: asset.id, kind: asset.kind, renditionsReset, replaced: false };
   });
+
+  // Tiles stop saying "File missing"; a replacement also changes size and quota.
+  await publishAssetsChanged({ ownerIds: [input.userId], ids: [outcome.id] });
+  return outcome;
 }
 
 /** Abandons the caller's unfinished restore upload. Never deletes an object. */

@@ -19,6 +19,7 @@ import {
   deleteFolderBinAssetsForever,
   emptyAssetBinForUser,
 } from "@/server/assets";
+import { publishAssetsChanged } from "@/server/asset-live";
 
 /**
  * The media library's folder tree (docs/26_MEDIA_LIBRARY_AND_FOLDERS_PLAN.md
@@ -129,7 +130,7 @@ export async function createAssetFolder(input: {
   const desired = requireName(input.name);
   if (input.parentId !== null && !isUuid(input.parentId)) throw notFound();
 
-  return mutateTree(input.userId, async (tx) => {
+  const created = await mutateTree(input.userId, async (tx) => {
     const folders = await loadLiveFolders(tx, input.userId);
     if (input.parentId && !folders.some((folder) => folder.id === input.parentId)) {
       throw notFound();
@@ -155,13 +156,16 @@ export async function createAssetFolder(input: {
       });
     return created;
   });
+
+  await publishAssetsChanged({ ownerIds: [input.userId], ids: [created.id] });
+  return created;
 }
 
 export async function renameAssetFolder(input: { userId: string; folderId: string; name: unknown }) {
   const name = requireName(input.name);
   if (!isUuid(input.folderId)) throw notFound();
 
-  return mutateTree(input.userId, async (tx) => {
+  const renamed = await mutateTree(input.userId, async (tx) => {
     const folders = await loadLiveFolders(tx, input.userId);
     const folder = folders.find((candidate) => candidate.id === input.folderId);
     if (!folder) throw notFound();
@@ -178,6 +182,9 @@ export async function renameAssetFolder(input: { userId: string; folderId: strin
       .returning({ id: assetFolders.id, parentId: assetFolders.parentId, name: assetFolders.name });
     return renamed;
   });
+
+  await publishAssetsChanged({ ownerIds: [input.userId], ids: [renamed.id] });
+  return renamed;
 }
 
 const moveRefusal: Record<string, string> = {
@@ -200,7 +207,7 @@ export async function moveAssetItems(input: {
 }) {
   if (input.targetFolderId !== null && !isUuid(input.targetFolderId)) throw notFound();
 
-  return mutateTree(input.userId, async (tx) => {
+  const moved = await mutateTree(input.userId, async (tx) => {
     const folders = await loadLiveFolders(tx, input.userId);
     if (input.targetFolderId && !folders.some((folder) => folder.id === input.targetFolderId)) {
       throw notFound();
@@ -250,6 +257,11 @@ export async function moveAssetItems(input: {
 
     return { folders: movedFolders, assets: movedAssets.map((row) => row.id) };
   });
+
+  if (moved.folders.length + moved.assets.length > 0) {
+    await publishAssetsChanged({ ownerIds: [input.userId], ids: [...moved.folders, ...moved.assets] });
+  }
+  return moved;
 }
 
 /**
@@ -260,7 +272,8 @@ export async function moveAssetItems(input: {
 export async function trashAssetFolder(input: { userId: string; folderId: string }) {
   if (!isUuid(input.folderId)) throw notFound();
 
-  return mutateTree(input.userId, async (tx) => {
+  let publicIds: string[] = [];
+  const trashed = await mutateTree(input.userId, async (tx) => {
     const subtree = await tx.execute<{ id: string }>(sql`
       with recursive tree(id) as (
         select ${assetFolders.id} from ${assetFolders}
@@ -299,10 +312,14 @@ export async function trashAssetFolder(input: { userId: string; folderId: string
           isNull(assets.deletedAt),
         ),
       )
-      .returning({ id: assets.id });
+      .returning({ id: assets.id, visibility: assets.visibility });
+    publicIds = publicAssetIds(binnedAssets);
 
     return { id: input.folderId, folders: ids.length, assets: binnedAssets.length, trashedAt: now };
   });
+
+  await publishAssetsChanged({ ownerIds: [input.userId], ids: [trashed.id], publicIds });
+  return trashed;
 }
 
 /**
@@ -313,7 +330,8 @@ export async function trashAssetFolder(input: { userId: string; folderId: string
 export async function restoreAssetFolder(input: { userId: string; folderId: string }) {
   if (!isUuid(input.folderId)) throw notFound();
 
-  return mutateTree(input.userId, async (tx) => {
+  let publicIds: string[] = [];
+  const restored = await mutateTree(input.userId, async (tx) => {
     const [folder] = await tx
       .select({ id: assetFolders.id, parentId: assetFolders.parentId, name: assetFolders.name })
       .from(assetFolders)
@@ -354,10 +372,18 @@ export async function restoreAssetFolder(input: { userId: string; folderId: stri
           eq(assets.status, "trashed"),
         ),
       )
-      .returning({ id: assets.id });
+      .returning({ id: assets.id, visibility: assets.visibility });
+    publicIds = publicAssetIds(restoredAssets);
 
     return { id: folder.id, parentId, name, assets: restoredAssets.length };
   });
+
+  await publishAssetsChanged({ ownerIds: [input.userId], ids: [restored.id], publicIds });
+  return restored;
+}
+
+function publicAssetIds(rows: { id: string; visibility: "private" | "public" }[]) {
+  return rows.filter((row) => row.visibility === "public").map((row) => row.id);
 }
 
 /**
@@ -394,7 +420,7 @@ export async function deleteAssetFolderForever(input: { userId: string; folderId
 async function removeFolderUnits(userId: string, unitIds: string[]) {
   if (unitIds.length === 0) return 0;
 
-  return mutateTree(userId, async (tx) => {
+  const removed = await mutateTree(userId, async (tx) => {
     const inUnit = or(
       inArray(assetFolders.id, unitIds),
       inArray(assetFolders.trashedViaFolderId, unitIds),
@@ -427,6 +453,10 @@ async function removeFolderUnits(userId: string, unitIds: string[]) {
       .returning({ id: assetFolders.id });
     return removed.length;
   });
+
+  // The rows are gone, so the owner is named rather than resolved from ids.
+  if (removed > 0) await publishAssetsChanged({ ownerIds: [userId] });
+  return removed;
 }
 
 /** Empty Bin: every binned asset and folder the user owns, deleted for good. */

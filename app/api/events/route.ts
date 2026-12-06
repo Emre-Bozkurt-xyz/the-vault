@@ -1,19 +1,22 @@
 import { auth } from "@/auth";
 import { isUserActiveById } from "@/server/authz";
-import { subscribeToTaskSourceChanges } from "@/server/task-events";
-import { getUserExtensionSetting } from "@/server/user-settings";
+import { subscribeToLiveEvents } from "@/server/live-events";
+import { formatLiveNoticeFrame } from "@/lib/live/wire";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 /** Comment lines keep proxies (Caddy, FRP) from closing an idle stream. */
 const heartbeatMs = 25_000;
+/** How often an open stream re-checks that its user is still allowed in. */
+const recheckMs = 5 * 60_000;
 
 /**
- * Server-sent events: one `tasks` event per task-source change in a document
- * the signed-in user owns (see `server/task-events.ts`). Clients refetch on
- * them; the payload names the document so a single-document view can ignore
- * the rest. 204 while Tasks is off, which tells EventSource not to reconnect.
+ * Server-sent events for the live-update bus (docs/29_LIVE_UPDATES_PLAN.md):
+ * one `live` event per notice meant for the signed-in user, `{t, i?}`. The
+ * notice names a topic and ids only; the client refetches what it shows. A
+ * stream whose user is signed out, banned or removed closes, and the
+ * EventSource's reconnect then gets 401 and stops.
  */
 export async function GET(request: Request) {
   const session = await auth();
@@ -21,11 +24,6 @@ export async function GET(request: Request) {
 
   if (!userId || !(await isUserActiveById(userId))) {
     return new Response(null, { status: 401 });
-  }
-
-  const setting = await getUserExtensionSetting({ userId, extensionId: "vault.tasks" });
-  if (!setting?.enabled) {
-    return new Response(null, { status: 204 });
   }
 
   const encoder = new TextEncoder();
@@ -42,14 +40,20 @@ export async function GET(request: Request) {
       };
 
       send("retry: 5000\n: connected\n\n");
-      const unsubscribe = subscribeToTaskSourceChanges(userId, ({ documentId }) => {
-        send(`event: tasks\ndata: ${JSON.stringify({ documentId })}\n\n`);
-      });
+      const unsubscribe = subscribeToLiveEvents(userId, (notice) => send(formatLiveNoticeFrame(notice)));
       const heartbeat = setInterval(() => send(": ping\n\n"), heartbeatMs);
+      const recheck = setInterval(() => {
+        void isUserActiveById(userId)
+          .then((active) => {
+            if (!active) cleanup();
+          })
+          .catch(() => undefined);
+      }, recheckMs);
 
       cleanup = () => {
         cleanup = () => {};
         clearInterval(heartbeat);
+        clearInterval(recheck);
         unsubscribe();
         try {
           controller.close();

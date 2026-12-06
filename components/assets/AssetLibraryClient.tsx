@@ -9,6 +9,7 @@ import {
   type ChangeEvent,
   type DragEvent,
   type ReactNode,
+  type SetStateAction,
 } from "react";
 import { createPortal } from "react-dom";
 import { useSearchParams } from "next/navigation";
@@ -60,6 +61,7 @@ import { RestoreFromFileDialog } from "@/components/assets/RestoreFromFileDialog
 import { RestoreMissingDialog } from "@/components/assets/RestoreMissingDialog";
 import { ShareLinkDialog, type ShareTarget } from "@/components/assets/ShareLinkDialog";
 import { UploadTray } from "@/components/assets/UploadTray";
+import { useAssetLibrary } from "@/components/assets/asset-queries";
 import { moveAssetsToBin } from "@/components/assets/asset-bin-actions";
 import { absoluteAssetUrl, copyWithToast, downloadAsset } from "@/components/assets/asset-ui";
 import {
@@ -80,7 +82,7 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuTrigger } from "@/compon
 import { WorkspacePageRegistration } from "@/components/workspace/WorkspaceChrome";
 import { useMediaQuery } from "@/components/workspace/panel-visibility";
 import { useCloseOnBack } from "@/components/ui/use-close-on-back";
-import { dispatchAssetsChanged, subscribeToAssetsChanged } from "@/lib/asset-events";
+import { dispatchAssetsChanged } from "@/lib/asset-events";
 import { childFolders, descendantFolderIds, folderPath } from "@/lib/asset-folders";
 import {
   getContentSearchSummary,
@@ -106,7 +108,6 @@ import {
   type MediaSort,
   type MediaView,
 } from "@/lib/media-library";
-import { fetchAssetLibrary } from "@/lib/shared-request";
 import { showWorkspaceToast } from "@/lib/workspace-toast";
 import { cn } from "@/lib/utils";
 import { attachVideoPoster, requestServerPoster } from "@/lib/video-poster";
@@ -181,9 +182,26 @@ export function AssetLibraryClient({
   /** Admin grant: the picker offers every file type, not just media. */
   unrestrictedUploads?: boolean;
 }) {
-  const [assets, setAssets] = useState(initialAssets);
-  const [folders, setFolders] = useState(initialFolders);
-  const [usedBytes, setUsedBytes] = useState(storageUsedBytes);
+  // The library lives on the live query cache (components/assets/asset-queries.ts),
+  // seeded with this server render: any change to the user's assets, from this
+  // tab or anywhere else, refreshes it. Optimistic edits write the cache.
+  const library = useAssetLibrary({
+    assets: initialAssets,
+    folders: initialFolders,
+    shared: initialShared,
+    storage: {
+      usedBytes: storageUsedBytes,
+      quotaBytes: storageQuotaBytes,
+      unrestrictedUploadsAllowed: unrestrictedUploads,
+    },
+  });
+  const { assets, folders, shared } = library.data;
+  const { usedBytes, quotaBytes, unrestrictedUploadsAllowed } = library.data.storage;
+  const setLibraryField = library.setField;
+  const setAssets = useCallback(
+    (next: SetStateAction<AssetLibraryItem[]>) => setLibraryField("assets", next),
+    [setLibraryField],
+  );
   const [view, setView] = useState(initialPrefs.view);
   const [showNames, setShowNames] = useState(initialPrefs.showNames);
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -207,7 +225,6 @@ export function AssetLibraryClient({
   const [moveSelection, setMoveSelection] = useState<MoveSelection | null>(null);
   const [shareTarget, setShareTarget] = useState<ShareTarget | null>(null);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
-  const [shared, setShared] = useState(initialShared);
   const sharedFolderIds = useMemo(() => new Set(shared.folderIds), [shared]);
   const sharedAssetIds = useMemo(() => new Set(shared.assetIds), [shared]);
   const [fileDropActive, setFileDropActive] = useState(false);
@@ -427,25 +444,6 @@ export function AssetLibraryClient({
     [folderById],
   );
 
-  const refreshAssets = useCallback(async () => {
-    try {
-      const payload = (await fetchAssetLibrary()) as {
-        assets?: AssetLibraryItem[];
-        folders?: MediaFolder[];
-        shared?: { folderIds: string[]; assetIds: string[] };
-        storage?: { usedBytes: number };
-      } | null;
-      if (payload?.assets) setAssets(payload.assets);
-      if (payload?.folders) setFolders(payload.folders);
-      if (payload?.shared) setShared(payload.shared);
-      if (payload?.storage) setUsedBytes(payload.storage.usedBytes);
-    } catch {
-      // Keep the list we have.
-    }
-  }, []);
-
-  useEffect(() => subscribeToAssetsChanged(() => void refreshAssets()), [refreshAssets]);
-
   const clearSelection = useCallback(() => {
     setSelection(EMPTY_SELECTION);
     setTicking(false);
@@ -503,7 +501,7 @@ export function AssetLibraryClient({
       }
       clearSelection();
     },
-    [assets, clearSelection, folders],
+    [assets, clearSelection, folders, setAssets],
   );
 
   // Binning something documents embed asks first (they'd show a placeholder).
@@ -532,7 +530,7 @@ export function AssetLibraryClient({
       ),
     );
     dispatchAssetsChanged();
-  }, []);
+  }, [setAssets]);
 
   /** Saves edits to one asset (rename, gallery listing); throws with the server's message. */
   const patchAsset = useCallback(
@@ -966,7 +964,7 @@ export function AssetLibraryClient({
     <EmptyState
       icon={ImageIcon}
       title="No files yet"
-      body={`Upload ${unrestrictedUploads ? "any file" : "photos, videos or PDFs"}, drop a whole folder from a camera card onto this page, or add one from a document's toolbar.`}
+      body={`Upload ${unrestrictedUploadsAllowed ? "any file" : "photos, videos or PDFs"}, drop a whole folder from a camera card onto this page, or add one from a document's toolbar.`}
     >
       <Button type="button" onClick={actions.uploadFiles}>
         Upload files
@@ -1067,7 +1065,7 @@ export function AssetLibraryClient({
         <input
           ref={fileInputRef}
           type="file"
-          accept={unrestrictedUploads ? undefined : UPLOAD_ACCEPT}
+          accept={unrestrictedUploadsAllowed ? undefined : UPLOAD_ACCEPT}
           multiple
           className="sr-only"
           onChange={handleFilesSelected}
@@ -1408,7 +1406,7 @@ export function AssetLibraryClient({
         extraRows={[
           [
             "Storage",
-            `${formatBytes(usedBytes)} of ${storageQuotaBytes > 0 ? formatBytes(storageQuotaBytes) : "unlimited"}`,
+            `${formatBytes(usedBytes)} of ${quotaBytes > 0 ? formatBytes(quotaBytes) : "unlimited"}`,
           ],
         ]}
         hint="Select a file or folder to see its details. The Bin still counts toward storage."

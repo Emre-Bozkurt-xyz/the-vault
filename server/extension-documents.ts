@@ -1,7 +1,6 @@
 import "server-only";
 
 import { and, eq, ilike, isNull, or } from "drizzle-orm";
-import { revalidatePath } from "next/cache";
 import { z } from "zod";
 
 import { db } from "@/db";
@@ -16,6 +15,7 @@ import {
 import { buildFolderPaths } from "@/lib/folder-paths";
 import { canEditFolderContents } from "@/lib/permissions";
 import { syncDocumentMetadata } from "@/server/content-metadata";
+import { publishDocumentsChanged } from "@/server/workspace-tree-live";
 
 /**
  * Document services for extensions (`docs/23_EXTENSION_SDK_PLAN.md` §8), for
@@ -163,7 +163,8 @@ export async function createDocumentForUser(
   // its tags (e.g. as a definition, and therefore previews) without waiting
   // for its first save.
   await syncDocumentMetadata({ documentId: created.id, markdown: input.markdown });
-  revalidatePath("/", "layout");
+  // The file tree hears about it live; no layout re-render needed.
+  await publishDocumentsChanged([created.id]);
 
   return { documentId: created.id, title };
 }

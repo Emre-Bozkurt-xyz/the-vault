@@ -32,6 +32,7 @@ import {
   sanitizeFilename,
   type ActiveAssetUser,
 } from "@/server/assets";
+import { publishAssetsChanged } from "@/server/asset-live";
 import { scheduleRenditionsAfterUpload } from "@/server/asset-renditions";
 import { liveFolderOrRoot } from "@/server/assets";
 import { canEditDocumentWithOptionalShareLink } from "@/server/documents-data";
@@ -263,8 +264,12 @@ export async function completeDirectUpload(input: { userId: string; uploadId: st
     }
     await markAssetFailed(upload.assetId).catch(() => undefined);
     await releaseUserStorage(input.userId, upload.sizeBytes).catch(() => undefined);
+    // The reserved quota came back: the storage meter changed.
+    await publishAssetsChanged({ ownerIds: [input.userId] });
     throw error;
   }
+
+  await publishAssetsChanged({ ownerIds: [input.userId], ids: [upload.assetId] });
 
   if (
     upload.documentId &&
@@ -304,6 +309,7 @@ export async function abortDirectUpload(input: { userId: string; uploadId: strin
 
   if (upload) {
     await tearDown(upload);
+    await publishAssetsChanged({ ownerIds: [input.userId] });
   }
 }
 

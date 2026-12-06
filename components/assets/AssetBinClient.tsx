@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useMemo, useState, type SetStateAction } from "react";
 import Link from "next/link";
 import {
   ArrowLeft,
@@ -20,6 +20,7 @@ import {
   emptyAssetBin,
   restoreAssets,
 } from "@/components/assets/asset-bin-actions";
+import { useAssetBin } from "@/components/assets/asset-queries";
 import { assetTypeLabel } from "@/components/assets/asset-ui";
 import { AssetUsageList, fetchAssetUsage, usageDocumentCount, type AssetUsage } from "@/components/assets/AssetUsage";
 import { deleteFolderForever, restoreFolder } from "@/components/assets/folder-actions";
@@ -41,11 +42,9 @@ import {
 } from "@/components/workspace/ContextPanel";
 import { WorkspacePageRegistration } from "@/components/workspace/WorkspaceChrome";
 import { requestOpenRightPanel } from "@/lib/document-command-events";
-import { subscribeToAssetsChanged } from "@/lib/asset-events";
 import { binDaysRemaining, formatBinCountdown } from "@/lib/asset-lifecycle";
 import { ASSET_LIMITS } from "@/lib/config/asset-limits";
 import { formatBytes } from "@/lib/format";
-import { fetchAssetLibrary } from "@/lib/shared-request";
 import { cn } from "@/lib/utils";
 
 export type BinAssetItem = AssetLibraryItem & {
@@ -83,8 +82,20 @@ export function AssetBinClient({
   initialAssets: BinAssetItem[];
   initialFolders: BinFolderItem[];
 }) {
-  const [assets, setAssets] = useState(initialAssets);
-  const [folders, setFolders] = useState(initialFolders);
+  // On the live query cache (components/assets/asset-queries.ts), seeded with
+  // this server render: moves to the Bin from other tabs, panels and devices,
+  // and Undo, land here too. Restores and deletes leave the list at once.
+  const bin = useAssetBin({ assets: initialAssets, folders: initialFolders });
+  const { assets, folders } = bin.data;
+  const setBinField = bin.setField;
+  const setAssets = useCallback(
+    (next: SetStateAction<BinAssetItem[]>) => setBinField("assets", next),
+    [setBinField],
+  );
+  const setFolders = useCallback(
+    (next: SetStateAction<BinFolderItem[]>) => setBinField("folders", next),
+    [setBinField],
+  );
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [pendingDelete, setPendingDeleteState] = useState<PendingDelete | null>(null);
   // What still embeds the item about to be deleted (null while checking).
@@ -110,27 +121,11 @@ export function AssetBinClient({
   );
   const itemCount = assets.length + folders.length;
 
-  const refresh = useCallback(async () => {
-    try {
-      const payload = (await fetchAssetLibrary("bin")) as {
-        assets?: BinAssetItem[];
-        folders?: BinFolderItem[];
-      } | null;
-      if (payload?.assets) setAssets(payload.assets);
-      if (payload?.folders) setFolders(payload.folders);
-    } catch {
-      // Keep what we have.
-    }
-  }, []);
-
-  // Moves to the Bin from other tabs/panels, and Undo, land here too.
-  useEffect(() => subscribeToAssetsChanged(() => void refresh()), [refresh]);
-
   const drop = useCallback((ids: string[]) => {
     if (ids.length === 0) return;
     setAssets((current) => current.filter((asset) => !ids.includes(asset.id)));
     setSelectedId((current) => (current && ids.includes(current) ? null : current));
-  }, []);
+  }, [setAssets]);
 
   const restore = useCallback(
     async (asset: BinAssetItem) => drop(await restoreAssets([asset])),

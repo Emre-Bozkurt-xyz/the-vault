@@ -320,24 +320,23 @@ reparses just that document.
 
 - **Source.** `scripts/collab-server.mjs` keeps a per-document signature (sha1
   of task-marker lines plus headings; empty when there are no task lines),
-  seeded in `afterLoadDocument`. `onStoreDocument` sends
-  `pg_notify('vault_tasks_changed', {"o": owner, "d": document})` inside its
-  store transaction only when the signature changed, so prose typing is
-  silent and the notice is delivered after commit. Task writes in the web
-  process (`reindexAfterWrite`: tick, reschedule, capture, delete, undo,
-  agent actions) notify immediately, ahead of the store. Task notes
+  seeded in `afterLoadDocument`. `onStoreDocument` sends a `tasks` notice
+  (`{"t":"tasks","i":[document]}` on `vault_events`) inside its store
+  transaction only when the signature changed, so prose typing is silent and
+  the notice is delivered after commit. Task writes in the web process
+  (`reindexAfterWrite`: tick, reschedule, capture, delete, undo, agent actions)
+  publish immediately (`publishLiveEvent`), ahead of the store. Task notes
   (continuation lines) are not in the signature; editing only a note waits for
   the next focus or task event.
-- **Fan-out.** `server/task-events.ts` holds one postgres.js `LISTEN` connection
-  per process (kept on `globalThis` for dev reloads) and routes notices by owner.
-  `GET /api/tasks/events` is an authenticated SSE stream (401 signed out, 204
-  while Tasks is off so EventSource stops, 25s heartbeat comments).
-- **Client.** `LiveTaskEvents` (mounted by `VaultWorkspaceShell` while Tasks is
-  on) runs `lib/tasks/live-events.ts`: one EventSource per tab, notices
-  coalesced over 250ms, held while the tab is hidden and flushed once when it is
-  shown, and one catch-up after a reconnect. It re-dispatches the existing
-  `dispatchTasksChanged` window event, which now carries `{ documentId }` so the
-  document side panel ignores other documents.
+- **Fan-out and client (since 2026-12-05).** Task notices ride the general
+  live-update bus (`docs/29_LIVE_UPDATES_PLAN.md`): `server/live-events.ts`
+  (one `LISTEN` per process; the `tasks` topic resolves to the documents'
+  owners, keeping notices personal), `GET /api/events` (SSE), `lib/live/bus.ts`
+  (coalesced over 250ms, held while hidden, one catch-up after a reconnect),
+  and the `tasks` binding in `lib/live/bindings.ts`, which re-dispatches the
+  existing `dispatchTasksChanged({ documentId })` window event. The original
+  task-only pipe (`server/task-events.ts`, `/api/tasks/events`,
+  `lib/tasks/live-events.ts`, `LiveTaskEvents`) is gone.
 - Verified 2026-10-15 against the real collab server: a headless collaborator's
   task edit produced an SSE notice ~0.5s after flush and an untouched `/tasks`
   page showed it; a prose-only edit produced no notice.

@@ -19,8 +19,6 @@ import {
   formatAssetEmbedSource,
   type AssetEmbedAttributes,
 } from "@/lib/asset-embeds";
-import { revalidatePath } from "next/cache";
-
 import { maxMarkdownLength } from "@/lib/markdown";
 import { resolveFolderRef } from "@/lib/folder-paths";
 import { resolveMcpUserId } from "@/lib/mcp/user";
@@ -53,11 +51,6 @@ async function resolveFolderForUser(
   }
 
   return resolved.folder;
-}
-
-/** The folder tree lives in the workspace layout; refresh it after structure changes. */
-function revalidateWorkspace() {
-  revalidatePath("/", "layout");
 }
 
 /**
@@ -110,10 +103,6 @@ export function registerVaultDocumentWriteTools(server: McpServer): void {
           folderId: target?.id ?? null,
         });
 
-        if (target) {
-          revalidateWorkspace();
-        }
-
         return json({
           ok: true,
           id,
@@ -154,8 +143,6 @@ export function registerVaultDocumentWriteTools(server: McpServer): void {
               : "Document not found or you cannot edit it.",
           );
         }
-
-        revalidateWorkspace();
 
         return json({ ok: true, folderPath: target?.path ?? null });
       }),
@@ -201,8 +188,6 @@ export function registerVaultDocumentWriteTools(server: McpServer): void {
         if (!created) {
           return failure("Parent folder not found or not owned by you.");
         }
-
-        revalidateWorkspace();
 
         return json({
           ok: true,

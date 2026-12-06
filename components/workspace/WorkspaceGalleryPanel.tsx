@@ -24,6 +24,7 @@ import {
   useActiveHref,
 } from "@/components/workspace/SidePanel";
 import type { WorkspacePublicDocumentItem } from "@/components/workspace/workspace-types";
+import { useLivePublicDocuments } from "@/lib/live/public-documents";
 
 const BROWSE = [
   { label: "Everything", href: "/gallery", icon: LayoutGrid },
@@ -38,10 +39,12 @@ const BROWSE = [
  * and the public documents themselves.
  */
 export function WorkspaceGalleryPanel({
-  publicDocuments,
+  publicDocuments: initialPublicDocuments,
 }: {
+  /** The server-rendered list; the panel keeps it live (`public` topic). */
   publicDocuments: WorkspacePublicDocumentItem[];
 }) {
+  const publicDocuments = useLivePublicDocuments(initialPublicDocuments);
   const router = useRouter();
   const isActive = useActiveHref();
   const [query, setQuery] = useState("");

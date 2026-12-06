@@ -20,6 +20,7 @@ import {
 } from "lucide-react";
 
 import { Input } from "@/components/ui/input";
+import { useServerSyncedState } from "@/components/settings/use-server-synced-state";
 import { useVaultTheme, type Theme } from "@/components/theme-provider";
 import { useIsDesktop } from "@/components/desktop/use-desktop";
 import { dispatchKeybindingsChanged } from "@/components/shortcuts/KeybindingsProvider";
@@ -55,7 +56,7 @@ export function AppearanceSettingsSection({
   preferences: Preferences["appearance"];
 }) {
   const { setTheme } = useVaultTheme();
-  const [state, setState] = useState(preferences);
+  const [state, setState] = useServerSyncedState(preferences);
   const [isPending, startTransition] = useTransition();
 
   function update(next: Preferences["appearance"]) {
@@ -152,7 +153,7 @@ export function WorkspaceSettingsSection({
 }: {
   preferences: Preferences["workspace"];
 }) {
-  const [state, setState] = useState(preferences);
+  const [state, setState] = useServerSyncedState(preferences);
   const [isPending, startTransition] = useTransition();
 
   function update(next: Preferences["workspace"]) {
@@ -215,7 +216,7 @@ export function EditorSettingsSection({
 }: {
   preferences: Preferences["editor"];
 }) {
-  const [state, setState] = useState(preferences);
+  const [state, setState] = useServerSyncedState(preferences);
   const [isPending, startTransition] = useTransition();
 
   function update(next: Preferences["editor"]) {
@@ -292,7 +293,7 @@ export function FilesAssetsSettingsSection({
 }: {
   preferences: Preferences["filesAssets"];
 }) {
-  const [state, setState] = useState(preferences);
+  const [state, setState] = useServerSyncedState(preferences);
   const [isPending, startTransition] = useTransition();
 
   function update(next: Preferences["filesAssets"]) {
@@ -413,7 +414,7 @@ export function HotkeysSettingsSection({
 }: {
   preferences: Preferences["hotkeys"];
 }) {
-  const [state, setState] = useState(preferences);
+  const [state, setState] = useServerSyncedState(preferences);
   const [isPending, startTransition] = useTransition();
   const [isMac, setIsMac] = useState(false);
   const platform: ShortcutPlatform = useIsDesktop() ? "desktop" : "web";
@@ -614,7 +615,7 @@ export function CoreFeaturesSettingsSection({
 }: {
   preferences: Preferences["coreFeatures"];
 }) {
-  const [state, setState] = useState(preferences);
+  const [state, setState] = useServerSyncedState(preferences);
   const [isPending, startTransition] = useTransition();
 
   function update(next: Preferences["coreFeatures"]) {
@@ -655,7 +656,7 @@ export function AdvancedSettingsSection({
 }: {
   preferences: Preferences["advanced"];
 }) {
-  const [state, setState] = useState(preferences);
+  const [state, setState] = useServerSyncedState(preferences);
   const [isPending, startTransition] = useTransition();
 
   function update(next: Preferences["advanced"]) {

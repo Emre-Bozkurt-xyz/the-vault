@@ -2,6 +2,7 @@ import { redirect } from "next/navigation";
 import { UserPlus } from "lucide-react";
 
 import { auth } from "@/auth";
+import { LiveRouteRefresh } from "@/components/live/LiveRouteRefresh";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -35,6 +36,7 @@ export default async function FriendsPage() {
       <WorkspacePageRegistration
         page={{ type: "settings", title: "Friends", href: "/dashboard/friends" }}
       />
+      <LiveRouteRefresh topics={["friends"]} />
       <WorkspacePage className="grid gap-5">
         <header className="flex flex-wrap items-end justify-between gap-4 border-b border-border/70 pb-5">
           <div>

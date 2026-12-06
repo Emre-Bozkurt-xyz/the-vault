@@ -16,8 +16,21 @@ import { buildFolderPaths } from "@/lib/folder-paths";
 import { canEditDocument, canEditFolderContents } from "@/lib/permissions";
 import { syncDocumentMetadata } from "@/server/content-metadata";
 import { notifyCollabAccessChanged } from "@/server/collab-access-events";
+import {
+  documentAudienceBefore,
+  publishDocumentsChanged,
+  publishFoldersChanged,
+} from "@/server/workspace-tree-live";
 
-export async function listFoldersForUser(userId: string) {
+/**
+ * Optional id filter for the workspace-tree listings (`GET
+ * /api/workspace/items`): the rows the full listing would return, restricted
+ * to `ids`. An empty list matches nothing.
+ */
+export type FolderIdFilter = { ids?: readonly string[] };
+
+export async function listFoldersForUser(userId: string, filter: FolderIdFilter = {}) {
+  if (filter.ids?.length === 0) return [];
   return db
     .select({
       id: folders.id,
@@ -26,11 +39,20 @@ export async function listFoldersForUser(userId: string) {
       sortOrder: folders.sortOrder,
     })
     .from(folders)
-    .where(and(eq(folders.ownerId, userId), isNull(folders.deletedAt)))
+    .where(
+      and(
+        eq(folders.ownerId, userId),
+        isNull(folders.deletedAt),
+        filter.ids ? inArray(folders.id, [...filter.ids]) : undefined,
+      ),
+    )
     .orderBy(asc(folders.sortOrder), asc(folders.name));
 }
 
-export async function listSharedFoldersForUser(userId: string) {
+export async function listSharedFoldersForUser(userId: string, filter: FolderIdFilter = {}) {
+  if (filter.ids?.length === 0) return [];
+  // Applied after the recursive walk, so a folder keeps the role it inherits.
+  const idFilter = filter.ids ? sql`where a.id in ${[...filter.ids]}` : sql``;
   const rows = await db.execute<{
     id: string;
     name: string;
@@ -64,6 +86,7 @@ export async function listSharedFoldersForUser(userId: string) {
       max(a.rank) as "rank"
     from accessible a
     join ${users} u on u.id = a.owner_id
+    ${idFilter}
     group by a.id, a.name, a.parent_id, a.owner_id, u.name, u.username
   `);
 
@@ -169,6 +192,7 @@ export async function createFolderForUser(
     .values({ ownerId: userId, parentId, name })
     .returning({ id: folders.id });
 
+  await publishFoldersChanged([created.id]);
   return { id: created.id };
 }
 
@@ -191,6 +215,10 @@ export async function moveDocumentToFolderForUser(
     return false;
   }
 
+  // Leaving a shared folder takes the document away from that folder's
+  // collaborators, whom the resolver no longer finds after the move.
+  const audience = await documentAudienceBefore([documentId]);
+
   await db
     .update(documents)
     .set({ folderId, updatedAt: sql`now()` })
@@ -198,6 +226,7 @@ export async function moveDocumentToFolderForUser(
 
   // Leaving a shared folder can take away access its collaborators inherited.
   await notifyCollabAccessChanged({ documentIds: [documentId] });
+  await publishDocumentsChanged([documentId], { users: audience });
   await resyncDocumentTags([documentId]);
   return true;
 }

@@ -73,6 +73,8 @@ export type WorkspaceArchivedItem = {
   id: string;
   title: string;
   deletedAt: Date;
+  /** The row's `updatedAt`; the live tree's stale-response guard. */
+  updatedAt?: Date;
 };
 
 export type WorkspaceFolderItem = {

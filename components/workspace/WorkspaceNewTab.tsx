@@ -3,12 +3,16 @@
 import { useMemo, useState } from "react";
 import Link from "next/link";
 import { FilePlus2, FileText, Search } from "lucide-react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { HomeTodayTasks } from "@/components/tasks/HomeTodayTasks";
 import { Button } from "@/components/ui/button";
 import { formatShortDate } from "@/lib/format";
 import { createDocumentAction } from "@/server/documents";
 import { hasNewDocumentDialog, openNewDocumentDialog } from "@/lib/new-document-events";
+import { liveKeys } from "@/lib/live/query-keys";
+import { deriveWorkspaceTreeLists } from "@/lib/live/workspace-tree";
+import { fetchWorkspaceTree } from "@/lib/live/workspace-tree-sync";
 import type { WorkspaceDocumentItem } from "@/components/workspace/workspace-types";
 
 type WorkspaceNewTabProps = {
@@ -19,12 +23,44 @@ type WorkspaceNewTabProps = {
   tasksEnabled?: boolean;
 };
 
+const recentLimit = 8;
+
+/**
+ * The live file tree's documents when the workspace chrome has the tree
+ * cached (docs/29_LIVE_UPDATES_PLAN.md §2.5), so Recent follows renames and
+ * other tabs' changes; null outside it. Reads the cache only, never fetches.
+ */
+function useLiveDocuments(): WorkspaceDocumentItem[] | null {
+  const queryClient = useQueryClient();
+  const { data: tree } = useQuery({
+    queryKey: liveKeys.workspaceTree(),
+    queryFn: () => fetchWorkspaceTree(queryClient),
+    enabled: false,
+  });
+  return useMemo(() => {
+    if (!tree) return null;
+    const lists = deriveWorkspaceTreeLists(tree);
+    return [...lists.owned, ...lists.shared];
+  }, [tree]);
+}
+
 export function WorkspaceNewTab({
-  recentDocuments,
-  searchableDocuments,
+  recentDocuments: renderedRecentDocuments,
+  searchableDocuments: renderedSearchableDocuments,
   userLabel,
   tasksEnabled = false,
 }: WorkspaceNewTabProps) {
+  const liveDocuments = useLiveDocuments();
+  const searchableDocuments = liveDocuments ?? renderedSearchableDocuments;
+  const recentDocuments = useMemo(
+    () =>
+      liveDocuments
+        ? [...liveDocuments]
+            .sort((a, b) => b.updatedAt.getTime() - a.updatedAt.getTime())
+            .slice(0, recentLimit)
+        : renderedRecentDocuments,
+    [liveDocuments, renderedRecentDocuments],
+  );
   const [query, setQuery] = useState("");
   const normalizedQuery = query.trim().toLowerCase();
   const visibleDocuments = useMemo(() => {
