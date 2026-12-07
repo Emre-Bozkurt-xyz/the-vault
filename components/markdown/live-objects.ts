@@ -227,6 +227,92 @@ export function deletionAroundInlineObjects(
   return null;
 }
 
+export type InlineSpan = { from: number; to: number };
+
+/*
+ * A selection around a rendered link takes the text the author sees: a link's
+ * hidden syntax goes with a selection exactly when its whole label does. A
+ * selection that starts at a link's right edge (or ends at its left edge)
+ * leaves the link out, and one that holds only part of a label holds none of
+ * the hidden syntax. Without this, deleting from the end of a link to the next
+ * line took `](url)` along and left `[label` behind.
+ */
+
+/**
+ * The span a selection `from..to` really covers: its ends moved out of hidden
+ * syntax, so a link is either left out or (with its whole label selected)
+ * taken whole. An image is one unit. Offsets share the objects' coordinates
+ * and may lie outside their line.
+ */
+export function selectionAroundInlineObjects(
+  objects: readonly InlineObject[],
+  from: number,
+  to: number,
+): InlineSpan {
+  let start = from;
+  let end = to;
+
+  for (const object of objects) {
+    if (end <= object.from || start >= object.to) continue;
+
+    if (object.kind === "image") {
+      start = Math.min(start, object.from);
+      end = Math.max(end, object.to);
+    } else if (start >= object.labelTo) {
+      // Only the hidden end of the link: the selection starts after it.
+      start = object.to;
+      end = Math.max(end, start);
+    } else if (end <= object.labelFrom) {
+      end = object.from;
+      start = Math.min(start, end);
+    } else if (start <= object.labelFrom && end >= object.labelTo) {
+      start = Math.min(start, object.from);
+      end = Math.max(end, object.to);
+    }
+  }
+
+  return { from: start, to: end };
+}
+
+/**
+ * What a selection `from..to` holds, as the pieces of source to delete or
+ * copy, and where text typed over it goes. A link with only part of its label
+ * selected keeps its hidden syntax, so the pieces skip it.
+ */
+export function selectedPiecesAroundInlineObjects(
+  objects: readonly InlineObject[],
+  from: number,
+  to: number,
+): { pieces: InlineSpan[]; caret: number } {
+  const span = selectionAroundInlineObjects(objects, from, to);
+  let pieces: InlineSpan[] = [span];
+  let caret = span.from;
+
+  for (const object of objects) {
+    if (object.kind === "image" || span.to <= object.from || span.from >= object.to) continue;
+    if (span.from <= object.from && span.to >= object.to) continue;
+
+    const hidden = [
+      { from: object.from, to: object.labelFrom },
+      { from: object.labelTo, to: object.to },
+    ];
+    pieces = pieces.flatMap((piece) =>
+      hidden.reduce<InlineSpan[]>(
+        (kept, gap) =>
+          kept.flatMap((part) => [
+            { from: part.from, to: Math.min(part.to, gap.from) },
+            { from: Math.max(part.from, gap.to), to: part.to },
+          ]),
+        [piece],
+      ),
+    );
+
+    if (caret > object.from && caret < object.labelFrom) caret = object.from;
+  }
+
+  return { pieces: pieces.filter((piece) => piece.from < piece.to), caret };
+}
+
 export type StandaloneImage =
   | { variant: "asset"; parsed: ParsedAssetEmbed }
   | {

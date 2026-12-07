@@ -159,6 +159,7 @@ import {
   narrowLinkCompletion,
   type LinkHoverTarget,
 } from "@/components/markdown/live-link-hover";
+import { createLiveLinkSelectionExtension } from "@/components/markdown/live-link-selection";
 import { InheritedTagList } from "@/components/inherited-tag-list";
 import { TagAutocompleteInput } from "@/components/tag-autocomplete-input";
 import { Button } from "@/components/ui/button";
@@ -1773,6 +1774,9 @@ export function MarkdownEditor({
           }),
           Prec.high(keymap.of(liveCaretKeymap)),
           liveCaretEdgeFilter,
+          // What a selection around a rendered link holds, and so what deleting,
+          // typing over or copying it takes (`live-link-selection.ts`).
+          createLiveLinkSelectionExtension(),
           // Extensions' own Live-mode rendering (calc's inline values and
           // declaration rows), for the document's render set and the author's
           // enabled extensions. One that throws while building is left out

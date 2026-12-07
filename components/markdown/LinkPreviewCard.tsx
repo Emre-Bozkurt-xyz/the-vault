@@ -20,7 +20,8 @@ import { cn } from "@/lib/utils";
  * - `LinkHoverCard` is the Live-mode form, anchored to a CodeMirror span that
  *   is not a React element. There is no trigger for Base UI to attach to, so
  *   the hover timing lives in the editor extension (`live-link-hover.ts`),
- *   which keeps the card open by checking whether it is `:hover`ed.
+ *   which keeps the card open by checking whether it is `:hover`ed. Base UI's
+ *   own close-on-leave is ignored there for the same reason.
  *
  * Both render `LinkCardPopup`, so the surfaces cannot drift.
  *
@@ -93,8 +94,12 @@ export function LinkHoverCard({
   return (
     <PreviewCard.Root
       open
-      onOpenChange={(open) => {
-        if (!open) {
+      onOpenChange={(open, details) => {
+        // Base UI closes a card as soon as the pointer leaves it, even back
+        // onto the link, or when the card moves from under the pointer as its
+        // content loads. Hover belongs to the editor extension here, so only
+        // Escape or a press outside closes the card from this side.
+        if (!open && details.reason !== "trigger-hover") {
           onClose();
         }
       }}

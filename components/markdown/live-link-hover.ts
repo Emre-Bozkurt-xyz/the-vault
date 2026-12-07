@@ -220,6 +220,13 @@ export function createLinkHoverExtension(options: {
         return;
       }
 
+      // Back on the link without an event to say so: a card that grows as its
+      // content loads can pass under a resting pointer on its way to the
+      // link's other side, which reads as leaving the editor.
+      if (current?.isConnected && current.matches(":hover")) {
+        return;
+      }
+
       closeNow();
     }, closeDelay);
   };
@@ -249,11 +256,24 @@ export function createLinkHoverExtension(options: {
         window.addEventListener("keydown", this.onKeyDown);
         window.addEventListener("keyup", this.onKeyUp);
         window.addEventListener("blur", clearOpenTimer);
+        window.addEventListener("pointerdown", this.onPointerDown, true);
+      }
+      // The link an open card points at can be redrawn under it (an edit, a
+      // collaborator, a decoration change): a card without its link closes.
+      update() {
+        if (!current) return;
+        this.view.requestMeasure({
+          read: () => {
+            if (current && !current.isConnected) closeNow();
+          },
+        });
       }
       onKeyDown = (event: KeyboardEvent) => {
         if (event.key !== "Control" && event.key !== "Meta") {
           // A shortcut, not a request for a preview.
           if (!isModifierKey(event.key)) clearOpenTimer();
+          // The card closes itself on Escape wherever the focus is; keep in step.
+          if (event.key === "Escape") closeNow();
           return;
         }
         if (event.repeat && (openTimer || current)) return;
@@ -265,11 +285,19 @@ export function createLinkHoverExtension(options: {
       onKeyUp = (event: KeyboardEvent) => {
         if (event.key === "Control" || event.key === "Meta") clearOpenTimer();
       };
+      // A press anywhere but in the card closes it (the card does the same on
+      // its side): without this a press outside the editor left `current` set,
+      // and that link would not open a card again.
+      onPointerDown = (event: PointerEvent) => {
+        if (current && !(event.target instanceof Element && event.target.closest(`.${cardClass}`))) closeNow();
+      };
       destroy() {
         window.removeEventListener("keydown", this.onKeyDown);
         window.removeEventListener("keyup", this.onKeyUp);
         window.removeEventListener("blur", clearOpenTimer);
-        clearTimers();
+        window.removeEventListener("pointerdown", this.onPointerDown, true);
+        // A card left open would outlive the closure that can close it.
+        closeNow();
       }
     },
   );

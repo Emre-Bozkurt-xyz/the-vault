@@ -87,6 +87,41 @@ test.describe("links in Live mode", () => {
     }
     expect(await selectedText(page)).toContain("[mid link](https://example.com/mid)");
   });
+
+  // 2026-12-07: a selection dragged from a link's right edge to the next line
+  // held the hidden `](url)`, so Backspace left `[a link` behind.
+  test("deleting from the end of a link to the next line keeps the link", async ({ page, seedDoc }) => {
+    await openDoc(page, await seedDoc("link select past end", DOC));
+    const link = (await page.locator(".cm-line .vault-cm-preview-link", { hasText: "a link" }).boundingBox())!;
+    const below = (await page.locator(".cm-line", { hasText: "Mid" }).first().boundingBox())!;
+    await page.mouse.move(link.x + link.width - 1, link.y + link.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(below.x + 1, below.y + below.height / 2, { steps: 6 });
+    await page.mouse.up();
+
+    const text = await editorText(page);
+    expect(await selection(page)).toMatchObject({ from: text.indexOf(LINE) + LINE.length, to: text.indexOf("Mid [mid link]") });
+    await page.keyboard.press("Backspace");
+    expect(await lineWith(page, "End with")).toBe(`${LINE}Mid [mid link](https://example.com/mid) after.`);
+    await expect(page.locator(".cm-line", { hasText: "End with" }).first()).not.toContainText("https://");
+  });
+
+  test("an edit over part of a link's label keeps it a link; over all of it, removes the link", async ({ page, seedDoc }) => {
+    await openDoc(page, await seedDoc("link edit over selection", DOC));
+    const text = await editorText(page);
+    // From inside "a link" to the end of the line: the label's tail, none of `](url)`.
+    await setCaret(page, text.indexOf("a link") + 3);
+    await page.keyboard.press("Shift+End");
+    await page.keyboard.type("X");
+    expect(await lineWith(page, "End with")).toBe("End with [a lX](https://example.com/end)");
+
+    // The whole label, selected from the text before it: the link goes whole.
+    await setCaret(page, (await editorText(page)).indexOf("Mid ") + 2);
+    for (let i = 0; i < 10; i += 1) await page.keyboard.press("Shift+ArrowRight");
+    expect(await selectedText(page)).toBe("d [mid link](https://example.com/mid)");
+    await page.keyboard.press("Backspace");
+    expect(await lineWith(page, "Mi")).toBe("Mi after.");
+  });
 });
 
 /**
@@ -334,6 +369,83 @@ test.describe("following links in Live mode", () => {
     // Arriving with the key already held opens it too.
     await page.keyboard.down("Control");
     await page.locator(".cm-line .vault-cm-preview-wiki-link", { hasText: "Target page" }).first().hover();
+    await expect(page.locator(card)).toBeVisible();
+    await page.keyboard.up("Control");
+  });
+
+  // 2026-12-07: a web card starts small above the link; when its image loads it
+  // no longer fits there and moves below, passing under the pointer. That read
+  // as the pointer leaving the card, and the card closed.
+  test("a web link's card stays when it grows and moves to the link's other side", async ({ page, seedDoc }) => {
+    await page.route("**/api/link-preview**", async (route) => {
+      await new Promise((resolve) => setTimeout(resolve, 700));
+      await route.fulfill({
+        json: {
+          preview: {
+            url: "https://example.com/site",
+            siteName: "example.com",
+            title: "A page with a large picture",
+            description: "Its card is much taller once the picture is in.",
+            image: "https://example.com/e2e-preview.png",
+            favicon: null,
+          },
+        },
+      });
+    });
+    await page.route("https://example.com/e2e-preview.png", (route) =>
+      route.fulfill({
+        contentType: "image/png",
+        body: Buffer.from(
+          "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==",
+          "base64",
+        ),
+      }),
+    );
+    // The link near the top of the window: room above it for the small card only.
+    const items = Array.from({ length: 50 }, (_, index) => `- item ${index}`).join("\n");
+    await openDoc(page, await seedDoc("web card grows", `# Recipe\n\nSource: [a site](https://example.com/site)\n\n## Ingredients\n\n${items}\n`));
+    const link = page.locator(".cm-line .vault-cm-preview-link", { hasText: "a site" });
+    await link.evaluate((element) => {
+      element.scrollIntoView({ block: "start" });
+      for (let node = element.parentElement; node; node = node.parentElement) {
+        if (node.scrollTop > 0) {
+          node.scrollTop -= 150;
+          break;
+        }
+      }
+    });
+    await page.waitForTimeout(300);
+    const box = (await link.boundingBox())!;
+    expect(box.y).toBeGreaterThan(140);
+    expect(box.y).toBeLessThan(340);
+
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    await page.keyboard.down("Control");
+    await expect(page.locator(card)).toBeVisible();
+    expect((await page.locator(card).boundingBox())!.y).toBeLessThan(box.y);
+    await page.keyboard.up("Control");
+
+    await expect(page.locator(`${card} .vault-web-preview-image`)).toBeVisible();
+    await expect.poll(async () => (await page.locator(card).boundingBox())?.y ?? 0).toBeGreaterThan(box.y);
+    // A hand resting on the link is never quite still.
+    for (let i = 0; i < 4; i += 1) {
+      await page.waitForTimeout(250);
+      await page.mouse.move(box.x + box.width / 2 + (i % 2), box.y + box.height / 2);
+    }
+    await expect(page.locator(card)).toBeVisible();
+
+    // Into the card and back onto the link: still open. Away from both: closed.
+    const cardBox = (await page.locator(card).boundingBox())!;
+    await page.mouse.move(cardBox.x + 40, cardBox.y + 40, { steps: 5 });
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2, { steps: 5 });
+    await page.waitForTimeout(600);
+    await expect(page.locator(card)).toBeVisible();
+    await page.mouse.move(5, 400);
+    await expect(page.locator(card)).toHaveCount(0);
+
+    // And it opens again on the same link.
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    await page.keyboard.down("Control");
     await expect(page.locator(card)).toBeVisible();
     await page.keyboard.up("Control");
   });

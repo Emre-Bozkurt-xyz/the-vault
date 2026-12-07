@@ -172,8 +172,11 @@ The development machine is the user's Windows laptop (32 GB). It runs other
 projects too (e.g. a Vite dev server on port 5180), so anything you start must
 be scoped to this repo.
 
-- **Ask before starting `npm run dev`** or any other long-running process.
-  When a browser is not needed, verify with tsc, lint and tests instead.
+- **Start the dev stack whenever the work needs a browser**; there is no need
+  to ask first (the user lifted that rule on 2026-12-07: the runaway that once
+  froze the laptop is fixed and the watchdog guards against it). Stop it when
+  you are done. When a browser is not needed, verify with tsc, lint and tests
+  instead.
 - **Start** the stack as background tasks, always together:
   `npm run dev`, `npm run collab` (collaboration; the e2e suite needs it), and
   `powershell -NoProfile -File scripts/dev-watchdog.ps1`. Postgres is the

@@ -71,6 +71,8 @@ The card shows the start of the linked document, or a website's title, descripti
 
 Because a click follows the link, edit a link in Live mode with the keyboard (move the caret into it with the arrow keys) or Alt+click it: either way the link toolbar appears, with the address, **Remove link** and **Edit source**. Dragging across a link still selects text.
 
+A selection around a link holds what you see. Select part of a link's text and delete or type over it, and the link stays a link with the shorter text. Select all of its text and the whole link goes, address included. A selection that starts right after a link does not touch it.
+
 A link to a document tagged `definition` previews that definition, so you can read a term without leaving the sentence. This needs the Dictionary extension enabled for writing, but the cards appear for every reader. See [[guide:dictionary]].
 
 ### Links in tables
