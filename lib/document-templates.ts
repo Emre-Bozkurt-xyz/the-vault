@@ -5,6 +5,7 @@
  * `{{date}}`, `{{date:dddd, MMMM D}}`, `{{date+1w}}`, `{{cursor}}` and the rest
  * of `lib/template-macros.ts`.
  */
+import { isFolderTemplateTitle } from "@/lib/folder-templates";
 import { expandMacros, localTimestampFrom, type MacroContext } from "@/lib/template-macros";
 
 export type BuiltInTemplate = {
@@ -172,4 +173,16 @@ export function fillTemplate(text: string, context: MacroContext): string {
 /** Whether a folder holds templates: one named "Templates" (any case). */
 export function isTemplatesFolderName(name: string): boolean {
   return name.trim().toLowerCase() === "templates";
+}
+
+/**
+ * Whether a document is a template being written, so the editor offers macro
+ * completions in it: a folder's `.template`, or a document filed directly in a
+ * folder named "Templates". `folderPath` is its folder's display path
+ * ("Work/Templates"), null at the root.
+ */
+export function isTemplateAuthoringDocument(title: string, folderPath: string | null | undefined): boolean {
+  if (isFolderTemplateTitle(title)) return true;
+  const folderName = folderPath?.split("/").pop();
+  return folderName !== undefined && isTemplatesFolderName(folderName);
 }

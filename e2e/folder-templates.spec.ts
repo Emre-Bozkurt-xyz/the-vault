@@ -1,10 +1,11 @@
-import { editorText, expect, selection, test } from "./support/fixtures";
+import { editorText, expect, openDoc, selection, test } from "./support/fixtures";
 
 /**
  * Folder templates and the folder picker (docs/31_FOLDER_TEMPLATES_PLAN.md,
  * docs/reference/workspace-ui.md): the picker's popover inside the New
  * document dialog, a document made from a folder's `.template` with its macros
- * filled and the caret at `{{cursor}}`, and the Files panel's "Move to…".
+ * filled and the caret at `{{cursor}}`, the Files panel's "Move to…", and the
+ * macro menu after `{{` in a template.
  */
 
 const template = "Back to [[E2E Food]]\n\n# {{title}}\n\n{{cursor}}\n\nMade {{date:YYYY}} in {{folder}}\n";
@@ -85,4 +86,44 @@ test("Move to… files a document through the folder picker", async ({ page, see
   await move.getByRole("button", { name: "Move here" }).click();
   await expect(move).toBeHidden();
   await expect.poll(() => documentFolder(doc), { timeout: 15_000 }).toBe(food);
+});
+
+test("typing {{ in a template offers the macros, their offsets and formats", async ({ page, seedDoc, seedFolder }) => {
+  const food = await seedFolder("Food");
+  const templateDoc = await seedDoc(".template", "", { folderId: food, rawTitle: true });
+  const plain = await seedDoc("Not a template", "");
+  const menu = page.locator(".cm-tooltip-autocomplete");
+
+  await openDoc(page, templateDoc);
+  await page.locator(".cm-content").click();
+  await page.keyboard.type("{{");
+  await expect(menu.getByRole("option", { name: /\{\{title\}\}/ })).toBeVisible();
+  await page.keyboard.type("da");
+  await expect(menu.getByRole("option").first()).toContainText("{{date}}");
+  // CodeMirror ignores Enter for a moment after the list changes (its guard
+  // against accidental picks).
+  await page.waitForTimeout(200);
+  await page.keyboard.press("Enter");
+  await expect.poll(() => editorText(page)).toBe("{{date}}");
+
+  // A format: the ready ones come first, each with what it gives today.
+  await page.keyboard.type(" {{date:");
+  await expect(menu.getByRole("option").first()).toContainText("YYYY-MM-DD");
+  await page.waitForTimeout(200);
+  await page.keyboard.press("Enter");
+  await expect.poll(() => editorText(page)).toBe("{{date}} {{date:YYYY-MM-DD}}");
+
+  // An offset: the units for the number typed.
+  await page.keyboard.type(" {{date+2");
+  await expect(menu.getByRole("option").first()).toContainText("{{date+2d}}");
+  await page.waitForTimeout(200);
+  await page.keyboard.press("Enter");
+  await expect.poll(() => editorText(page)).toBe("{{date}} {{date:YYYY-MM-DD}} {{date+2d}}");
+
+  // Anywhere else `{{` is plain text.
+  await openDoc(page, plain);
+  await page.locator(".cm-content").click();
+  await page.keyboard.type("{{");
+  await page.waitForTimeout(500);
+  await expect(menu).toBeHidden();
 });

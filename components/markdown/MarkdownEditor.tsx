@@ -140,6 +140,11 @@ import { DocumentExcerptPreview } from "@/components/markdown/DocumentExcerptPre
 import { WebLinkOpen, WebLinkPreview } from "@/components/markdown/WebLinkPreview";
 import { showWorkspaceToast } from "@/lib/workspace-toast";
 import { localTimestampOf } from "@/lib/template-macros";
+import { isTemplateAuthoringDocument } from "@/lib/document-templates";
+import {
+  templateMacroAuthoring,
+  templateMacroCompletionSource,
+} from "@/components/markdown/template-macro-completions";
 import { claimNewDocumentCaret, type NewDocumentCaret } from "@/lib/new-document-caret";
 import { DocumentFolderPath } from "@/components/markdown/DocumentFolderPath";
 import {
@@ -546,6 +551,9 @@ export function MarkdownEditor({
     [documentExtensions, documentId, editorModules, folderId, openDialog, pickAsset],
   );
   const [titleValue, setTitleValue] = useState(title);
+  // A template being written (a folder's `.template`, or a document in a
+  // "Templates" folder) gets macro completions after `{{`.
+  const templateAuthoring = isTemplateAuthoringDocument(titleValue, folderPath);
   const [markdownValue, setMarkdownValue] = useState(markdown);
   // Task lists elsewhere in the workspace follow this document as it is typed.
   usePublishLiveTasks({
@@ -1418,6 +1426,8 @@ export function MarkdownEditor({
       // Gates the `@` date menu and the `:done[…]` stamp on a checkbox click
       // (`live-tasks.ts`); rendering and plain toggling work regardless.
       taskAuthoringEnabled.of(tasksEnabled),
+      // Gates the `{{` macro menu (`template-macro-completions.ts`).
+      templateMacroAuthoring.of(templateAuthoring),
       recurringTaskCompletion.of(embedSessionToken ? null : (task) => {
         void toggleReadTask(task, true);
       }),
@@ -1798,6 +1808,8 @@ export function MarkdownEditor({
           override: [
             // `@` date menu on task lines; returns nothing unless Tasks is on.
             taskDateCompletionSource,
+            // `{{` macros; returns nothing unless the document is a template.
+            templateMacroCompletionSource,
             ...(slashMenuEnabled
               ? [
                   // The sources call these only on input, never during render;
@@ -1914,6 +1926,7 @@ export function MarkdownEditor({
       extensionSlashCommands,
       slashMenuEnabled,
       tasksEnabled,
+      templateAuthoring,
       toggleReadTask,
       liveContributions,
       anchorSurface,

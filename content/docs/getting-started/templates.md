@@ -74,7 +74,15 @@ panel.
 ## Macros
 
 A template can hold placeholders in double braces, filled in when the
-document is made, in your local time:
+document is made, in your local time.
+
+You do not have to remember them. In a template (a `.template`, or a document
+in a folder named **Templates**), typing `{{` opens a menu of every macro, each
+shown with what it would give right now. After `{{date+` or `{{date-` it offers
+the units for the number you type, and after `{{date:` or `{{time:` it offers
+ready formats and the tokens that fit as you type, with a live preview.
+
+The macros:
 
 | Macro | Becomes |
 |---|---|
