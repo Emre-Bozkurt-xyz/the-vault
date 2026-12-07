@@ -73,6 +73,8 @@ Because a click follows the link, edit a link in Live mode with the keyboard (mo
 
 A selection around a link holds what you see. Select part of a link's text and delete or type over it, and the link stays a link with the shorter text. Select all of its text and the whole link goes, address included. A selection that starts right after a link does not touch it.
 
+With the caret right after a link, Backspace removes the last letter of its text and Ctrl+Backspace (Option+Backspace on a Mac) the last word. When no text is left, the link is removed with its address: that also holds for a link you are editing as source once it reads `[](address)` and you press Backspace between the brackets.
+
 A link to a document tagged `definition` previews that definition, so you can read a term without leaving the sentence. This needs the Dictionary extension enabled for writing, but the cards appear for every reader. See [[guide:dictionary]].
 
 ### Links in tables

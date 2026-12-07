@@ -55,6 +55,7 @@ import type {
   LiveBlockWidgetContext,
 } from "@/lib/extensions/types";
 import {
+  emptyLinkAround,
   findInlineObjectAt,
   findInlineObjects,
   isInLabel,
@@ -472,6 +473,24 @@ export function renderedInlineObjectsAt(state: EditorState, position: number) {
   );
 
   return { lineFrom: line.from, objects };
+}
+
+/**
+ * The empty-label link `[](url)` whose brackets hold `position`, in document
+ * positions, or null. Never inside code or a rendered block.
+ */
+export function emptyLinkAt(state: EditorState, position: number) {
+  const line = state.doc.lineAt(position);
+
+  if (
+    isInsideSyntaxRange(line.from, getSyntaxExclusionRanges(state)) ||
+    getLiveBlocks(state).some((block) => line.from >= block.from && line.from <= block.to)
+  ) {
+    return null;
+  }
+
+  const span = emptyLinkAround(line.text, position - line.from);
+  return span ? { from: line.from + span.from, to: line.from + span.to } : null;
 }
 
 function isRevealWorthyEdit(transaction: Transaction) {

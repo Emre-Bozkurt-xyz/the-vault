@@ -106,6 +106,34 @@ test.describe("links in Live mode", () => {
     await expect(page.locator(".cm-line", { hasText: "End with" }).first()).not.toContainText("https://");
   });
 
+  test("Ctrl+Backspace after a link removes the label's last word, then the link", async ({ page, seedDoc }) => {
+    await openDoc(page, await seedDoc("link word backspace", DOC));
+    const text = await editorText(page);
+    await setCaret(page, text.indexOf(LINE) + LINE.length);
+    await page.keyboard.press("Control+Backspace");
+    expect(await lineWith(page, "End with")).toBe("End with [a ](https://example.com/end)");
+    await expect(page.locator(".cm-line", { hasText: "End with" }).first()).not.toContainText("https://");
+    // The last word of the label takes the link with it.
+    await page.keyboard.press("Control+Backspace");
+    expect(await lineWith(page, "End with")).toBe("End with ");
+
+    await setCaret(page, (await editorText(page)).indexOf("[mid link]"));
+    await page.keyboard.press("Control+Delete");
+    expect(await lineWith(page, "Mid")).toBe("Mid [ link](https://example.com/mid) after.");
+  });
+
+  test("Backspace in a link whose label is empty removes the link whole", async ({ page, seedDoc }) => {
+    await openDoc(page, await seedDoc("link empty label", `${DOC}\nEmpty [](https://example.com/empty) here.\n`));
+    await setCaret(page, (await editorText(page)).indexOf("[](") + 1);
+    await page.keyboard.press("Backspace");
+    expect(await lineWith(page, "Empty")).toBe("Empty  here.");
+
+    // Emptying a rendered link's label from its end takes the link too.
+    await setCaret(page, (await editorText(page)).indexOf(LINE) + LINE.length);
+    for (let i = 0; i < "a link".length; i += 1) await page.keyboard.press("Backspace");
+    expect(await lineWith(page, "End with")).toBe("End with ");
+  });
+
   test("an edit over part of a link's label keeps it a link; over all of it, removes the link", async ({ page, seedDoc }) => {
     await openDoc(page, await seedDoc("link edit over selection", DOC));
     const text = await editorText(page);

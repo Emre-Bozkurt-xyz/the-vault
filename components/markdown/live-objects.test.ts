@@ -13,11 +13,13 @@ import {
 } from "@/components/markdown/live-blocks";
 import {
   deletionAroundInlineObjects,
+  emptyLinkAround,
   findInlineObjectAt,
   findInlineObjects,
   formatExternalImageSource,
   outsideEdgeOffset,
   stepAroundInlineObjects,
+  wordDeletionAroundInlineObjects,
   isInsideHiddenSyntax,
   parseStandaloneImageLine,
 } from "@/components/markdown/live-objects";
@@ -242,6 +244,43 @@ describe("caret rules around rendered links", () => {
     expect(deletionAroundInlineObjects(objects, 5, true)).toEqual({ kind: "from", offset: 4 });
     expect(deletionAroundInlineObjects(objects, 8, true)).toBeNull();
     expect(deletionAroundInlineObjects(findInlineObjects("[x](u)"), 6, true)).toEqual({ kind: "delete", from: 0, to: 6 });
+  });
+
+  it("Ctrl+Backspace after a link removes the label's last word, Ctrl+Delete before it the first", () => {
+    // "the docs" is 5..13.
+    expect(wordDeletionAroundInlineObjects(objects, text, 35, true)).toEqual({ from: 9, to: 13 });
+    expect(wordDeletionAroundInlineObjects(objects, text, 4, false)).toEqual({ from: 5, to: 8 });
+    // Inside the label, or away from the link: the ordinary word deletion.
+    expect(wordDeletionAroundInlineObjects(objects, text, 8, true)).toBeNull();
+    expect(wordDeletionAroundInlineObjects(objects, text, 38, true)).toBeNull();
+    expect(wordDeletionAroundInlineObjects(objects, text, 35, false)).toBeNull();
+  });
+
+  it("a word deletion that would empty the label removes the link", () => {
+    const one = "go [here](u) now"; // 3..12
+    expect(wordDeletionAroundInlineObjects(findInlineObjects(one), one, 12, true)).toEqual({ from: 3, to: 12 });
+    expect(wordDeletionAroundInlineObjects(findInlineObjects(one), one, 3, false)).toEqual({ from: 3, to: 12 });
+  });
+
+  it("a word deletion takes trailing spaces and stops at punctuation, as in plain text", () => {
+    const spaced = "[the docs  ](u)"; // label 1..11
+    expect(wordDeletionAroundInlineObjects(findInlineObjects(spaced), spaced, 15, true)).toEqual({ from: 5, to: 11 });
+    const punctuated = "[see docs!?](u)"; // label 1..11
+    expect(wordDeletionAroundInlineObjects(findInlineObjects(punctuated), punctuated, 15, true)).toEqual({ from: 9, to: 11 });
+    const wiki = "go [[Target page|two words]] now"; // label 17..26, to 28
+    expect(wordDeletionAroundInlineObjects(findInlineObjects(wiki), wiki, 28, true)).toEqual({ from: 21, to: 26 });
+  });
+
+  it("finds a link with an empty label around the caret", () => {
+    expect(emptyLinkAround("see [](https://x.test) now", 5)).toEqual({ from: 4, to: 22 });
+    expect(emptyLinkAround("![](https://x.test/a.png)", 2)).toEqual({ from: 0, to: 25 });
+    expect(emptyLinkAround("[]()", 1)).toEqual({ from: 0, to: 4 });
+    // A label, a caret elsewhere, a wiki link, plain brackets, inline code.
+    expect(emptyLinkAround("[a](u)", 1)).toBeNull();
+    expect(emptyLinkAround("see [](u)", 4)).toBeNull();
+    expect(emptyLinkAround("[[](u)", 2)).toBeNull();
+    expect(emptyLinkAround("[] (u)", 1)).toBeNull();
+    expect(emptyLinkAround("`[](u)`", 2)).toBeNull();
   });
 
   it("Delete before a link removes its first label character", () => {

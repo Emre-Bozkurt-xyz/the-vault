@@ -98,6 +98,7 @@ import {
   liveBlocksMovedFrom,
   liveRevealField,
   liveRevealPoints,
+  emptyLinkAt,
   renderedInlineObjectsAt,
   type LiveAssetGroupSelection,
   type LiveBlock,
@@ -105,6 +106,7 @@ import {
 import { createLiveObjectToolsExtension } from "@/components/markdown/live-object-tools";
 import {
   deletionAroundInlineObjects,
+  wordDeletionAroundInlineObjects,
   knownImageSize,
   outsideEdgeOffset,
   rememberImageSize,
@@ -4198,6 +4200,19 @@ function deleteBesideInlineObject(view: EditorView, backward: boolean) {
     return false;
   }
 
+  // `[|](url)`: nothing is left of the link but its address, so it goes whole.
+  const empty = backward ? emptyLinkAt(view.state, selection.head) : null;
+
+  if (empty) {
+    view.dispatch({
+      changes: empty,
+      selection: EditorSelection.cursor(empty.from),
+      scrollIntoView: true,
+      userEvent: "delete.backward",
+    });
+    return true;
+  }
+
   const { lineFrom, objects } = renderedInlineObjectsAt(view.state, selection.head);
   const plan = deletionAroundInlineObjects(objects, selection.head - lineFrom, backward);
 
@@ -4215,6 +4230,45 @@ function deleteBesideInlineObject(view: EditorView, backward: boolean) {
   view.dispatch({
     changes: { from: lineFrom + plan.from, to: lineFrom + plan.to },
     selection: EditorSelection.cursor(lineFrom + plan.from),
+    scrollIntoView: true,
+    userEvent: backward ? "delete.backward" : "delete.forward",
+  });
+  return true;
+}
+
+/**
+ * Ctrl+Backspace just after a rendered link takes the last word of its label,
+ * and Ctrl+Delete just before one the first: the word the author sees, where
+ * the ordinary word deletion would start inside the hidden syntax. An empty
+ * `[|](url)` goes whole, as with Backspace.
+ */
+function deleteWordBesideInlineObject(view: EditorView, backward: boolean) {
+  const selection = view.state.selection.main;
+
+  if (!selection.empty || view.state.selection.ranges.length > 1) {
+    return false;
+  }
+
+  const { lineFrom, objects } = renderedInlineObjectsAt(view.state, selection.head);
+  const word = wordDeletionAroundInlineObjects(
+    objects,
+    view.state.doc.lineAt(selection.head).text,
+    selection.head - lineFrom,
+    backward,
+  );
+  const span = word
+    ? { from: lineFrom + word.from, to: lineFrom + word.to }
+    : backward
+      ? emptyLinkAt(view.state, selection.head)
+      : null;
+
+  if (!span) {
+    return false;
+  }
+
+  view.dispatch({
+    changes: span,
+    selection: EditorSelection.cursor(span.from),
     scrollIntoView: true,
     userEvent: backward ? "delete.backward" : "delete.forward",
   });
@@ -4347,6 +4401,9 @@ const liveCaretKeymap = [
   { key: "Shift-ArrowLeft", run: (view: EditorView) => extendSelectionVisibly(view, false) },
   { key: "Backspace", run: (view: EditorView) => deleteBesideInlineObject(view, true) },
   { key: "Delete", run: (view: EditorView) => deleteBesideInlineObject(view, false) },
+  // Word deletion: Ctrl on Windows and Linux, Option on a Mac.
+  { key: "Mod-Backspace", mac: "Alt-Backspace", run: (view: EditorView) => deleteWordBesideInlineObject(view, true) },
+  { key: "Mod-Delete", mac: "Alt-Delete", run: (view: EditorView) => deleteWordBesideInlineObject(view, false) },
 ];
 
 /**

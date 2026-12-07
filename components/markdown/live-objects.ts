@@ -229,6 +229,61 @@ export function deletionAroundInlineObjects(
 
 export type InlineSpan = { from: number; to: number };
 
+const wordCharacter = /[\p{L}\p{N}_]/u;
+
+/**
+ * What Ctrl+Backspace (`backward`) or Ctrl+Delete removes beside a rendered
+ * link, or null for the ordinary deletion: the last (or first) word of its
+ * label, with the spaces between that word and the caret, as a word deletion
+ * in plain text does. The whole link goes when that is the whole label; an
+ * image goes as one unit.
+ */
+export function wordDeletionAroundInlineObjects(
+  objects: readonly InlineObject[],
+  text: string,
+  offset: number,
+  backward: boolean,
+): InlineSpan | null {
+  for (const object of objects) {
+    const { from, to, labelFrom, labelTo } = object;
+
+    if (object.kind === "image") {
+      if (backward ? offset > from && offset <= to : offset >= from && offset < to) return { from, to };
+      continue;
+    }
+
+    if (backward ? !(offset > labelTo && offset <= to) : !(offset >= from && offset < labelFrom)) continue;
+
+    const step = backward ? -1 : 1;
+    const at = (edge: number) => text[backward ? edge - 1 : edge] ?? "";
+    let edge = backward ? labelTo : labelFrom;
+    const inLabel = () => (backward ? edge > labelFrom : edge < labelTo);
+
+    while (inLabel() && /\s/.test(at(edge))) edge += step;
+    const word = wordCharacter.test(at(edge));
+    while (inLabel() && !/\s/.test(at(edge)) && wordCharacter.test(at(edge)) === word) edge += step;
+
+    if (!inLabel()) return { from, to };
+    return backward ? { from: edge, to: labelTo } : { from: labelFrom, to: edge };
+  }
+
+  return null;
+}
+
+/**
+ * The link with an empty label, `[](url)`, whose brackets hold `offset`, with
+ * the `!` of an image form. Nothing is left of such a link but its address,
+ * so Backspace there removes it whole instead of leaving `](url)`.
+ */
+export function emptyLinkAround(text: string, offset: number): InlineSpan | null {
+  if (text[offset - 1] !== "[" || text[offset - 2] === "[") return null;
+  const rest = text.slice(offset).match(/^\]\([^)\n]*\)/);
+  if (!rest) return null;
+  const from = offset - 1 - (text[offset - 2] === "!" ? 1 : 0);
+  if (inlineCodeRanges(text).some((range) => from < range.to && offset + rest[0].length > range.from)) return null;
+  return { from, to: offset + rest[0].length };
+}
+
 /*
  * A selection around a rendered link takes the text the author sees: a link's
  * hidden syntax goes with a selection exactly when its whole label does. A
