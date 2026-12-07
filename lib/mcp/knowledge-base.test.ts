@@ -175,6 +175,21 @@ describe("buildKnowledgeBaseContext", () => {
     expect(context.relevant?.[0]?.hits.length).toBeGreaterThan(0);
   });
 
+  it("orders the response relevant notes, then index, then rules", () => {
+    // Agents read top down, and a client may cut a long result at the end.
+    expect(Object.keys(buildKnowledgeBaseContext(snapshot(), { task: "deploy" }))).toEqual([
+      "knowledgeBase",
+      "relevant",
+      "index",
+      "rules",
+    ]);
+    expect(Object.keys(buildKnowledgeBaseContext(snapshot()))).toEqual([
+      "knowledgeBase",
+      "index",
+      "rules",
+    ]);
+  });
+
   it("respects limit", () => {
     const context = buildKnowledgeBaseContext(snapshot(), { task: "deploy", limit: 1 });
     if (!context.knowledgeBase) throw new Error("expected a knowledge base");

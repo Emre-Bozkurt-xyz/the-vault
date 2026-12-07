@@ -167,8 +167,8 @@ function clamp(value: number | undefined, fallback: number, min: number, max: nu
 }
 
 /**
- * Builds the `get_context` response. Rules and Index are returned whole and do
- * not count against `maxChars`; the budget covers relevant notes' bodies,
+ * Builds the `get_context` response, ordered relevant notes, Index, rules.
+ * Rules and Index are returned whole and do not count against `maxChars`; the budget covers relevant notes' bodies,
  * which are packed whole in rank order: a note that does not fit is listed
  * without its body (`omitted`) and later, smaller notes may still fit.
  */
@@ -187,14 +187,20 @@ export function buildKnowledgeBaseContext(
   const index = findTopNote(documents, folder.id, KNOWLEDGE_BASE_INDEX_TITLE);
   const includeRules = options.includeRules ?? true;
 
-  const context: Extract<KnowledgeBaseContext, { knowledgeBase: object }> = {
-    knowledgeBase: { folderId: folder.id, path: folder.path, noteCount: documents.length },
-    ...(includeRules ? { rules: toNote(rules) } : {}),
+  const knowledgeBase = {
+    folderId: folder.id,
+    path: folder.path,
+    noteCount: documents.length,
+  };
+  // Key order is the order an agent reads: what answers the task first, the
+  // rules last, so a client that cuts a long result drops the least urgent part.
+  const orientation = {
     index: toNote(index),
+    ...(includeRules ? { rules: toNote(rules) } : {}),
   };
 
   const query = parseSearchQuery(options.task ?? "");
-  if (query.terms.length === 0) return context;
+  if (query.terms.length === 0) return { knowledgeBase, ...orientation };
 
   const limit = clamp(options.limit, KNOWLEDGE_BASE_DEFAULTS.limit, 1, KNOWLEDGE_BASE_DEFAULTS.maxLimit);
   let remaining = clamp(options.maxChars, KNOWLEDGE_BASE_DEFAULTS.maxChars, 0, KNOWLEDGE_BASE_DEFAULTS.maxMaxChars);
@@ -243,8 +249,9 @@ export function buildKnowledgeBaseContext(
         : undefined;
 
   return {
-    ...context,
+    knowledgeBase,
     relevant,
     ...(note ? { note } : {}),
+    ...orientation,
   };
 }

@@ -43,7 +43,9 @@ in this repo. Vault itself knows only two things:
 
 Notes link to each other as `[[doc:<id>|Title]]`, so an agent can call
 `read_document` on a link without searching. Each note carries a `summary`
-and a `type` in its frontmatter and an `Up:` link to the note that lists it.
+and a `type` in its frontmatter. Notes do not carry a hand-written link back
+to their parent: `read_document` returns backlinks (step 4), and the pilot's
+`Up:` lines were removed on 2026-12-06 once it did.
 
 ## 4. Steps
 
@@ -71,7 +73,10 @@ and a `type` in its frontmatter and an `Up:` link to the note that lists it.
   asked "tell me about vault" listed all folders and the newest documents,
   then read the hub, and never read the README or Index. The instructions now
   lead with the knowledge base, and `get_context`'s own description says when
-  to call it. Re-test after the deploy.
+  to call it. Re-tested after the deploy: the same question produced one
+  `get_context` call (after a folder listing that the chat's own stale
+  claude.ai memory prompted). The response was then reordered to put the
+  relevant notes first and the rules last.
 - `read_document` now loads the whole readable snapshot to compute backlinks.
   Fine at tens of documents; revisit (a link index) if a vault grows large.
 - An MCP edit appears in search at once, so agents can write and then find.
