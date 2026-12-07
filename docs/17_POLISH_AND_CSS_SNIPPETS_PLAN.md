@@ -1,5 +1,8 @@
 # Polish, Hardening, and CSS Snippets Plan
 
+> **State, 2026-12-06:** Done. No open steps. Status text elsewhere in this
+> plan is older.
+
 ## 1. Goal
 
 Two connected outcomes:

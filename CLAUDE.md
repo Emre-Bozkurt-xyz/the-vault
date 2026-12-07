@@ -1,9 +1,12 @@
+@AGENTS.md
+
 # CLAUDE.md
 
-**`AGENTS.md` is the operating contract for this repo**, shared by Claude Code,
-Codex and any other agent. Read it first (§0 "Start here"); everything that
-used to live here lives there, so the two cannot drift. It is **Vault**, a
-self-hosted Next.js collaborative Markdown platform, not Obsidian.
+The line above imports **`AGENTS.md`, the operating contract for this repo**,
+shared by Claude Code, Codex and any other agent: put rules there, not here,
+so the two cannot drift. If it did not load, read `AGENTS.md` first (§0 "Start
+here"). It is **Vault**, a self-hosted Next.js collaborative Markdown
+platform, not Obsidian.
 
 ## Claude Code specifics
 

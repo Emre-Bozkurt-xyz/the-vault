@@ -1,5 +1,9 @@
 # Vault — MCP Integration Plan (AI document read/edit)
 
+> **State, 2026-12-06:** In progress. What is left is in "Open steps" at the end
+> of this file, which is the only record of this plan's progress. Status text
+> elsewhere in this plan is older.
+
 Status: **In progress** (Phase 1 underway)
 Owner: Emre
 Created: 2026-06-29
@@ -262,3 +266,14 @@ then calls the existing permission-checked `server/documents.ts` functions.
 - **Scopes:** start with a single `documents` scope; split read/write scopes later if
   needed.
 ```
+
+---
+
+## Open steps
+
+Moved here from the progress tracker on 2026-12-06. Update this table as
+steps move: `[ ]` not started, `[~]` in progress, `[x]` done.
+
+| State | Step | Notes |
+|---|---|---|
+| [ ] | Read-while-hot | The open item left after Phases 1-4 (status table, 2026-12-06); see "Open / deferred items" |

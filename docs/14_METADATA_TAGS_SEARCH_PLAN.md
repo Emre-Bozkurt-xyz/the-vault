@@ -1,5 +1,9 @@
 # Metadata, Tags, Search, and Popularity Plan
 
+> **State, 2026-12-06:** In progress. What is left is in "Open steps" at the end
+> of this file, which is the only record of this plan's progress. Status text
+> elsewhere in this plan is older.
+
 ## Summary
 
 Vault will use one shared metadata system for documents and assets. Documents
@@ -73,3 +77,14 @@ Rules:
 - Public search never leaks private-only tag counts or private content.
 - Existing Markdown, asset rendering, sharing, and publishing behavior remains
   unchanged while metadata sync is added.
+
+---
+
+## Open steps
+
+Moved here from the progress tracker on 2026-12-06. Update this table as
+steps move: `[ ]` not started, `[~]` in progress, `[x]` done.
+
+| State | Step | Notes |
+|---|---|---|
+| [~] | Add folder-inherited default tags | `folders.default_tags` (migration `0022`, applied locally) hands tags to every document in a folder and its subfolders. Resolved at sync time by `lib/folder-tags.ts` and unioned into `document_tags` — never written into a document's frontmatter — with the editor's Properties panel showing them as locked chips. Owner-only to set, via the Folder settings dialog. Resolution, union, unfiling, soft-deleted ancestors, cycles, and subtree/delete-path ordering are all verified against real Postgres. `[~]` because the four server actions that wrap the re-sync helpers, and the dialog/Properties UI, have not been exercised end to end in a running app |

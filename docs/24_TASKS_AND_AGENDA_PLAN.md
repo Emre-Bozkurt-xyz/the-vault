@@ -1,5 +1,9 @@
 # Tasks, Agenda, and Inbox
 
+> **State, 2026-12-06:** In progress. What is left is in "Open steps" at the end
+> of this file, which is the only record of this plan's progress. Status text
+> elsewhere in this plan is older.
+
 Status as of 2026-10-06: **slices 1-6 are implemented and verified** (index and
 sidebar agenda, write-back, authoring in the editor, Inbox and capture, the
 Tasks page, home/side-panel/query blocks/progress); slice 7 code is implemented,
@@ -608,3 +612,18 @@ and `npm test`.
   authenticated browser verification remains.
 - **Moving Calendar events into Markdown.**
 - **Clickable Read-mode checkboxes** for editors: implemented 2026-10-06, including duplicate lines and same-document regions; authenticated browser verification remains.
+
+---
+
+## Open steps
+
+Moved here from the progress tracker on 2026-12-06. Update this table as
+steps move: `[ ]` not started, `[~]` in progress, `[x]` done.
+
+| State | Step | Notes |
+|---|---|---|
+| [~] | Slice 7 - Agents and Calendar | 2026-10-06 code complete; SDK playground browser checks passed, signed-in agenda check pending. Four `vault.tasks` MCP actions use the owner-scoped index and live write path through a permission-gated SDK task service. Calendar's `listUpcomingTasks` includes Markdown tasks. A generic server SDK agenda contribution brings Calendar events into the sidebar and Tasks-page Agenda. Typecheck, changed-file lint, and 106 focused tests pass; full lint stays at the 26-issue baseline. Folder context added at merge (2026-10-06): `listTasks` returns `folderPath`/`path`/`heading` and filters by `folder` (id or path) and `text`; `addTask` accepts `documentId`. |
+| [~] | Deferred follow-up - Read-mode checkbox editing | 2026-10-06 code complete. Editors can tick task lines across render splits, including duplicates, loose/nested lists, same-document regions and inline asset embeds. `read-source.ts` matches original and transformed task sequences; wiki/directive splitters retain line offsets. The action checks live edit access and exact source text, stamps `:done` only when Tasks is enabled, and reindexes. Renderer/source-mapping tests cover editable/read-only surfaces, embedded-document isolation and asset groups, whose closing-fence transform now preserves following blank lines. Typecheck, changed-file lint, 64 focused tests and production build pass. Authenticated browser check pending. |
+| [~] | Deferred follow-up - Daily note capture | 2026-10-06 code complete. Tasks settings can send quick captures to Inbox or a root-level date-titled note for the viewer's local day. First captures serialize on the owner row to reuse one note, explicit due dates stay intact, and undated captures receive `:due[today]` so they appear in the agenda. Typecheck, extension contract, guide and capture tests, changed-file lint and production build pass; authenticated browser check pending. |
+| [~] | Deferred follow-up - Task priority | 2026-10-06 code complete. Portable `:priority[high/medium/low]` (one value), indexed with nullable priority by migration 0026 (applied locally; invalidates index stamps). Task menus/detail controls set or clear it through minimal live writes; badges in task lists and query blocks, Live/Read chips, and `setTaskPriority` SDK action. Equal dates/times sort by priority. Build/typecheck and changed-file lint pass; full lint remains at 26 issues. Full suite has 823 passes and one SDK import timeout; 63 contract checks pass separately. Signed-in browser check pending. |
+| [~] | Deferred follow-up - Recurrence | 2026-10-06 code complete. `:repeat` presets and bounded custom `every`/`after` intervals; one future occurrence with month/year anchors, history and notes/checklists retained. Unfinished children move forward, old copies cancel, and the outer recurring checklist owns nested cadence. Live recurring completions use the serialized, permission-checked server path; shifted ordinals invalidate queued writes. Migration 0027 applied locally; repeat controls, badges and `setTaskRepeat` SDK action. Build/typecheck pass, full suite 839/839 and final focused checks 181/181; changed-file lint matches the editor baseline (six errors), and a real-Postgres lock/index check confirms one successor from competing requests. Live synchronization was simulated for that DB check. Authenticated browser verification remains. |

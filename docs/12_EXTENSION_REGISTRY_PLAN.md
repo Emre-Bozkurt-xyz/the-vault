@@ -1,5 +1,8 @@
 # Vault Extension Registry Plan
 
+> **State, 2026-12-06:** Done. No open steps. Status text elsewhere in this
+> plan is older.
+
 > **Superseded in part, 2026-09-28.** `docs/23_EXTENSION_SDK_PLAN.md` (Phase 25,
 > complete) replaced §4's `VaultExtension` shape and registry, and §10's
 > groundwork slices, with the extension SDK: per-extension folders

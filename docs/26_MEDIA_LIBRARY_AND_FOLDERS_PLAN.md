@@ -1,5 +1,9 @@
 # Vault — Media Library, Folders, Bin and Share Links
 
+> **State, 2026-12-06:** In progress. What is left is in "Open steps" at the end
+> of this file, which is the only record of this plan's progress. Status text
+> elsewhere in this plan is older.
+
 Date: 2026-11-23. Tracker: Phase 28. Builds on
 `docs/11_ASSET_STORAGE_AND_LIBRARY_PLAN.md` (storage, access model, embeds),
 which stays authoritative for everything this plan does not change.
@@ -294,7 +298,7 @@ and render on first request if the upload-time render has not happened.
   requests to 1,200 per minute per link and IP (in-process limiter: fine for
   the single app instance, needs a shared store if that changes).
 
-## 10. Invariants (add to project-knowledge §18 as they ship)
+## 10. Invariants (add to `docs/reference/invariants.md` as they ship)
 
 1. Nothing that is not `ready` is readable by anyone but its owner, and only
    `trashed` is readable by the owner.
@@ -343,3 +347,14 @@ The suite today is pure unit tests (vitest, no database). This plan adds:
 - HEIC/RAW decoding (needs a sharp build with libheif/libraw); stored as files.
 - Server-side video transcoding.
 - Shared folders with *edit* rights (others uploading into your folder).
+
+---
+
+## Open steps
+
+Moved here from the progress tracker on 2026-12-06. Update this table as
+steps move: `[ ]` not started, `[~]` in progress, `[x]` done.
+
+| State | Step | Notes |
+|---|---|---|
+| [ ] | Playwright media specs (slice 7 hardening) | The one item left when every slice was deployed (status table, 2026-12-06) |

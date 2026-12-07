@@ -1,0 +1,114 @@
+# Vault status
+
+A snapshot of where the project is. Overwrite lines as they change; never
+append history here (history is `git log`). Keep it under 120 lines.
+Last updated: 2026-12-06.
+
+## What exists
+
+Vault is live at `https://vault.ems-place.com`. A push to `master` that touches
+app code deploys automatically (`AGENTS.md` §4).
+
+Markdown documents edited in CodeMirror 6 (Read / Live / Source) with
+Yjs/Hocuspocus collaboration; GitHub and Google sign-in (Auth.js); server-side
+permission helpers; direct, link and public sharing; friends; admin moderation
+and official docs; a `/workspace` shell with tabs and panels; a media library
+on private-by-default R2 assets with folders, a Bin and share links; an
+extension SDK (`extensions/`: calendar, stickers, dictionary, calc, tasks);
+tasks, an agenda and Markdown boards; code blocks run in a gVisor sandbox; an
+MCP server with its own OAuth server and a knowledge-base tool (`get_context`);
+the Den embed bridge; user CSS snippets; a PWA shell; a Windows desktop app;
+live updates across tabs and users.
+
+How each part works: the area docs in `docs/reference/` (map in `AGENTS.md` §2).
+
+## In flight
+
+Every plan with work left has an "Open steps" table at its end; that table is
+the only record of its progress. Plans not listed here are done (each plan's
+first lines say so).
+
+| Area | Plan | State |
+|---|---|---|
+| Agent knowledge base (`.kb`) | `30_AGENT_KNOWLEDGE_BASE_PLAN.md` | Built and deployed 2026-12-06. Left: confirm in real chats that agents call `get_context` and write back unprompted |
+| Performance and resource usage | `25_PERFORMANCE_AND_RESOURCE_USAGE_PLAN.md` | First pass done; tab and navigation pass measured 2026-12-02. Slice 0 baseline not run; slices 1, 5, 6, 7 partly done; slice 4 not started |
+| Code blocks and execution | `22_CODE_BLOCKS_AND_EXECUTION_PLAN.md` | Slices 1-5 run in production under gVisor. Slice 6 left |
+| Tasks, agenda, inbox | `24_TASKS_AND_AGENDA_PLAN.md` | Code complete; slice 7 and four follow-ups await a signed-in browser check |
+| Dictionary | `20_DICTIONARY_EXTENSION_PLAN.md` | Implemented; a verification pass is partly done |
+| Definition authoring and previews | `21_DEFINITION_AUTHORING_AND_PREVIEWS_PLAN.md` | Proposed, not started |
+| Media library, folders, Bin, share links | `26_MEDIA_LIBRARY_AND_FOLDERS_PLAN.md` | All slices deployed. Left: Playwright media specs |
+| Settings and extension browser | `13_SETTINGS_AND_EXTENSION_BROWSER_PLAN.md` | Built. Left: a browser pass over the settings modal |
+| Metadata, tags, search | `14_METADATA_TAGS_SEARCH_PLAN.md` | Built. Left: click through folder default tags in a running app |
+| MCP integration | `15_MCP_INTEGRATION_PLAN.md` | Phases 1-4 implemented. Open item: read-while-hot |
+| Den embed bridge | `DEN_EMBED_BRIDGE.md` | Implemented; never run against a real Den client. An admin page for services is deferred |
+| Markdown backbone, workspace UI | `09_MARKDOWN_PIVOT_PLAN.md`, `10_WORKSPACE_UI_REVAMP_PLAN.md` | One row each was still marked in progress in the old tracker (the Live preview layer; a final visual pass). Both may be stale: check, then close them |
+
+## Next
+
+In rough order. The first three are the current priorities.
+
+1. Knowledge base: re-test in fresh claude.ai and Claude Code sessions that an
+   agent calls `get_context` first and writes a stated preference back.
+2. Code blocks slice 6: the two-worker scheduling test and the user guides.
+3. Performance: run the slice 0 baseline (plan 25 §4) on a representative
+   corpus before more tuning, then plan §7, starting with the document page's
+   server-side body reads for headings and anchors.
+4. Tasks and agenda: authenticated browser regression, then the deferred
+   features (assignment on shared documents, start dates and ranges, reminders,
+   Calendar-event migration).
+5. Media library: Playwright media specs.
+6. Folder default tags: click through in a running app (set tags in Folder
+   settings, check locked chips in a descendant's Properties, then a folder
+   move, a drag between folders and a folder delete). The helpers are tested
+   against Postgres; the four server actions wrapping them are not.
+7. Definitions: review the UX proposed in plan 21, then its visual-repair slice.
+8. Settings: the browser pass over the settings modal (plan 13).
+9. Tests: source reveal and drag selection for Live block widgets; asset
+   privacy (owner, collaborator, public asset, private asset embedded in a
+   public document, deleted asset).
+10. User guide for stickers (its UX has not been verified, so it has none yet).
+11. Later: move standalone asset embeds into the Live block registry; richer
+    gallery filters once tags and categories are designed.
+
+## Waiting on Emre
+
+- Desktop app: try the installer, and test a real update with 0.1.1. The
+  updater's private key lives outside the repo
+  (`~/.tauri/vault-desktop-updater.key`) and in the `TAURI_SIGNING_PRIVATE_KEY`
+  repo secret; losing it means installed apps can no longer be updated.
+- Server: remove the dead `CODE_EXECUTION_USER_IDS` line from
+  `.env.production` if it is still there.
+- Den embed bridge: needs a real Den client to test against.
+- PWA: install it on a physical iPhone and an Android phone and check the
+  standalone look and the safe areas. Build, head tags and manifest are
+  verified; no real device has been tried.
+- Docs layout: this repo was restructured on 2026-12-06 to the "New project
+  setup" pattern (the note `.kb/patterns/New project setup` in his vault).
+  Say if anything about the new layout should change.
+- His own bug and polish lists are notes in his vault: `Vault TODO` and
+  `Known Bugs`.
+
+## Known issues
+
+Open items only, one line each. The detailed write-ups of the older ones are
+in `docs/archive/known-issues-before-2026-12-06.md`.
+
+- Strict CSP cannot be enforced yet: statically prerendered pages (`/privacy`,
+  `/terms`) cannot carry a per-request nonce. The policy is report-only.
+- `MarkdownDocument` heading ids are not idempotent across renders: a
+  development-only hydration warning.
+- Embed bridge rendered snapshot (`GET /api/embed/documents/:id/rendered`):
+  private asset images do not load for cross-origin viewers, and calendar
+  state and sticker overlays are omitted (deliberate).
+- Calc: dragging a selection across an inline `:calc[…]` reveals its source
+  mid-drag.
+- Dev sign-in deletes the dev user's other sessions, so run one e2e suite at a
+  time against the shared database.
+- HTML paste: a block pasted inside a list item or quote loses the indent or
+  `> ` prefix; adjacent lists merge; footnotes and image sizes are not kept.
+- Code highlighting's 128 KiB budget is per rendered segment, not per document.
+- Code runner timings assume the Minecraft server is stopped; contention is
+  unmeasured.
+- MCP: `read_document` loads the whole readable snapshot to compute backlinks.
+  Fine at tens of documents; needs a link index if a vault grows large.
+- Lint: 23 pre-existing problems (15 errors, 8 warnings) as of 2026-12-06.

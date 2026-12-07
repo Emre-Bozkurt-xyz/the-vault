@@ -1,7 +1,11 @@
 # Den Embed Bridge (Vault side)
 
+> **State, 2026-12-06:** In progress. What is left is in "Open steps" at the end
+> of this file, which is the only record of this plan's progress. Status text
+> elsewhere in this plan is older.
+
 **Status:** §A (both items), §B (both items), §C.5/6, and §C.7–10 (group ownership, service principal, group/membership API, `POST /api/embed/documents`) are all implemented (2026-07-27). A same-day follow-up fixed the embed editor's cookie-dependent requests (saving, private asset images, asset completions/link/upload, wiki-link lookups) with a second multi-use embed session bearer token (`lib/embed-session-token.ts`) and a new `POST /api/embed/documents/[id]/content` route — see §C.5/6 below and the 2026-07-27 "Fixed the embed editor's cookie-dependent requests" changelog entry in `docs/project-knowledge.md`. Group ownership (migration `0020`, `getDocumentAccess`'s new group-membership branch, its SQL twin in `scripts/collab-server.mjs`, the service-token owner-op APIs, the workspace "Services" section, and `scripts/seed-service.mjs`) is implemented but **not yet exercised against a real database or a real Den client** — see the 2026-07-27 "Implemented Den embed bridge group ownership §C.7-10" changelog entry in `docs/project-knowledge.md` for the full write-up, and `docs/01_PROGRESS_TRACKER.md` Phase 20 for status. `/dashboard/admin/services` and immediate collab disconnect-on-removal remain deferred future work (unchanged from the settled design). Paired with `den/docs/EMBEDS.md`; the two share the **§4 Contract** — implement both against it and they converge ("build both, it just works").
-**Read before acting (per CLAUDE.md / AGENTS.md):** `docs/04_AUTH_AND_PERMISSIONS.md`, `docs/05_EDITOR_AND_COLLAB.md`, `docs/03_DATA_MODEL.md`, and `docs/project-knowledge.md` for current reality. After acting, update `project-knowledge.md` (dated changelog) and any diverging planning doc. House checks: `npx tsc --noEmit`, `npm run lint`, `npm test`, `npm run build` for larger changes.
+**Read before acting (per CLAUDE.md / AGENTS.md):** `docs/04_AUTH_AND_PERMISSIONS.md`, `docs/05_EDITOR_AND_COLLAB.md`, `docs/03_DATA_MODEL.md`, and the matching files in `docs/reference/` for current reality. After acting, update those files and any diverging planning doc (`AGENTS.md` §6). House checks: `npx tsc --noEmit`, `npm run lint`, `npm test`, `npm run build` for larger changes.
 
 ---
 
@@ -237,3 +241,15 @@ Origins: Den `den.ems-place.com`, Vault `vault.ems-place.com`, collab `NEXT_PUBL
 - **Service-principal auth mechanism** (§C.8): ~~long-lived `mcpTokens` row vs. a dedicated service-token concept~~ → **resolved: a dedicated `service_tokens` table.** Lower-risk precisely because it doesn't overload user-OAuth tokens with a lifecycle they weren't designed for: `mcp_tokens` requires a `client_id` FK to `mcp_clients`, is issued at a 1h expiry with 30d refresh, and its existing rotate/expire logic doesn't expect a long-lived row. A dedicated table also makes rotation and audit (`last_used_at`, `revoked_at`) obvious.
 - **Group ownership is now first-class Vault** (§C.7) — chosen over Den mirroring per-doc `document_permissions` because you can extend Vault cheaply, and a group collapses membership sync from per-doc to per-chat while making doc ownership durable. The one load-bearing spot is the `getDocumentAccess` chokepoint + the collab connect-time re-check reading group membership from the DB. This primitive is reusable beyond Den — it's the `workspace` visibility direction docs/03 §2 already reserves.
 - **Rendered-HTML caching/expiry** is Den's concern; Vault just serves fresh render on request. If render cost matters later, add an ETag/`updatedAt` conditional — out of scope for v1.
+
+---
+
+## Open steps
+
+Moved here from the progress tracker on 2026-12-06. Update this table as
+steps move: `[ ]` not started, `[~]` in progress, `[x]` done.
+
+| State | Step | Notes |
+|---|---|---|
+| [ ] | **Future work:** `/dashboard/admin/services` admin page | Deferred by owner decision 2026-07-27 in favour of the seed script for v1. Would follow the established `app/dashboard/admin/` pattern (users/docs/tags): promote a registered `mcp_clients` row into a service, mint/rotate/revoke `service_tokens`, show `last_used_at`. Until it exists, rotating or revoking a service token requires a server-side script run — worth building once a second service actually integrates |
+| [ ] | Exercise the bridge against a real Den client | §A-§C are implemented but have never run against one (status table, 2026-12-06) |

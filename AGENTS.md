@@ -1,15 +1,16 @@
 # Vault Agent Guide
 
 > The operating contract for **every** coding agent in this repo: Codex, Claude
-> Code, or anything else. Codex loads it automatically; Claude Code reaches it
-> through `CLAUDE.md`, which only points here. Keep agent-facing rules in this
-> file, not in vendor-specific files or private agent memory, so every agent
-> sees the same rules.
+> Code, or anything else. Codex loads it automatically; Claude Code loads it
+> through `CLAUDE.md`, which imports it. Keep agent-facing rules in this file,
+> not in vendor-specific files or private agent memory, so every agent sees the
+> same rules.
 
 **Vault** is a self-hosted collaborative Markdown document platform (Next.js),
 live at `https://vault.ems-place.com`, built by one developer for real use and
 as a portfolio piece. It is not Obsidian and not a generic "vault" app. Treat it
-as a production app: every push to `master` deploys.
+as a production app: every push to `master` deploys. Repo `C:\Things\vault`.
+Hub note for agents outside the repo: `.kb/projects/Vault` in the user's vault.
 
 ---
 
@@ -18,18 +19,20 @@ as a production app: every push to `master` deploys.
 Read, in this order, before any non-trivial answer or edit:
 
 1. **This file.**
-2. **`docs/project-knowledge.md`**, the map of what exists right now (schema,
-   auth, permission helpers, file map, invariants). It is ~230 KB: **never read
-   it whole.** Read §1 (status), §18 (what not to break) and the numbered
-   section for your area; find anything else with search. When it disagrees
-   with a plan doc or your memory, it wins; when it disagrees with the code,
-   the code wins and you fix the doc.
-3. **The plan doc for your area** (map in §2).
-4. **`.agents/SKILLS.md`**: if a row matches the task, read that skill first.
+2. **`docs/STATUS.md`**: what exists, what is in flight, what is next, what
+   waits on the user, known issues. Short; read it whole.
+3. **`docs/reference/invariants.md`**: what not to break.
+4. **The reference doc for your area** in `docs/reference/` (map in §2): how
+   that part works today. When it disagrees with a plan doc or your memory, it
+   wins; when it disagrees with the code, the code wins and you fix the doc.
+5. **The plan doc for your area** (map in §2), if it has one. Work left on a
+   plan is in the "Open steps" table at its end.
+6. **`.agents/SKILLS.md`**: if a row matches the task, read that skill first.
 
-History lives in `docs/CHANGELOG.md` (one row per unit of work, oldest first).
-Read only its last few rows. Do not implement from memory or assumptions;
-confirm specifics in the code.
+History is git: `git log --oneline -- <path>`. `docs/archive/` holds files
+that are no longer maintained (the old changelog and progress tracker); do
+not read it for current state and never add to it. Do not implement from
+memory or assumptions; confirm specifics in the code.
 
 ---
 
@@ -40,8 +43,9 @@ confirm specifics in the code.
 3. Implement the smallest useful slice. Keep the app runnable after every
    meaningful change; no half-finished files across unrelated features.
 4. Verify (§3).
-5. Make the docs honest again with the `update-docs` skill (§6).
-6. Summarize what changed and what remains.
+5. Make the docs honest again (§6).
+6. Summarize what changed, what you verified and what you could not, and what
+   remains. End with the `Docs:` line (§6).
 7. When the user asks to ship, commit, push and watch the deploy (§4).
 
 ---
@@ -52,13 +56,23 @@ Paths are relative to `docs/`.
 
 | Task | Read first |
 |---|---|
-| Current codebase reality | `project-knowledge.md` |
-| What to work on next | `project-knowledge.md` §19, `01_PROGRESS_TRACKER.md` |
-| Infra/deployment | `project-knowledge.md` §14, `02_ARCHITECTURE.md`, `06_DEPLOYMENT.md` |
-| Database/schema | `03_DATA_MODEL.md`, `project-knowledge.md` §5 |
-| Auth/access control | `04_AUTH_AND_PERMISSIONS.md`, `project-knowledge.md` §6-7 |
-| Editor/collaboration | `05_EDITOR_AND_COLLAB.md`, `project-knowledge.md` §9-10 |
+| Current state, what is next, what waits on the user, known issues | `STATUS.md` |
+| Why something is the way it is | `DECISIONS.md` |
+| What not to break | `reference/invariants.md` |
+| Tech stack, file map, env vars | `reference/tech-stack.md`, `reference/repo-structure.md`, `reference/environment.md` |
+| Infra/deployment | `reference/deployment.md`; design: `02_ARCHITECTURE.md`, `06_DEPLOYMENT.md` |
+| Database/schema | `reference/database.md`; design: `03_DATA_MODEL.md` |
+| Auth/access control | `reference/auth.md`, `reference/permissions.md`; design: `04_AUTH_AND_PERMISSIONS.md` |
+| Documents, public notes, friends | `reference/documents.md`, `reference/public-notes.md`, `reference/friends.md` |
+| Editor/collaboration | `reference/editor.md`, `reference/collaboration.md`; design: `05_EDITOR_AND_COLLAB.md` |
+| Workspace shell, admin and official docs | `reference/workspace-ui.md`, `reference/admin-and-official-docs.md` |
+| Testing and verification notes | `reference/testing.md` |
 | README/resume/portfolio polish | `08_RESUME_NOTES.md` |
+
+`reference/` describes the code as it is now. The numbered `02`-`06` files are
+the original designs: read them for intent, never for current behavior. A
+doc that says "project-knowledge.md §N" means the file `project-knowledge.md`
+now maps that section to.
 
 Feature-area plans:
 
@@ -104,8 +118,8 @@ npm run test:e2e    # Playwright, for editor/workspace/board UI changes; needs t
 npm run build       # REQUIRED before every push, with the dev server stopped
 ```
 
-- **Lint baseline.** As of 2026-12-01 `npm run lint` reports 25 problems
-  (17 errors, 8 warnings), all pre-existing, in files such as
+- **Lint baseline.** As of 2026-12-06 `npm run lint` reports 23 problems
+  (15 errors, 8 warnings), all pre-existing, in files such as
   `components/markdown/MarkdownEditor.tsx`, `KeybindingsProvider.tsx` and
   `extensions/stickers/StickerLayer.tsx`. Compare counts before and after your
   change (`git stash; npm run lint | tail -1; git stash pop`), or lint just the
@@ -147,7 +161,7 @@ production on the mini-PC; a docs-only push deploys nothing.
    behind the first, and the script waits for its own commit's run.
 
 Production runs `scripts/deploy.sh` (migrations, images, health checks, the
-code runner); details in `project-knowledge.md` §14.
+code runner); details in `docs/reference/deployment.md`.
 
 ---
 
@@ -208,27 +222,57 @@ be scoped to this repo.
 
 ## 6. Keeping the docs honest
 
-A meaningful change is not done until the docs match it. The `update-docs`
-skill is the procedure; in short:
+A meaningful change is not done until the docs match it. Each fact has one
+home, so a unit of work is recorded once:
 
-- Append one row to **`docs/CHANGELOG.md`** per unit of work.
-- Update the **`docs/project-knowledge.md`** sections you changed: file
-  structure, schema, env vars, auth/session behavior, permission helpers,
-  server actions, API routes, deployment services, known bugs (§16), decisions
-  (§17), invariants (§18), next tasks (§19). Keep it factual and current, not a
-  dumping ground.
-- Tick or add rows in **`docs/01_PROGRESS_TRACKER.md`**: `[ ]` not started,
-  `[~]` in progress (use it for partial work), `[x]` done, `[!]` blocked.
-- If the implementation departs from a plan, update the plan.
-- If the project's status, focus or a decision changed, update its hub note
-  in the user's knowledge base (`.kb/projects/Vault` in their vault, over the
-  Vault MCP tools; plan `docs/30_AGENT_KNOWLEDGE_BASE_PLAN.md`).
+- **`docs/STATUS.md`** is a snapshot of state. Overwrite lines; never append
+  history. Keep it under 120 lines.
+- **`docs/DECISIONS.md`** is append-only, at most three sentences per row.
+  Longer reasoning goes in a plan and the row links to it. To reverse a
+  decision, add a row that names the old one.
+- **`docs/reference/<area>.md`** describes how one part works now: schema,
+  env vars, auth and session behavior, permission helpers, server actions,
+  API routes, deployment services, invariants. Edit only the file your change
+  touched. When a file passes about 300 lines, split it by topic and update
+  the map in §2.
+- **Plans** (`docs/NN_NAME_PLAN.md`, next free number) are for work longer than
+  one session: a State line under the title, the goal, decisions, and an
+  "Open steps" table at the end. That table is the only place step progress
+  is recorded. Finished plans stay where they are, because code comments cite
+  their paths; set the State line to "Done" and empty the table.
+- **History is git.** There is no changelog and no progress tracker. Never
+  add to `docs/archive/`.
 
-Skip all of it for questions, exploration, reverted work and cosmetic edits.
+### Before you report done
+
+Skip this for questions, exploration, reverted work and cosmetic edits.
+Otherwise, in the same change (the `update-docs` skill is this list with
+more detail):
+
+1. `docs/STATUS.md`: fix every line your work made wrong.
+2. `docs/DECISIONS.md`: one row for each decision the user made or agreed to.
+3. The `docs/reference/` file for any behavior you changed. The plan's "Open
+   steps" table, and the plan itself if you departed from it.
+4. New work that will take more than one session: create the plan, an In
+   flight row in STATUS and a row in §2's plan map.
+5. The hub `.kb/projects/Vault` in the user's vault, through the Vault MCP
+   tools, when status, focus, a decision, a live URL or something waiting on
+   the user changed. Edit the line, add its source and date, set `updated:`.
+   If you cannot reach the Vault tools, say so.
+6. End your summary with `Docs: <files you updated>` or
+   `Docs: none (<reason>)`.
+
+Use absolute dates, never "recently".
 
 ---
 
 ## 7. Rules that always apply
+
+### Ask first
+
+Ask the user before: changing auth; anything that widens who can see data;
+adding a dependency or a service; and work that is in neither
+`docs/STATUS.md` nor a plan.
 
 ### Security
 
@@ -248,19 +292,19 @@ bug.
 ### Schema changes
 
 Update the Drizzle schema, generate the migration (`npm run db:generate`), and
-document it in `docs/03_DATA_MODEL.md` (if the design changed) and
-`project-knowledge.md` §5. No undocumented schema changes.
+document it in `docs/reference/database.md` (and `docs/03_DATA_MODEL.md` if
+the design changed). No undocumented schema changes.
 
 ### Auth and permissions
 
 Keep `session.user.id` stable and the permission helpers the single source of
 truth. Check both owner and collaborator cases, and note how you tested in
-`project-knowledge.md`.
+`docs/reference/testing.md`.
 
 ### Deployment changes
 
 Record exact service names, ports, env vars, migration and backup commands, and
-production-only caveats in `project-knowledge.md` §14.
+production-only caveats in `docs/reference/deployment.md`.
 
 ### Architecture
 
@@ -274,7 +318,7 @@ server/               Server-side domain logic and permission-checked data acces
 scripts/              Deploy, backup, collab server, dev tooling
 runner/               The sandboxed code-execution worker and images
 e2e/                  Playwright suite
-docs/                 Plans, project knowledge, changelog
+docs/                 STATUS, DECISIONS, reference/ (how it works), plans, archive/
 ```
 
 Keep business logic out of UI components when it belongs in `server/` or

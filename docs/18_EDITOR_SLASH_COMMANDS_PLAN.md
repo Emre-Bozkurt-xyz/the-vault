@@ -1,5 +1,8 @@
 # Editor Slash Commands Plan
 
+> **State, 2026-12-06:** Done. No open steps. Status text elsewhere in this
+> plan is older.
+
 ## 1. Goal
 
 Give the Markdown editor a Notion-style in-editor slash menu: typing `/` at the

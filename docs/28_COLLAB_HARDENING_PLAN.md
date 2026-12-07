@@ -1,5 +1,8 @@
 # 28 — Collaboration hardening
 
+> **State, 2026-12-06:** Done. No open steps. Status text elsewhere in this
+> plan is older.
+
 Status: implemented 2026-12-02 (desktop part ships with desktop 0.1.5). Owner asks: removed access must cut a live
 session off immediately; nothing should go wrong in a long-running session;
 a user should only show as present on a document while Vault is actually in

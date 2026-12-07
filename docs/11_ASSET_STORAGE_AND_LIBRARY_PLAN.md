@@ -1,5 +1,8 @@
 # Vault Asset Storage and Library Plan
 
+> **State, 2026-12-06:** Done. No open steps. Status text elsewhere in this
+> plan is older.
+
 ## 1. Goal
 
 Add first-class user-uploaded content to Vault without weakening the private
@@ -1178,7 +1181,7 @@ Tasks:
 - Add `document_assets`.
 - Generate Drizzle migration.
 - Update `docs/03_DATA_MODEL.md`.
-- Update `docs/project-knowledge.md`.
+- Update the matching file in `docs/reference/`.
 
 Exit criteria:
 

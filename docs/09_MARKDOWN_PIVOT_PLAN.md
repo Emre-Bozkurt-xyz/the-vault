@@ -1,5 +1,9 @@
 # Vault - Markdown Backbone Pivot Plan
 
+> **State, 2026-12-06:** In progress. What is left is in "Open steps" at the end
+> of this file, which is the only record of this plan's progress. Status text
+> elsewhere in this plan is older.
+
 ## 1. Goal
 
 Pivot Vault from a Tiptap/ProseMirror-JSON document model to a Markdown-native document model.
@@ -329,7 +333,7 @@ Tasks:
 - Update `db/schema.ts`.
 - Generate Drizzle migration.
 - Update `docs/03_DATA_MODEL.md`.
-- Update `docs/project-knowledge.md`.
+- Update the matching file in `docs/reference/`.
 - Update create/list/get document server actions.
 - Remove legacy Tiptap fallback after production verification.
 
@@ -739,3 +743,14 @@ time-bucketed, large changes can force an early checkpoint, collaboration uses
 the same policy from the Hocuspocus store hook, and manual restore points plus
 before-restore/before-archive safety checkpoints exist.
 ```
+
+---
+
+## Open steps
+
+Moved here from the progress tracker on 2026-12-06. Update this table as
+steps move: `[ ]` not started, `[~]` in progress, `[x]` done.
+
+| State | Step | Notes |
+|---|---|---|
+| [~] | Add specialized CM6 Live Preview layer | Plan added to `docs/05_EDITOR_AND_COLLAB.md`; asset groups, inactive callouts, standalone document embeds, and GFM tables now use syntax-aware detection plus direct `StateField` block widgets with source reveal; asset groups also expose an icon-triggered formatting panel |

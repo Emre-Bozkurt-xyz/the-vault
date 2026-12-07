@@ -1,5 +1,9 @@
 # Vault Dictionary Extension Plan
 
+> **State, 2026-12-06:** In progress. What is left is in "Open steps" at the end
+> of this file, which is the only record of this plan's progress. Status text
+> elsewhere in this plan is older.
+
 ## 1. Goal
 
 Follow-up proposal (2026-09-18):
@@ -375,3 +379,14 @@ existing §18 invariant.
 - **No stemming is a real limitation, accepted.** Terms with irregular
   inflections need an explicit alias. That is a smaller cost than a stemmer
   linking the wrong document confidently.
+
+---
+
+## Open steps
+
+Moved here from the progress tracker on 2026-12-06. Update this table as
+steps move: `[ ]` not started, `[~]` in progress, `[x]` done.
+
+| State | Step | Notes |
+|---|---|---|
+| [~] | Verification pass over slices 2–5 and A–D | 2026-09-18: server side done against real Postgres — 6 live cases over `createDefinitionForUser` (summary YAML escaping, tagging, folder resolution, reuse without overwrite, fallback from a foreign folder), `listDefinitionsForUser` and the real `listWikiLinkResolutionsForUser`; plus the public read surface end-to-end. **Interactive surfaces still unverified** (settings pages, `/def` dialog, Define-from-unresolved card, card footer, first-mention emphasis): they need a signed-in browser session |

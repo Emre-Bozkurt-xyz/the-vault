@@ -1,5 +1,8 @@
 # Vault — Desktop App (Windows)
 
+> **State, 2026-12-06:** Done. No open steps. The installer and a real update still need a try by the user (`docs/STATUS.md`). Status text elsewhere in this
+> plan is older.
+
 Date: 2026-12-01. Tracker: Phase 29.
 
 **Status: plan agreed with the owner 2026-12-01 (every decision in §2, and the
@@ -335,7 +338,7 @@ overscroll bounce.
 - A configurable server URL for other self-hosters.
 - A paste-a-code sign-in fallback if deep links prove unreliable.
 
-## 13. Invariants (add to `project-knowledge.md` §18 as they ship)
+## 13. Invariants (add to `docs/reference/invariants.md` as they ship)
 
 - The remote origin's native commands never take a filesystem path, run a
   program or open a non-http(s) URL.

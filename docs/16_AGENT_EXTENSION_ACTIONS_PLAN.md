@@ -1,5 +1,8 @@
 # Agent Extension Actions Plan
 
+> **State, 2026-12-06:** Done. No open steps. Status text elsewhere in this
+> plan is older.
+
 ## 1. Goal
 
 Let agents (Claude via MCP, and later cowork) interact with extension content —

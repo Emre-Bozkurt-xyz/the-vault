@@ -1,9 +1,11 @@
 # Vault changelog
 
-One row per unit of work, oldest first; append new rows at the bottom.
-Moved out of `docs/project-knowledge.md` §20 on 2026-12-01 so the knowledge
-map stays readable. Read the last few rows to match the style; never load
-the whole file. The `update-docs` skill says what belongs here.
+**Archived 2026-12-06. Do not append.** History is in git
+(`git log --oneline -- <path>`), state in `docs/STATUS.md`, decisions in
+`docs/DECISIONS.md`, and plan progress in each plan's steps table.
+
+What follows is one row per unit of work up to that date, oldest first. It is
+about 375 KB: search it, never load it whole.
 
 | Date | Change | Notes |
 |---|---|---|

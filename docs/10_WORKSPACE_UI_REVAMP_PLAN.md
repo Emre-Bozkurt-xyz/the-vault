@@ -1,5 +1,9 @@
 # Vault Workspace UI Revamp Plan
 
+> **State, 2026-12-06:** In progress. What is left is in "Open steps" at the end
+> of this file, which is the only record of this plan's progress. Status text
+> elsewhere in this plan is older.
+
 ## 1. Goal
 
 Move Vault from a dashboard-and-document-app feel toward an Obsidian-like
@@ -1076,3 +1080,13 @@ Wrap /docs/[docId] in the workspace shell and move document actions into the
 right context panel.
 ```
 
+---
+
+## Open steps
+
+Moved here from the progress tracker on 2026-12-06. Update this table as
+steps move: `[ ]` not started, `[~]` in progress, `[x]` done.
+
+| State | Step | Notes |
+|---|---|---|
+| [~] | Final workspace visual pass | Document editor route now uses a centered Obsidian-like editor column with Read/Live/Source modes, a compact hover/focus icon stack for mode switching, and live-mode typography/list/callout styling closer to Read mode; new tab is a raw greeting/search/recent surface; workspace shell has independent scroll domains for center/side panels and hydration-safe persisted chrome state; gallery uses rendered document preview cards; mobile tabs scroll with minimum widths; mobile/tablet chrome sweep landed — a persistent (non-scrolling) bottom action bar exposes Panel/Context/Search/Settings on phones, a fixed context trigger covers the md–lg band, the left/right drawers use the `Sheet` primitive (backdrop-tap/ESC/focus-trap), the settings modal stacks below md, and drawer Gallery/Assets/Admin now navigate like the icon rail; archived documents close their workspace tabs and select the nearest remaining tab; tab reordering now works on touch (pointer-events with press-and-hold, replacing HTML5 drag); a final route consistency pass remains |

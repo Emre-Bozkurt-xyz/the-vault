@@ -1,5 +1,9 @@
 # Code Blocks: Highlighting, Formatting, and Execution
 
+> **State, 2026-12-06:** In progress. What is left is in "Open steps" at the end
+> of this file, which is the only record of this plan's progress. Status text
+> elsewhere in this plan is older.
+
 Status as of 2026-09-25:
 
 - §4 (highlighting and block controls) and §5's browser half are **implemented
@@ -463,3 +467,14 @@ data/deployment docs as the relevant slices ship.
 
 These are infrastructure selection tasks, not reasons to defer highlighting
 and explicit browser formatting. The next implementation task is slice 1.
+
+---
+
+## Open steps
+
+Moved here from the progress tracker on 2026-12-06. Update this table as
+steps move: `[ ]` not started, `[~]` in progress, `[x]` done.
+
+| State | Step | Notes |
+|---|---|---|
+| [ ] | Slice 6 - Deployment, scaling verification, and guides | Two-worker scheduling test, bounded queue, failure recovery, image updates and operating notes |

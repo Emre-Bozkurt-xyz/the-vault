@@ -231,8 +231,8 @@ What it guarantees, and why:
 
 Slice 3 is finished when the numbers exist and are written down, not when the
 script runs clean. Put the measured table and the go/no-go into
-`docs/22_CODE_BLOCKS_AND_EXECUTION_PLAN.md`, and tick the slice in
-`docs/01_PROGRESS_TRACKER.md`.
+`docs/22_CODE_BLOCKS_AND_EXECUTION_PLAN.md`, and update the slice in that
+plan's "Open steps" table.
 
 ## Status
 

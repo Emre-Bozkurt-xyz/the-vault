@@ -1,6 +1,8 @@
 # Agent Knowledge Base Plan (`.kb`)
 
-Started 2026-12-06. Tracker: Phase 31.
+> **State, 2026-12-06:** In progress. Everything is built and deployed; the one
+> open step is the last row of the steps table in §4, which is the only record
+> of this plan's progress.
 
 ## 1. Goal
 
@@ -59,7 +61,8 @@ to their parent: `read_document` returns backlinks (step 4), and the pilot's
 | 6. Gardener | Running since 2026-12-06 | A cloud scheduled task (Mon and Thu 08:17 America/Toronto, Sonnet, Vault connector only) that follows the `.kb/Gardener runbook` note and reports in `.kb/Gardener log`. It lives outside this repo; its first run found and fixed one missing `Up:` link |
 | 7. Better search | Implemented 2026-12-06 | `search_documents` is ranked: whole words and word starts, accent-insensitive, field weights, partial matches listed lower with the terms they missed (`rankDocuments` in `lib/mcp/workspace-index.ts`). Semantic search stays parked |
 | 8. Write-back habit | Implemented 2026-12-06 | `update-docs` step 6 and `AGENTS.md` §6: update the project's `.kb` hub when status, focus or a decision changes |
-| 9. Project setup pattern | Proposed 2026-12-06 | The notes `.kb/patterns/New project setup` and `Project setup findings`: a lean docs and agent-contract pattern for new projects. The user has not reviewed it |
+| 9. Project setup pattern | Proposed 2026-12-06 | The notes `.kb/patterns/New project setup` and `Project setup findings`: a lean docs and agent-contract pattern for new projects. Applied to this repo on 2026-12-06 at the user's request (`docs/DECISIONS.md` lists the departures) |
+| 10. Confirm in real use | Open | A fresh claude.ai chat calls `get_context` unprompted (seen once, 2026-12-06); agents write a stated preference or decision back without being told (not yet seen) |
 
 ## 5. Observations from the pilot
 

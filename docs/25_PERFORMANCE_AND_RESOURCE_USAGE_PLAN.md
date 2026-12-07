@@ -1,5 +1,9 @@
 # Vault — Performance and Resource Usage Pass
 
+> **State, 2026-12-06:** In progress. What is left is in "Open steps" at the end
+> of this file, which is the only record of this plan's progress. Status text
+> elsewhere in this plan is older.
+
 Date: 2026-10-14. Tracker: Phase 27.
 
 **Status: first implementation pass done 2026-10-14 (see §7); slice 4's
@@ -721,3 +725,18 @@ on every edit (`extensions/calc/live.ts`, SDK boundary). A line break, or
 typing table/math/callout syntax, still scans in full (~2 ms). Selection-only
 changes no longer rescan, but the cursor-movement p50/p95 from the exit checks
 was not measured separately.
+
+---
+
+## Open steps
+
+Moved here from the progress tracker on 2026-12-06. Update this table as
+steps move: `[ ]` not started, `[~]` in progress, `[x]` done.
+
+| State | Step | Notes |
+|---|---|---|
+| [ ] | Slice 0 - Production-mode baseline | No authenticated trace, heap snapshot, query plan or deployed RSS sample yet; the local check used a ten-document corpus |
+| [~] | Slice 1 - Data needed for the screen | 2026-10-14. Metadata-only shell DTOs, per-request memoized `getWorkspaceData`, SQL limits for public documents, wiki embed bodies pruned to what the page transcludes plus on-demand `?embed=` fetch. Remaining: server-side body reads for headings/anchors, context-panel data on open, bounded content search |
+| [~] | Slice 5 - Task refresh | 2026-10-14. Per-user coalesced `ensureTaskIndexFresh`; read path skips equal-stamp reindex before parsing (also fixes a stored-text-over-live-text race). Remaining: refresh budget, shared query-block snapshots |
+| [~] | Slice 6 - Bounded lists and images | 2026-10-14. SQL asset summary for the sidebar; linear folder grouping. Remaining: thumbnails, pagination, conditional revalidation |
+| [~] | Slice 7 - Resource bounds | 2026-10-14. Service worker caches versioned and bounded, private pages dropped on sign-out. Pool sizing done 2026-12-02 (`DATABASE_POOL_MAX`, default 4, capped at 20). Remaining: asset-cleanup paging, uploads, MCP search, collab persistence, extension startup, packaging |

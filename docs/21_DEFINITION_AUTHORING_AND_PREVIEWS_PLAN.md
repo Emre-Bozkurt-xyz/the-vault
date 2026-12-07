@@ -1,5 +1,9 @@
 # Definition Authoring and Previews
 
+> **State, 2026-12-06:** Proposed, not started. What is left is in "Open steps" at the end
+> of this file, which is the only record of this plan's progress. Status text
+> elsewhere in this plan is older.
+
 Status: proposed follow-up, 2026-09-18. Planning only; not implemented.
 
 This revises the summary-first authoring and Live styling choices in
@@ -181,3 +185,17 @@ drafts or preview-selection metadata, plan and document that separately.
 Deferred: automatic linking of bare prose, a separate glossary database, custom
 per-definition preview regions, stateful widgets inside hover cards, and a
 second rich-document editing system.
+
+---
+
+## Open steps
+
+Moved here from the progress tracker on 2026-12-06. Update this table as
+steps move: `[ ]` not started, `[~]` in progress, `[x]` done.
+
+| State | Step | Notes |
+|---|---|---|
+| [ ] | Distinct term styling and compact shared preview | Live/Read parity, empty definitions, first-mention behavior, header Open action |
+| [ ] | Body-first definitions and legacy compatibility | Bounded valid excerpts, server/agent contracts, preserve existing summaries |
+| [ ] | Shared Live editor in definition composer | Local drafts, explicit reuse, canonical links, Create and open |
+| [ ] | Verify revised definition workflow | Browser behavior, permissions, legacy definitions, source-editor regression checks |

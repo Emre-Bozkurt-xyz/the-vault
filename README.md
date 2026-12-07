@@ -74,7 +74,8 @@ Engineering notes and implementation plans live in `docs/`:
 - [Editor and collaboration](docs/05_EDITOR_AND_COLLAB.md)
 - [Deployment](docs/06_DEPLOYMENT.md)
 - [Asset storage plan](docs/11_ASSET_STORAGE_AND_LIBRARY_PLAN.md)
-- [Current codebase knowledge](docs/project-knowledge.md)
+- [Current status](docs/STATUS.md)
+- [How the codebase works](docs/reference/)
 
 ## Local Development
 

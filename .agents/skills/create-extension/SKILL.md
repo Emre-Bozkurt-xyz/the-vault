@@ -71,5 +71,6 @@ loading.
 
 ## Finish
 
-Invoke the `update-docs` skill. A new extension is a new feature: changelog row,
-`docs/project-knowledge.md` §3 if you added host files, and the tracker.
+Invoke the `update-docs` skill. A new extension is a new feature: fix the lines
+in `docs/STATUS.md` it makes wrong, and update `docs/reference/repo-structure.md`
+if you added host files.

@@ -1,15 +1,19 @@
 # Vault docs
 
-How to read this folder (agents: `AGENTS.md` §0 is the authoritative version):
+How this folder is laid out (agents: `AGENTS.md` §0 and §6 are the rules).
+Each kind of fact has one home.
 
-| File | What it is |
+| Path | What it holds |
 |---|---|
-| `project-knowledge.md` | The map of the codebase as it is today. Large: read §1, §18 and your area's section, never the whole file. |
-| `CHANGELOG.md` | One row per unit of work, oldest first. Read the tail. |
-| `01_PROGRESS_TRACKER.md` | Phase checklists (`[ ]` `[~]` `[x]` `[!]`). |
-| `NN_*_PLAN.md` | One plan per feature area; `AGENTS.md` §2 maps areas to plans. |
-| `CSS_CONTRACT.md`, `DEN_EMBED_BRIDGE.md` | Standing contracts. |
-| `00`-`08` | The original MVP planning pack (vision, data model, auth, editor, deployment, resume notes). The MVP it describes has shipped; these still explain the foundations. |
+| `STATUS.md` | Where the project is: what exists, in flight, next, waiting on the user, known issues. Short; read it whole. |
+| `DECISIONS.md` | Every decision and why, oldest first. |
+| `reference/` | How each part of the codebase works today, one file per area. `AGENTS.md` §2 maps areas to files. |
+| `NN_*_PLAN.md`, `DEN_EMBED_BRIDGE.md` | One plan per piece of work. The first lines give its state; work left is in "Open steps" at its end. |
+| `02`-`06` | The original designs (architecture, data model, auth, editor, deployment). Read for intent, never for current behavior. |
+| `08_RESUME_NOTES.md` | How to describe Vault on a résumé or portfolio. |
+| `CSS_CONTRACT.md` | The standing contract for styling document content. |
+| `project-knowledge.md` | A map only: where each section of the old single knowledge file went. |
+| `archive/` | Files no longer maintained (old changelog, progress tracker, MVP plan). Not current state. |
 
-When docs disagree: the code wins for current behaviour, then
-`project-knowledge.md`, then the plans.
+History is `git log`. When docs disagree: the code wins for current behavior,
+then `reference/`, then the plans.

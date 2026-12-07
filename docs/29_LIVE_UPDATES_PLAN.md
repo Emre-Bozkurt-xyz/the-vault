@@ -1,5 +1,8 @@
 # 29 — Live updates: one event bus, query cache, granular refetch
 
+> **State, 2026-12-06:** Done. No open steps. Status text elsewhere in this
+> plan is older.
+
 Status: steps 1-5 implemented 2026-12-05; browser check and follow-ups (§5) left. Owner ask: the workspace should load in a
 more dynamic way and hear about changes (file browser, asset library and
 panels, gallery, "all that sort of stuff") through one clean, centralised

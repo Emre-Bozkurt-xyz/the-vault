@@ -1,5 +1,8 @@
 # Extension SDK and Host Plan
 
+> **State, 2026-12-06:** Done. No open steps. Status text elsewhere in this
+> plan is older.
+
 Status as of 2026-09-28: **complete; slices 0-7 implemented.** Slice 3
 revised two parts of the design; see "Amendments from slice 3" at the end of §14. §16 records the
 decisions; §18 covers tooling for extension developers. This plan supersedes the registry shape in

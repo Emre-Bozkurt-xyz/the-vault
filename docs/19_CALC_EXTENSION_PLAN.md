@@ -1,5 +1,8 @@
 # Vault Calc Extension Plan
 
+> **State, 2026-12-06:** Done. No open steps. Status text elsewhere in this
+> plan is older.
+
 ## 1. Goal
 
 Inline computed values in prose, so a document can hold a small finance report

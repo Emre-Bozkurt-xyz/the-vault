@@ -1,6 +1,10 @@
 # Vault — Progress Tracker
 
-Use this as the living checklist. Keep it updated as you build.
+**Archived 2026-12-06. Do not update, and do not read it for current state.**
+State is in `docs/STATUS.md`, decisions in `docs/DECISIONS.md`, and each
+plan's progress in the "Open steps" table at the end of that plan. Every row
+still marked `[ ]` or `[~]` below was moved to its plan (or to `STATUS.md`)
+on that date; the marks here were left as they were.
 
 Legend:
 

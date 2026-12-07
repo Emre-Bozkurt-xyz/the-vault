@@ -1,5 +1,9 @@
 # Settings Modal and Extension Browser Plan
 
+> **State, 2026-12-06:** In progress. What is left is in "Open steps" at the end
+> of this file, which is the only record of this plan's progress. Status text
+> elsewhere in this plan is older.
+
 ## 1. Goal
 
 Vault needs a mature workspace-style settings surface before optional
@@ -652,9 +656,20 @@ before returning to sticker-specific overlay behavior.
 
 When implementing the slices:
 
-- Update `docs/01_PROGRESS_TRACKER.md`.
-- Update `docs/project-knowledge.md`.
+- Update this plan's "Open steps" table.
+- Update the matching file in `docs/reference/`.
 - Update `docs/03_DATA_MODEL.md` for new settings tables.
 - Update `docs/12_EXTENSION_REGISTRY_PLAN.md` when registry contracts change.
 - Add or update user-facing guides once settings and extension browser are
   usable.
+
+---
+
+## Open steps
+
+Moved here from the progress tracker on 2026-12-06. Update this table as
+steps move: `[ ]` not started, `[~]` in progress, `[x]` done.
+
+| State | Step | Notes |
+|---|---|---|
+| [ ] | Browser pass over the new settings modal | Needs a signed-in browser session; the routes compile and build clean, but no page has been clicked through |
