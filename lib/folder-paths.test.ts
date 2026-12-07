@@ -5,10 +5,11 @@ import {
   buildFolderPaths,
   collectFolderSubtreeIds,
   collectHiddenFolderIds,
+  isHiddenDocumentTitle,
   isHiddenFolderName,
   resolveFolderAncestry,
   resolveFolderRef,
-  withoutHiddenFolderDocuments,
+  withoutHiddenDocuments,
 } from "@/lib/folder-paths";
 
 describe("buildFolderPaths", () => {
@@ -225,13 +226,36 @@ describe("hidden folders", () => {
 
   it("drops only the documents filed in hidden folders", () => {
     expect(
-      withoutHiddenFolderDocuments(folders, [
-        { id: "1", folderId: null },
-        { id: "2", folderId: "deep" },
-        { id: "3", folderId: "dotted" },
-        { id: "4", folderId: "gone" },
-        { id: "5" },
+      withoutHiddenDocuments(folders, [
+        { id: "1", title: "A", folderId: null },
+        { id: "2", title: "B", folderId: "deep" },
+        { id: "3", title: "C", folderId: "dotted" },
+        { id: "4", title: "D", folderId: "gone" },
+        { id: "5", title: "E" },
       ]).map((document) => document.id),
     ).toEqual(["1", "3", "4", "5"]);
+  });
+
+  it("treats a title with a leading dot as hidden, not a dot elsewhere", () => {
+    expect(isHiddenDocumentTitle(".template")).toBe(true);
+    expect(isHiddenDocumentTitle("  .Template")).toBe(true);
+    expect(isHiddenDocumentTitle(".")).toBe(true);
+    expect(isHiddenDocumentTitle("v1.2 notes")).toBe(false);
+    expect(isHiddenDocumentTitle("Notes.")).toBe(false);
+    expect(isHiddenDocumentTitle("")).toBe(false);
+  });
+
+  it("drops dot documents wherever they are filed", () => {
+    expect(
+      withoutHiddenDocuments(folders, [
+        { id: "1", title: ".template", folderId: "notes" },
+        { id: "2", title: ".draft", folderId: null },
+        { id: "3", title: "Recipes", folderId: "notes" },
+        { id: "4", title: "v1.2", folderId: null },
+      ]).map((document) => document.id),
+    ).toEqual(["3", "4"]);
+    expect(
+      withoutHiddenDocuments([], [{ id: "1", title: ".template" }]),
+    ).toEqual([]);
   });
 });

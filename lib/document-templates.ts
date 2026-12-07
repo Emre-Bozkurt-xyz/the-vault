@@ -1,9 +1,12 @@
 /**
  * Templates for the New document dialog. Built-in ones live here; your own are
- * the documents in a folder named "Templates". Both may use placeholders,
- * filled in when the document is made: `{{title}}`, `{{date}}` (YYYY-MM-DD),
- * `{{time}}` (HH:MM) and `{{weekday}}`, in the creator's local time.
+ * the documents in a folder named "Templates". Both may use macros, filled in
+ * when the document is made, in the creator's local time: `{{title}}`,
+ * `{{date}}`, `{{date:dddd, MMMM D}}`, `{{date+1w}}`, `{{cursor}}` and the rest
+ * of `lib/template-macros.ts`.
  */
+import { expandMacros, localTimestampFrom, type MacroContext } from "@/lib/template-macros";
+
 export type BuiltInTemplate = {
   id: string;
   name: string;
@@ -152,24 +155,18 @@ export function findBuiltInTemplate(id: string): BuiltInTemplate | null {
   return BUILT_IN_TEMPLATES.find((template) => template.id === id) ?? null;
 }
 
-export type TemplateValues = { title: string; date: string; time: string; weekday: string };
-
-/** The creator's local date, time and weekday, for {@link fillTemplate}. */
-export function localTemplateValues(now: Date, title = ""): TemplateValues {
-  const pad = (value: number) => String(value).padStart(2, "0");
-  return {
-    title,
-    date: `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`,
-    time: `${pad(now.getHours())}:${pad(now.getMinutes())}`,
-    weekday: now.toLocaleDateString("en", { weekday: "long" }),
-  };
+/**
+ * Macro values for a document made now on this machine: its local clock and
+ * `title`; folder and author empty. The New document dialog fills a built-in
+ * template's suggested title with these.
+ */
+export function localTemplateContext(now: Date, title = ""): MacroContext {
+  return { now: localTimestampFrom(now), title, folder: "", folderPath: "", author: "" };
 }
 
-/** Replaces `{{title}}`, `{{date}}`, `{{time}}` and `{{weekday}}`; other `{{…}}` stay as written. */
-export function fillTemplate(text: string, values: TemplateValues): string {
-  return text.replace(/\{\{\s*(title|date|time|weekday)\s*\}\}/gi, (_match, key: string) => {
-    return values[key.toLowerCase() as keyof TemplateValues];
-  });
+/** Fills every macro in `text`; `{{cursor}}` is dropped. Unknown `{{…}}` stay as written. */
+export function fillTemplate(text: string, context: MacroContext): string {
+  return expandMacros(text, context).text;
 }
 
 /** Whether a folder holds templates: one named "Templates" (any case). */

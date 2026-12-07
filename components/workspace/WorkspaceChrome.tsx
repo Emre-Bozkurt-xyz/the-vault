@@ -306,7 +306,12 @@ export function WorkspaceChrome({
       >
         {children}
       </VaultWorkspaceShell>
-      <NewDocumentDialog folders={lists.folders} documents={lists.owned} />
+      <NewDocumentDialog
+        folders={lists.folders}
+        documents={lists.owned}
+        sharedFolders={lists.sharedFolders}
+        sharedDocuments={lists.shared}
+      />
     </WorkspaceChromeContext.Provider>
   );
 }

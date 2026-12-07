@@ -21,8 +21,19 @@ async function devOwnerId() {
 }
 
 type Seeding = {
-  /** A new document for this test (title prefixed "E2E "), removed afterwards. */
-  seedDoc: (title: string, markdown: string) => Promise<string>;
+  /**
+   * A new document for this test (title prefixed "E2E "), removed afterwards.
+   * `folderId` files it in a seeded folder; `rawTitle` keeps the title as given
+   * (a folder's `.template`).
+   */
+  seedDoc: (title: string, markdown: string, options?: { folderId?: string; rawTitle?: boolean }) => Promise<string>;
+  /**
+   * A new folder for this test (name prefixed "E2E "), removed afterwards with
+   * its subfolders and every document filed in them.
+   */
+  seedFolder: (name: string, parentId?: string) => Promise<string>;
+  /** The folder a document is filed in now; null at the root. */
+  documentFolder: (id: string) => Promise<string | null>;
   /** The document's stored Markdown (what the collab server last saved). */
   storedMarkdown: (id: string) => Promise<string>;
   /** Turns the Tasks extension on or off for the dev owner; restored afterwards. */
@@ -34,13 +45,36 @@ export const test = base.extend<Seeding>({
   seedDoc: async ({}, provide) => {
     const created: string[] = [];
     const owner = await devOwnerId();
-    await provide(async (title, markdown) => {
+    await provide(async (title, markdown, options = {}) => {
       const [row] = await sql<{ id: string }[]>`
-        insert into documents (owner_id, title, markdown) values (${owner}, ${`E2E ${title}`}, ${markdown}) returning id`;
+        insert into documents (owner_id, title, markdown, folder_id)
+        values (${owner}, ${options.rawTitle ? title : `E2E ${title}`}, ${markdown}, ${options.folderId ?? null})
+        returning id`;
       created.push(row.id);
       return row.id;
     });
     if (created.length) await sql`delete from documents where id in ${sql(created)}`;
+  },
+  seedFolder: async ({}, provide) => {
+    const created: string[] = [];
+    const owner = await devOwnerId();
+    await provide(async (name, parentId) => {
+      const [row] = await sql<{ id: string }[]>`
+        insert into folders (owner_id, name, parent_id) values (${owner}, ${`E2E ${name}`}, ${parentId ?? null}) returning id`;
+      created.push(row.id);
+      return row.id;
+    });
+    if (created.length) {
+      // Documents the test made through the UI in these folders go with them.
+      await sql`delete from documents where folder_id in ${sql(created)}`;
+      await sql`delete from folders where id in ${sql(created)}`;
+    }
+  },
+  documentFolder: async ({}, provide) => {
+    await provide(async (id) => {
+      const [row] = await sql<{ folderId: string | null }[]>`select folder_id as "folderId" from documents where id = ${id}`;
+      return row?.folderId ?? null;
+    });
   },
   setTasks: async ({}, provide) => {
     const owner = await devOwnerId();

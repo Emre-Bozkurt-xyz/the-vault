@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo, useState, type FormEvent } from "react";
-import { ChevronRight, Folder, FolderInput, FolderOpen, Library, Loader2 } from "lucide-react";
+import { FolderInput, Library, Loader2 } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import {
@@ -13,15 +13,13 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
+import { FolderPickerPanel, type FolderPickerGroup } from "@/components/workspace/FolderPicker";
 import {
   checkFolderMove,
-  childFolders,
   descendantFolderIds,
-  folderPath,
   normalizeFolderName,
   type FolderNode,
 } from "@/lib/asset-folders";
-import { cn } from "@/lib/utils";
 
 /** New folder / rename: validates locally, shows the server's refusal inline. */
 export function FolderNameDialog({
@@ -164,7 +162,8 @@ export function MoveToFolderDialog({
 }) {
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-lg">
+      {/* On a phone, leave the search box alone so the keyboard does not cover the tree. */}
+      <DialogContent className="sm:max-w-lg" initialFocus={(type) => type !== "touch"}>
         {open ? (
           <MoveToFolderForm
             folders={folders}
@@ -195,9 +194,7 @@ function MoveToFolderForm({
     folders.find((folder) => folder.id === selection.folderIds[0])?.parentId ??
     null;
   const [target, setTarget] = useState<string | null>(startId);
-  const [expanded, setExpanded] = useState<Set<string>>(
-    () => new Set(folderPath(folders, startId).map((folder) => folder.id)),
-  );
+  const groups = useMemo<FolderPickerGroup[]>(() => [{ id: "assets", folders }], [folders]);
   const [moving, setMoving] = useState(false);
   const count = selection.assets.length + selection.folderIds.length;
 
@@ -234,69 +231,6 @@ function MoveToFolderForm({
   const targetName =
     target === null ? "All files" : (folders.find((folder) => folder.id === target)?.name ?? "folder");
 
-  function toggle(id: string) {
-    setExpanded((current) => {
-      const next = new Set(current);
-      if (next.has(id)) next.delete(id);
-      else next.add(id);
-      return next;
-    });
-  }
-
-  function renderLevel(parentId: string | null, depth: number) {
-    return childFolders(folders, parentId).map((folder) => {
-      const children = childFolders(folders, folder.id).length > 0;
-      const open = expanded.has(folder.id);
-      const disabled = blocked.has(folder.id);
-      const selected = target === folder.id;
-
-      return (
-        <li key={folder.id}>
-          <div
-            className={cn(
-              "flex items-center gap-1 rounded-md pr-2 text-sm",
-              selected ? "bg-primary/12 text-foreground" : "hover:bg-muted/60",
-              disabled && "opacity-45",
-            )}
-
-          >
-            <span aria-hidden className="shrink-0">
-              {/* Indentation via repeated spacers keeps this free of inline styles. */}
-              {Array.from({ length: depth }, (_, index) => (
-                <span key={index} className="inline-block w-4" />
-              ))}
-            </span>
-            <button
-              type="button"
-              aria-label={open ? `Collapse ${folder.name}` : `Expand ${folder.name}`}
-              disabled={!children}
-              onClick={() => toggle(folder.id)}
-              className="grid size-6 shrink-0 place-items-center rounded text-muted-foreground disabled:invisible"
-            >
-              <ChevronRight className={cn("size-3.5 transition-transform", open && "rotate-90")} />
-            </button>
-            <button
-              type="button"
-              disabled={disabled}
-              aria-pressed={selected}
-              onClick={() => setTarget(folder.id)}
-              onDoubleClick={() => toggle(folder.id)}
-              className="flex min-w-0 flex-1 items-center gap-2 py-1.5 text-left disabled:cursor-not-allowed"
-            >
-              {selected ? (
-                <FolderOpen className="size-4 shrink-0 text-primary" />
-              ) : (
-                <Folder className="size-4 shrink-0 text-muted-foreground" />
-              )}
-              <span className="truncate">{folder.name}</span>
-            </button>
-          </div>
-          {open && children ? <ul>{renderLevel(folder.id, depth + 1)}</ul> : null}
-        </li>
-      );
-    });
-  }
-
   async function confirm() {
     setMoving(true);
     try {
@@ -312,24 +246,14 @@ function MoveToFolderForm({
         <DialogTitle>Move {count === 1 ? "1 item" : `${count} items`}</DialogTitle>
         <DialogDescription>Choose where it goes.</DialogDescription>
       </DialogHeader>
-      <div className="max-h-80 overflow-y-auto rounded-md border border-border/70 p-1">
-        <button
-          type="button"
-          aria-pressed={target === null}
-          onClick={() => setTarget(null)}
-          className={cn(
-            "flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm font-medium",
-            target === null ? "bg-primary/12" : "hover:bg-muted/60",
-          )}
-        >
-          <Library className="size-4 text-muted-foreground" />
-          All files
-        </button>
-        <ul>{renderLevel(null, 0)}</ul>
-        {folders.length === 0 ? (
-          <p className="px-2 py-3 text-xs text-muted-foreground">No folders yet.</p>
-        ) : null}
-      </div>
+      <FolderPickerPanel
+        groups={groups}
+        value={target}
+        onChange={setTarget}
+        rootOption={{ label: "All files", icon: Library }}
+        disabledIds={blocked}
+        className="overflow-hidden rounded-md border border-border/70"
+      />
       <DialogFooter className="sm:justify-between">
         <p className="min-h-5 text-xs text-muted-foreground" aria-live="polite">
           {refusal ?? `Into ${targetName}`}

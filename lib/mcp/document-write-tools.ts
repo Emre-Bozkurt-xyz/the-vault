@@ -21,6 +21,9 @@ import {
 } from "@/lib/asset-embeds";
 import { maxMarkdownLength } from "@/lib/markdown";
 import { resolveFolderRef } from "@/lib/folder-paths";
+import { isLocalTimestamp, LOCAL_TIMESTAMP_PATTERN } from "@/lib/template-macros";
+import { templateResultFields } from "@/lib/mcp/template-result";
+import { planMcpDocumentBody } from "@/server/folder-templates-data";
 import { resolveMcpUserId } from "@/lib/mcp/user";
 import { withLiveDocumentText } from "@/lib/collab-write";
 import {
@@ -65,7 +68,7 @@ export function registerVaultDocumentWriteTools(server: McpServer): void {
     {
       title: "Create a document",
       description:
-        "Create a new document owned by the current user and return its id and path. Optionally provide a title, an initial markdown body (may include YAML frontmatter for tags/aliases/summary), and a folder to create it in (id or path from list_folders; you need to own the folder or have editor access to it). Without a folder it is created at the vault root. Use edit_document/append_to_document afterwards to keep editing it.",
+        "Create a new document owned by the current user and return its id and path. Optionally provide a title, an initial markdown body (may include YAML frontmatter for tags/aliases/summary), and a folder to create it in (id or path from list_folders; you need to own the folder or have editor access to it). Without a folder it is created at the vault root. A document named '.template' in a folder (or an ancestor folder) is that folder's template: when you omit markdown the new document starts from it, filled in, and the result names the template; when you supply markdown it is kept and the result still names the template, so you can read it and follow its structure. Use edit_document/append_to_document afterwards to keep editing it.",
       inputSchema: {
         title: z
           .string()
@@ -78,15 +81,25 @@ export function registerVaultDocumentWriteTools(server: McpServer): void {
           .string()
           .max(maxMarkdownLength)
           .optional()
-          .describe("Initial markdown body."),
+          .describe(
+            "Initial markdown body. Omit it to start from the folder's template when it has one; pass an empty string for a blank document.",
+          ),
         folder: z
           .string()
           .min(1)
           .optional()
           .describe("Folder to create the document in, by id or path (e.g. 'Courses/CS101')."),
+        now: z
+          .string()
+          .regex(LOCAL_TIMESTAMP_PATTERN)
+          .refine(isLocalTimestamp, "Not a real date and time")
+          .optional()
+          .describe(
+            "The user's local date and time as YYYY-MM-DDTHH:mm:ss (no timezone), used to fill a folder template's date and time placeholders. Defaults to the server's clock, which may be in another timezone.",
+          ),
       },
     },
-    async ({ title, markdown, folder }, extra) =>
+    async ({ title, markdown, folder, now }, extra) =>
       runTool(async () => {
         const userId = resolveMcpUserId(extra);
         const target = folder ? await resolveFolderForUser(userId, folder) : null;
@@ -97,9 +110,17 @@ export function registerVaultDocumentWriteTools(server: McpServer): void {
           );
         }
 
-        const { id, title: createdTitle } = await createDocumentForUser(userId, {
+        // The folder's template (nearest `.template` this user can read), if any.
+        const plan = await planMcpDocumentBody(userId, {
           title,
           markdown,
+          folderId: target?.id ?? null,
+          now,
+        });
+
+        const { id, title: createdTitle } = await createDocumentForUser(userId, {
+          title,
+          markdown: plan.markdown,
           folderId: target?.id ?? null,
         });
 
@@ -107,6 +128,7 @@ export function registerVaultDocumentWriteTools(server: McpServer): void {
           ok: true,
           id,
           path: documentPath(target?.path ?? null, createdTitle),
+          ...templateResultFields(plan),
         });
       }),
   );

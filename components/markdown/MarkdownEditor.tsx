@@ -139,6 +139,8 @@ import { useRouter } from "next/navigation";
 import { DocumentExcerptPreview } from "@/components/markdown/DocumentExcerptPreview";
 import { WebLinkOpen, WebLinkPreview } from "@/components/markdown/WebLinkPreview";
 import { showWorkspaceToast } from "@/lib/workspace-toast";
+import { localTimestampOf } from "@/lib/template-macros";
+import { claimNewDocumentCaret, type NewDocumentCaret } from "@/lib/new-document-caret";
 import { DocumentFolderPath } from "@/components/markdown/DocumentFolderPath";
 import {
   LinkCardOpenLink,
@@ -633,9 +635,14 @@ export function MarkdownEditor({
   );
   // "Create “…”" in `[[` completions: make the document, then let this
   // editor (and the Files panel) know it exists so the link resolves at once.
+  // It starts from the folder's template, filled in the creator's local time.
   const createLinkedDocument = useCallback(
     async (newTitle: string) => {
-      const created = await createDocumentFromLinkAction({ title: newTitle, folderId: folderId ?? null }).catch(() => null);
+      const created = await createDocumentFromLinkAction({
+        title: newTitle,
+        folderId: folderId ?? null,
+        now: localTimestampOf(new Date()),
+      }).catch(() => null);
       if (!created) {
         showWorkspaceToast({ message: "Couldn't create the document", tone: "error" });
         return null;
@@ -647,7 +654,7 @@ export function MarkdownEditor({
         documentId: created.id,
         label: created.title,
         href,
-        embedMarkdown: "",
+        embedMarkdown: created.markdown,
         headings: [],
         anchors: [],
       };
@@ -2229,6 +2236,25 @@ export function MarkdownEditor({
       applyEditorJump(view, jump);
     }
   }, [documentId, jumpViewReady, viewEpoch]);
+
+  // A new document's `{{cursor}}`, handed off once by the New document dialog
+  // (`lib/new-document-caret.ts`): claimed by the view that will stay, as a
+  // jump is, so the text it points into has loaded (through the collaboration
+  // sync when there is one). A board's editor is its hidden Markdown panel,
+  // where a caret would be lost, so there the offset is dropped.
+  useEffect(() => {
+    const view = viewRef.current;
+
+    if (!jumpViewReady || !view?.dom.isConnected) {
+      return;
+    }
+
+    const caret = claimNewDocumentCaret(documentId);
+
+    if (caret && !isBoard) {
+      placeNewDocumentCaret(view, caret, editorMode === "live");
+    }
+  }, [documentId, editorMode, isBoard, jumpViewReady, viewEpoch]);
 
   useEffect(() => {
     return subscribeToEditorJumps((jump) => {
@@ -4221,6 +4247,34 @@ function restoreEditorSelection(view: EditorView, documentId: string) {
   if (saved.focused && Date.now() - saved.at < 3000 && (!active || active === document.body)) {
     view.focus();
   }
+}
+
+/**
+ * Puts the caret where a new document's template had `{{cursor}}`, focuses
+ * the editor and scrolls the caret into view. Only while the text is still the
+ * length it was made with: a different length means someone has typed since,
+ * and their caret wins. Live mode hides the frontmatter lines, so a position
+ * inside them moves to the start of the body.
+ */
+function placeNewDocumentCaret(view: EditorView, caret: NewDocumentCaret, liveMode: boolean) {
+  const { doc } = view.state;
+
+  if (doc.length !== caret.length || !Number.isInteger(caret.offset) || caret.offset < 0 || caret.offset > doc.length) {
+    return;
+  }
+
+  let position = caret.offset;
+  const frontmatterEnd = liveMode ? getFrontmatterEndLine(doc) : 0;
+
+  if (frontmatterEnd && doc.lineAt(position).number <= frontmatterEnd && frontmatterEnd < doc.lines) {
+    position = doc.line(frontmatterEnd + 1).from;
+  }
+
+  view.dispatch({
+    selection: EditorSelection.cursor(position),
+    effects: EditorView.scrollIntoView(position, { y: "center" }),
+  });
+  view.focus();
 }
 
 /**

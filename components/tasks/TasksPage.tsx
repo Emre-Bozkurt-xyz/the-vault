@@ -43,6 +43,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import { FolderPicker, type FolderPickerGroup } from "@/components/workspace/FolderPicker";
 import { WorkspacePageRegistration } from "@/components/workspace/WorkspaceChrome";
 import { subscribeToWorkspaceDocumentChanges } from "@/components/workspace/workspace-events";
 import { requestEditorJump } from "@/lib/editor-jump-events";
@@ -172,6 +173,7 @@ function TasksWorkspace({ folders }: { folders: FolderPathNode[] }) {
   const patches = useTaskPatches();
 
   const folderPaths = useMemo(() => buildFolderPaths(folders), [folders]);
+  const folderGroups = useMemo<FolderPickerGroup[]>(() => [{ id: "folders", folders }], [folders]);
 
   const load = useCallback(async () => {
     const requestId = ++requestIdRef.current;
@@ -545,21 +547,15 @@ function TasksWorkspace({ folders }: { folders: FolderPathNode[] }) {
               className="min-w-0 flex-1 bg-transparent text-sm outline-none placeholder:text-muted-foreground"
             />
           </label>
-          <select
-            aria-label="Folder"
-            value={filters.folderId ?? ""}
-            onChange={(event) => setFilters((current) => ({ ...current, folderId: event.target.value || null }))}
-            className="h-8 max-w-[14rem] rounded-md border border-border/70 bg-background px-2 text-sm"
-          >
-            <option value="">All folders</option>
-            {[...folderPaths.entries()]
-              .sort((a, b) => a[1].localeCompare(b[1]))
-              .map(([id, path]) => (
-                <option key={id} value={id}>
-                  {path}
-                </option>
-              ))}
-          </select>
+          <FolderPicker
+            ariaLabel="Folder"
+            size="sm"
+            groups={folderGroups}
+            value={filters.folderId}
+            onChange={(folderId) => setFilters((current) => ({ ...current, folderId }))}
+            rootOption={{ label: "All folders" }}
+            className="w-auto max-w-[14rem]"
+          />
           {ok && ok.tags.length > 0 ? (
             <select
               aria-label="Tag"

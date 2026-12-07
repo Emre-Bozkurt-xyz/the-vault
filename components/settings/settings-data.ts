@@ -46,6 +46,7 @@ export type SettingsData = {
     defaults: Record<string, unknown>;
     values: Record<string, unknown>;
   }>;
-  folderOptions: Array<{ id: string; path: string }>;
+  /** The user's own folders, as tree nodes for the folder picker. */
+  folderOptions: Array<{ id: string; name: string; parentId: string | null; path: string }>;
   documentOptions: Array<{ id: string; title: string }>;
 };

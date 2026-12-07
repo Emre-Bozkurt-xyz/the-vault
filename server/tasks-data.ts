@@ -44,6 +44,23 @@ import { getUserExtensionSetting, upsertUserExtensionSettings } from "@/server/u
 
 type Executor = Pick<typeof db, "select" | "delete" | "insert" | "execute">;
 
+/**
+ * The documents task listings draw from: the user's own, not in the Bin, and
+ * not a dot document (`isHiddenDocumentTitle` in lib/folder-paths.ts; a
+ * folder's `.template`, docs/31_FOLDER_TEMPLATES_PLAN.md), so a `- [ ]` in a
+ * template is not a task. Applied when listing, never when indexing, so
+ * renaming a document to or from a dot title needs no reindex. Every listing
+ * (agenda, Tasks page and `scope=all` blocks, Done view, agent `listTasks`)
+ * filters through this; the live overlay (`mergeLiveTasks`) mirrors it.
+ */
+function listedTaskDocument(userId: string) {
+  return and(
+    eq(documents.ownerId, userId),
+    isNull(documents.deletedAt),
+    sql`ltrim(${documents.title}) not like '.%'`,
+  );
+}
+
 /** Documents reindexed per query batch, bounding how much Markdown is loaded at once. */
 const reindexBatchSize = 25;
 
@@ -246,7 +263,7 @@ export async function listAgendaTasks(
   through: string,
   inboxDocumentId: string | null = null,
 ): Promise<TaskAgenda> {
-  const owned = and(eq(documents.ownerId, userId), isNull(documents.deletedAt));
+  const owned = listedTaskDocument(userId);
   const ownedOpen = and(owned, inArray(documentTasks.status, ["open", "in_progress"]));
   const doneToday = and(owned, eq(documentTasks.status, "done"), eq(documentTasks.doneDay, today));
   const dated = or(
@@ -550,7 +567,7 @@ export async function listAgentTasks(userId: string, input: {
 }) {
   if (input.folderIds?.length === 0) return [];
   await ensureTaskIndexFresh(userId);
-  const conditions = [eq(documents.ownerId, userId), isNull(documents.deletedAt)];
+  const conditions = [listedTaskDocument(userId)];
   conditions.push(inArray(documentTasks.status, input.includeDone ? ["open", "in_progress", "done"] : ["open", "in_progress"]));
   if (input.from) conditions.push(gte(documentTasks.dueDay, input.from));
   if (input.to) conditions.push(lte(documentTasks.dueDay, input.to));
@@ -813,8 +830,7 @@ export async function listCompletedTasks(userId: string, since: string): Promise
     .innerJoin(documents, eq(documents.id, documentTasks.documentId))
     .where(
       and(
-        eq(documents.ownerId, userId),
-        isNull(documents.deletedAt),
+        listedTaskDocument(userId),
         eq(documentTasks.status, "done"),
         gte(documentTasks.doneDay, since),
       ),
@@ -899,7 +915,7 @@ const pageTaskLimit = 2000;
  * Personal scope, like the agenda.
  */
 export async function listTaskPageData(userId: string, today: string): Promise<TaskPageData> {
-  const owned = and(eq(documents.ownerId, userId), isNull(documents.deletedAt));
+  const owned = listedTaskDocument(userId);
 
   const rows = await db
     .select({

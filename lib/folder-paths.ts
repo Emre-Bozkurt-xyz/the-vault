@@ -209,7 +209,8 @@ export function collectFolderSubtreeIds(
  * A folder whose name starts with "." is hidden, as on a Unix filesystem: it
  * stays in the Files panel and in the Search panel, but its documents are left
  * out of the quick surfaces (Recent on the new tab page, the new tab search,
- * the command palette's search). Meant for folders agents write to often, such
+ * the command palette's search; {@link withoutHiddenDocuments}). Meant for
+ * folders agents write to often, such
  * as a `.kb` knowledge base, so their edits do not crowd out the user's own.
  */
 export function isHiddenFolderName(name: string): boolean {
@@ -243,17 +244,29 @@ export function collectHiddenFolderIds(folders: FolderPathNode[]): Set<string> {
   return hidden;
 }
 
-/** Drops the documents filed in a hidden folder (see {@link isHiddenFolderName}). */
-export function withoutHiddenFolderDocuments<
-  TDocument extends { folderId?: string | null },
+/**
+ * A document whose title starts with "." is hidden the same way, wherever it
+ * is filed: a folder's `.template` (docs/31_FOLDER_TEMPLATES_PLAN.md) is the
+ * case in point. It is also left out of task listings, so a `- [ ]` in a
+ * template is not a task.
+ */
+export function isHiddenDocumentTitle(title: string): boolean {
+  return title.trimStart().startsWith(".");
+}
+
+/**
+ * Drops the documents a quick surface leaves out: those filed in a hidden
+ * folder (see {@link isHiddenFolderName}) and those with a hidden title (see
+ * {@link isHiddenDocumentTitle}).
+ */
+export function withoutHiddenDocuments<
+  TDocument extends { title: string; folderId?: string | null },
 >(folders: FolderPathNode[], documents: readonly TDocument[]): TDocument[] {
   const hidden = collectHiddenFolderIds(folders);
 
-  if (hidden.size === 0) {
-    return [...documents];
-  }
-
   return documents.filter(
-    (document) => !document.folderId || !hidden.has(document.folderId),
+    (document) =>
+      !isHiddenDocumentTitle(document.title) &&
+      (!document.folderId || !hidden.has(document.folderId)),
   );
 }

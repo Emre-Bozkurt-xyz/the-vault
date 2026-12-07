@@ -42,10 +42,18 @@ import {
   contentSearchIsEmpty,
 } from "@/lib/content-search-query";
 import { normalizeTagSlug, parseDocumentAppearance } from "@/lib/content-metadata";
-import { fillTemplate, findBuiltInTemplate } from "@/lib/document-templates";
+import { findBuiltInTemplate } from "@/lib/document-templates";
+import { FOLDER_TEMPLATE_TITLE } from "@/lib/folder-templates";
+import {
+  editorPosition,
+  isLocalTimestamp,
+  LOCAL_TIMESTAMP_PATTERN,
+  localTimestampOf,
+  type MacroResult,
+} from "@/lib/template-macros";
 import { slugify } from "@/lib/slug";
 import { buildWikiLinkResolutionMap } from "@/lib/wiki-links";
-import { requireActiveUser } from "@/server/authz";
+import { requireActiveUser, type ActiveUser } from "@/server/authz";
 import { reconcileDocumentAssetLinks } from "@/server/assets";
 import { syncDocumentMetadata } from "@/server/content-metadata";
 import { getDocumentContentStats } from "@/server/content-interactions";
@@ -61,6 +69,11 @@ import {
   restoreArchivedDocumentForUser,
 } from "@/server/documents-data";
 import { notifyCollabAccessChanged } from "@/server/collab-access-events";
+import {
+  fillFolderTemplateMacros,
+  findOwnFolderTemplateForUser,
+  resolveFolderTemplateForUser,
+} from "@/server/folder-templates-data";
 import {
   publishDocumentSaved,
   publishDocumentVisibilityChanged,
@@ -153,28 +166,66 @@ export async function createDocumentAction() {
 }
 
 /**
+ * The creator's wall clock, `YYYY-MM-DDTHH:mm:ss` with no zone (the server's
+ * clock is not theirs): template macros are filled from its components.
+ */
+const localTimestampSchema = z
+  .string()
+  .regex(LOCAL_TIMESTAMP_PATTERN)
+  .refine(isLocalTimestamp, "Not a real date and time");
+
+/**
+ * Fills a template's macros for a document `user` is making: `{{folder}}` and
+ * `{{folderPath}}` from the folder it is actually filed in, as the user sees
+ * it; `{{author}}` is their nickname, else their username, else empty.
+ */
+async function fillTemplateForCreator(
+  markdown: string,
+  input: {
+    user: Pick<ActiveUser, "id" | "nickname" | "username">;
+    title: string;
+    folderId: string | null;
+    now: string;
+  },
+): Promise<MacroResult> {
+  return fillFolderTemplateMacros(markdown, {
+    userId: input.user.id,
+    // Never the email: this is written into document text, which may be shared.
+    author: input.user.nickname ?? input.user.username ?? "",
+    title: input.title,
+    folderId: input.folderId,
+    now: input.now,
+  });
+}
+
+/**
  * The New document dialog: a document from a built-in template (`blank`,
  * `meeting`, …) or from one of the user's own template documents
- * (`doc:<id>`, any document they can read), with its placeholders filled in
- * the creator's local time (passed in, since the server's clock isn't theirs).
- * Filed in `folderId` when they may add to it, else at the root.
+ * (`doc:<id>`, any document they can read), with its macros filled in the
+ * creator's local time (`now`, passed in). Filed in `folderId` when they may
+ * add to it, else at the root. `caret` is where the template's `{{cursor}}`
+ * was, in the editor's terms, for the dialog to hand to the editor.
  */
 export async function createDocumentFromTemplateAction(
   input: unknown,
-): Promise<{ id: string; title: string; folderId: string | null; updatedAt: string } | null> {
+): Promise<{
+  id: string;
+  title: string;
+  folderId: string | null;
+  updatedAt: string;
+  caret: { offset: number; length: number } | null;
+} | null> {
   const user = await requireActiveUser();
   const parsed = z
     .object({
       title: z.string().trim().max(200),
       folderId: documentIdSchema.nullable(),
       template: z.string().min(1).max(80),
-      date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
-      time: z.string().regex(/^\d{2}:\d{2}$/),
-      weekday: z.string().max(20),
+      now: localTimestampSchema,
     })
     .safeParse(input);
   if (!parsed.success) return null;
-  const { template, date, time, weekday } = parsed.data;
+  const { template, now } = parsed.data;
   const title = parsed.data.title || "Untitled document";
 
   let markdown: string;
@@ -198,12 +249,14 @@ export async function createDocumentFromTemplateAction(
     parsed.data.folderId && (await canEditFolderContents(user.id, parsed.data.folderId))
       ? parsed.data.folderId
       : null;
-  const created = await createDocumentForUser(user.id, {
-    title,
+  const filled = await fillTemplateForCreator(markdown, { user, title, folderId, now });
+  const created = await createDocumentForUser(user.id, { title, folderId, markdown: filled.text });
+  return {
+    ...created,
     folderId,
-    markdown: fillTemplate(markdown, { title, date, time, weekday }),
-  });
-  return { ...created, folderId, updatedAt: new Date().toISOString() };
+    updatedAt: new Date().toISOString(),
+    caret: filled.cursor === null ? null : editorPosition(filled.text, filled.cursor),
+  };
 }
 
 /**
@@ -256,26 +309,85 @@ export async function duplicateDocumentAction(
 }
 
 /**
- * A new, empty document named by a `[[link]]` being written (the link
- * completion's "Create “…”"). Filed beside the linking document when the user
- * may add to that folder, else at the root. Returns what the editor needs to
+ * A new document named by a `[[link]]` being written (the link completion's
+ * "Create “…”"). Filed beside the linking document when the user may add to
+ * that folder, else at the root. It starts from the folder's template (the
+ * nearest `.template` the user can read, docs/31_FOLDER_TEMPLATES_PLAN.md),
+ * its macros filled with the link's title and the creator's local time (`now`;
+ * a client that sends none gets the server's clock). Nothing opens the new
+ * document, so a `{{cursor}}` is just dropped. Returns what the editor needs to
  * resolve the link at once.
  */
 export async function createDocumentFromLinkAction(
   input: unknown,
-): Promise<{ id: string; title: string; folderId: string | null; updatedAt: string } | null> {
+): Promise<{
+  id: string;
+  title: string;
+  folderId: string | null;
+  updatedAt: string;
+  markdown: string;
+} | null> {
   const user = await requireActiveUser();
   const parsed = z
-    .object({ title: z.string().trim().min(1).max(200), folderId: documentIdSchema.nullable() })
+    .object({
+      title: z.string().trim().min(1).max(200),
+      folderId: documentIdSchema.nullable(),
+      now: localTimestampSchema.optional(),
+    })
     .safeParse(input);
   if (!parsed.success) return null;
+  const { title } = parsed.data;
 
   const folderId =
     parsed.data.folderId && (await canEditFolderContents(user.id, parsed.data.folderId))
       ? parsed.data.folderId
       : null;
-  const created = await createDocumentForUser(user.id, { title: parsed.data.title, folderId, markdown: "" });
-  return { ...created, folderId, updatedAt: new Date().toISOString() };
+  const template = folderId ? await resolveFolderTemplateForUser(user.id, folderId) : null;
+  const markdown = template
+    ? (
+        await fillTemplateForCreator(template.markdown, {
+          user,
+          title,
+          folderId,
+          now: parsed.data.now ?? localTimestampOf(new Date()),
+        })
+      ).text
+    : "";
+  const created = await createDocumentForUser(user.id, { title, folderId, markdown });
+  return { ...created, folderId, updatedAt: new Date().toISOString(), markdown };
+}
+
+/**
+ * "Edit folder template" in a folder's menu: the `.template` filed directly in
+ * that folder (not one it inherits), created empty first when there is none.
+ * Needs the right to add documents to the folder; null otherwise.
+ */
+export async function openFolderTemplateAction(
+  input: unknown,
+): Promise<{
+  id: string;
+  title: string;
+  folderId: string;
+  updatedAt: string;
+  created: boolean;
+} | null> {
+  const user = await requireActiveUser();
+  const parsed = z.object({ folderId: documentIdSchema }).safeParse(input);
+  if (!parsed.success) return null;
+  const { folderId } = parsed.data;
+  if (!(await canEditFolderContents(user.id, folderId))) return null;
+
+  const existing = await findOwnFolderTemplateForUser(user.id, folderId);
+  if (existing) {
+    return { ...existing, folderId, updatedAt: new Date().toISOString(), created: false };
+  }
+
+  const created = await createDocumentForUser(user.id, {
+    title: FOLDER_TEMPLATE_TITLE,
+    folderId,
+    markdown: "",
+  });
+  return { ...created, folderId, updatedAt: new Date().toISOString(), created: true };
 }
 
 export async function createDocumentInFolderAction(formData: FormData) {

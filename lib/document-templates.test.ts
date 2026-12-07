@@ -5,17 +5,28 @@ import {
   fillTemplate,
   findBuiltInTemplate,
   isTemplatesFolderName,
-  localTemplateValues,
+  localTemplateContext,
 } from "@/lib/document-templates";
 
 describe("document templates", () => {
-  const values = localTemplateValues(new Date(2026, 10, 24, 9, 5), "Standup");
+  const context = localTemplateContext(new Date(2026, 10, 24, 9, 5), "Standup");
 
   it("fills placeholders in the creator's local time", () => {
-    expect(values).toEqual({ title: "Standup", date: "2026-11-24", time: "09:05", weekday: "Tuesday" });
-    expect(fillTemplate("# {{title}} — {{ weekday }} {{date}} {{time}} {{other}}", values)).toBe(
+    expect(context).toEqual({
+      now: { year: 2026, month: 11, day: 24, hour: 9, minute: 5, second: 0 },
+      title: "Standup",
+      folder: "",
+      folderPath: "",
+      author: "",
+    });
+    expect(fillTemplate("# {{title}} — {{ weekday }} {{date}} {{time}} {{other}}{{cursor}}", context)).toBe(
       "# Standup — Tuesday 2026-11-24 09:05 {{other}}",
     );
+  });
+
+  it("fills the built-in suggested titles", () => {
+    expect(fillTemplate(findBuiltInTemplate("journal")!.defaultTitle, context)).toBe("Tuesday 2026-11-24");
+    expect(fillTemplate(findBuiltInTemplate("sprint")!.defaultTitle, context)).toBe("Sprint 2026-11-24");
   });
 
   it("has unique ids and a blank first", () => {

@@ -127,7 +127,7 @@ distinguishable. Folder arguments everywhere accept an id or a path
 | `search_documents` | Multi-term AND over title + folder path + body (quoted phrases), ranked, returns 1-based hit lines; `folder` filter; pure ranking in `lib/mcp/workspace-index.ts` (in-memory, not `listPublicDocuments`) |
 | `get_outline` / `read_document` | Add path, tags, `lineCount`, heading line numbers, and the returned slice's `lines` range |
 | `list_deleted_documents` | Bin listing to pair with `restore_document` |
-| `create_document` | Optional `folder` (needs folder edit rights; inherited tags synced) |
+| `create_document` | Optional `folder` (needs folder edit rights; inherited tags synced). 2026-12-06 (docs/31): with `markdown` omitted the body is the folder's `.template`, filled; with it supplied the text is kept; either way the result names a readable template (`template: {id, path}`, `note`). Optional `now` (`YYYY-MM-DDTHH:mm:ss`) for the date macros |
 | `move_document` / `create_folder` | Filing and folder creation via `server/folders-data.ts` (`moveDocumentToFolderForUser`, `createFolderForUser`), shared with the sidebar actions |
 | `list_extension_actions` | Also returns `disabledExtensions` (installed, off, with their action ids) so an agent can ask the user to enable one |
 | `get_context` | 2026-12-06 (docs/30): the caller's `.kb` knowledge base in one call: README, Index and the notes most relevant to a `task` |

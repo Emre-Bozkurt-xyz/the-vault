@@ -172,7 +172,7 @@ test.describe("media library", () => {
       await page.getByRole("menuitem", { name: /^Move to…/ }).click();
       const move = page.getByRole("dialog");
       await expect(move.getByRole("heading", { name: "Move 1 item" })).toBeVisible();
-      await move.getByRole("button", { name: folderName, exact: true }).click();
+      await move.getByRole("treeitem", { name: folderName, exact: true }).click();
       await move.getByRole("button", { name: "Move here" }).click();
       await expect(move).toBeHidden();
       await expect(item(page, renamed)).toBeHidden();

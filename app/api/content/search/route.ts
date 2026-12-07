@@ -5,7 +5,7 @@ import {
   parseContentSearchQuery,
 } from "@/lib/content-search-query";
 import { parseDocumentMetadata } from "@/lib/content-metadata";
-import { withoutHiddenFolderDocuments } from "@/lib/folder-paths";
+import { withoutHiddenDocuments } from "@/lib/folder-paths";
 import { listAssetsForUser } from "@/server/assets";
 import {
   listPublicDocuments,
@@ -34,10 +34,11 @@ export async function GET(request: Request) {
       listAssetsForUser(user.id),
       listPublishedOfficialDocs(),
     ]);
-  // The palette is a quick surface: documents in hidden (dot) folders stay out
-  // of it. The Files and Search panels still list them.
-  const owned = withoutHiddenFolderDocuments(folders, ownedRows);
-  const shared = withoutHiddenFolderDocuments(folders, sharedRows);
+  // The palette is a quick surface: documents in hidden (dot) folders, and dot
+  // documents such as a folder's `.template`, stay out of it. The Files and
+  // Search panels still list them.
+  const owned = withoutHiddenDocuments(folders, ownedRows);
+  const shared = withoutHiddenDocuments(folders, sharedRows);
 
   const ownedResults = owned.map((document) => {
     const metadata = parseDocumentMetadata(document.markdown);

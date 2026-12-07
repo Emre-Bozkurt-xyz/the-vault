@@ -9,6 +9,7 @@ import {
 } from "@/components/settings/PreferenceSettingsSections";
 import { useServerSyncedState } from "@/components/settings/use-server-synced-state";
 import { Button } from "@/components/ui/button";
+import { FolderPicker } from "@/components/workspace/FolderPicker";
 import { Input } from "@/components/ui/input";
 import type {
   ExtensionSettingsField,
@@ -27,7 +28,7 @@ type ExtensionSettingsPageProps = {
   values: Record<string, unknown>;
   defaults: Record<string, unknown>;
   /** The user's own folders, for `folder` fields. Empty when none are declared. */
-  folderOptions: Array<{ id: string; path: string }>;
+  folderOptions: Array<{ id: string; name: string; parentId: string | null; path: string }>;
   documentOptions: Array<{ id: string; title: string }>;
 };
 
@@ -166,7 +167,7 @@ function FieldControl({
 }: {
   field: ExtensionSettingsField;
   value: unknown;
-  folderOptions: Array<{ id: string; path: string }>;
+  folderOptions: Array<{ id: string; name: string; parentId: string | null; path: string }>;
   documentOptions: Array<{ id: string; title: string }>;
   onChange: (value: unknown) => void;
 }) {
@@ -200,24 +201,28 @@ function FieldControl({
         />
       );
     case "folder": {
-      const selected = typeof value === "string" ? value : "";
+      const selected = typeof value === "string" && value ? value : null;
       // A chosen folder that has since been deleted is kept visible rather than
       // silently shown as the empty option — the stored value is still that id,
       // and the server falls back from it wherever it is used.
       const missing =
-        selected && !folderOptions.some((option) => option.id === selected);
+        selected !== null && !folderOptions.some((option) => option.id === selected);
 
       return (
-        <SelectControl
-          value={selected}
-          options={[
-            ["", field.emptyLabel],
-            ...(missing ? ([[selected, "Unavailable folder"]] as [string, string][]) : []),
-            ...folderOptions.map(
-              (option) => [option.id, option.path] as [string, string],
-            ),
+        <FolderPicker
+          ariaLabel={field.label}
+          className="w-56 max-w-full"
+          groups={[
+            {
+              id: "own",
+              folders: missing
+                ? [{ id: selected, name: "Unavailable folder", parentId: null }, ...folderOptions]
+                : folderOptions,
+            },
           ]}
-          onChange={(next) => onChange(next || null)}
+          value={selected}
+          onChange={onChange}
+          rootOption={{ label: field.emptyLabel }}
         />
       );
     }

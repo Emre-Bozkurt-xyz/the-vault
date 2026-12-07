@@ -13,6 +13,7 @@
  * after the next store, so writes through them resolve the same way.
  */
 
+import { isHiddenDocumentTitle } from "@/lib/folder-paths";
 import type { ParsedTask, TaskPriority, TaskStatus } from "@/lib/tasks/parse";
 
 export type LiveDocumentTasks = {
@@ -127,11 +128,16 @@ export function mergeLiveTasks<T extends { documentId: string }>(
   const replaced = new Set(documents.map((document) => document.documentId));
   return [
     ...rows.filter((row) => !replaced.has(row.documentId)),
-    ...documents.flatMap((document) =>
-      document.tasks
-        .filter((task) => options.include(task, document))
-        .map((task) => options.build(task, document)),
-    ),
+    // A dot document (a folder's `.template`) lists no tasks, as on the
+    // server (`listedTaskDocument` in server/tasks-data.ts); its live title
+    // wins, so renaming one to or from a dot title shows at once.
+    ...documents
+      .filter((document) => !isHiddenDocumentTitle(document.title))
+      .flatMap((document) =>
+        document.tasks
+          .filter((task) => options.include(task, document))
+          .map((task) => options.build(task, document)),
+      ),
   ];
 }
 

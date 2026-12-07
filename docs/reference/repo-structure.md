@@ -188,6 +188,7 @@ Add notes as real files appear:
 | `components/workspace/command-ranking.ts` | Pure relevance ranker (`rankCommands`) for the command palette's `/` command mode: tiered scoring (exact slug > slug prefix > label prefix > word-boundary > substring > group/keyword) with a whole-query prefix bonus; unit-tested, no React imports |
 | `components/embed/EmbedThemeSync.tsx` | Client component mounted on `/embed/editor/[docId]`; applies a validated `?theme=` query param through the existing `useVaultTheme().setTheme` so the embed matches Den's chrome |
 | `components/ui/` | shadcn/ui components |
+| `components/workspace/FolderPicker.tsx`, `MoveDocumentDialog.tsx`, `lib/folder-picker.ts`, `lib/fuzzy-match.ts` | The shared folder picker (search box over a mini tree, fuzzy search), the Files panel's "Move to…" dialog, and their pure model and matcher |
 | `db/` | Database client/schema/migrations |
 | `db/index.ts` | Drizzle/Postgres client |
 | `db/schema.ts` | Auth, document, permission, collaboration, friend, official docs, uploaded asset, document extension state, user settings, metadata/tag, and public interaction schema |

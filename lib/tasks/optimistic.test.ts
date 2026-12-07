@@ -81,6 +81,19 @@ describe("mergeLiveTasks", () => {
     expect(merged).toEqual(rows);
   });
 
+  it("lists no tasks from an open dot document, even when the server still has its old rows", () => {
+    const rows = [
+      { documentId: "open", text: "listed before the rename" },
+      { documentId: "elsewhere", text: "kept" },
+    ];
+    const merged = mergeLiveTasks(rows, new Map([["open", { ...live, title: ".template" }]]), {
+      ownedOnly: true,
+      include: () => true,
+      build: (task, document) => ({ documentId: document.documentId, text: task.text }),
+    });
+    expect(merged).toEqual([{ documentId: "elsewhere", text: "kept" }]);
+  });
+
   it("matches the agenda query's rules", () => {
     const context = { documentId: "doc", today, through: "2026-10-22", inboxDocumentId: "inbox" };
     expect(inAgenda({ status: "open", dueDay: "2026-10-22", doneDay: null }, context)).toBe(true);

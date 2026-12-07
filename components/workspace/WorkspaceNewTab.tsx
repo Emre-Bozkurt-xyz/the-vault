@@ -7,7 +7,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { HomeTodayTasks } from "@/components/tasks/HomeTodayTasks";
 import { Button } from "@/components/ui/button";
-import { withoutHiddenFolderDocuments } from "@/lib/folder-paths";
+import { withoutHiddenDocuments } from "@/lib/folder-paths";
 import { formatShortDate } from "@/lib/format";
 import { createDocumentAction } from "@/server/documents";
 import { hasNewDocumentDialog, openNewDocumentDialog } from "@/lib/new-document-events";
@@ -30,7 +30,8 @@ const recentLimit = 8;
  * The live file tree's documents when the workspace chrome has the tree
  * cached (docs/29_LIVE_UPDATES_PLAN.md §2.5), so Recent follows renames and
  * other tabs' changes; null outside it. Reads the cache only, never fetches.
- * Documents in hidden (dot) folders are left out, as in the server's props.
+ * Documents in hidden (dot) folders and dot documents are left out, as in the
+ * server's props.
  */
 function useLiveDocuments(): WorkspaceDocumentItem[] | null {
   const queryClient = useQueryClient();
@@ -42,7 +43,7 @@ function useLiveDocuments(): WorkspaceDocumentItem[] | null {
   return useMemo(() => {
     if (!tree) return null;
     const lists = deriveWorkspaceTreeLists(tree);
-    return withoutHiddenFolderDocuments(
+    return withoutHiddenDocuments(
       [...lists.folders, ...lists.sharedFolders],
       [...lists.owned, ...lists.shared],
     );

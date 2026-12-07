@@ -25,6 +25,7 @@ import {
   FolderPlus,
   FolderX,
   Globe2,
+  LayoutTemplate,
   Link2,
   MoreHorizontal,
   Pencil,
@@ -41,12 +42,7 @@ import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
-  DropdownMenuRadioGroup,
-  DropdownMenuRadioItem,
   DropdownMenuSeparator,
-  DropdownMenuSub,
-  DropdownMenuSubContent,
-  DropdownMenuSubTrigger,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { useContextMenu } from "@/components/ui/use-context-menu";
@@ -56,6 +52,7 @@ import {
   setConfirmMoveToBin,
   useConfirmMoveToBin,
 } from "@/components/workspace/move-to-bin-preference";
+import { MoveDocumentDialog } from "@/components/workspace/MoveDocumentDialog";
 import {
   SidePanel,
   SidePanelAction,
@@ -69,6 +66,7 @@ import {
   archiveDocumentAction,
   createDocumentInFolderAction,
   duplicateDocumentAction,
+  openFolderTemplateAction,
   restoreArchivedDocumentAction,
   saveDocumentTitleAction,
 } from "@/server/documents";
@@ -122,12 +120,11 @@ type DragPayload =
  */
 type DocActions = {
   renamingId: string | null;
-  /** The user's own folders, as "Parent / Child" paths, for "Move to". */
-  moveTargets: { id: string; label: string }[];
   onStartRename: (id: string) => void;
   onCancelRename: () => void;
   onRename: (doc: WorkspaceDocumentItem, title: string) => void;
-  onMove: (documentId: string, folderId: string | null) => void;
+  /** Opens the browser's one "Move to…" dialog for this document. */
+  onRequestMove: (doc: WorkspaceDocumentItem) => void;
   onRequestArchive: (doc: WorkspaceDocumentItem) => void;
   pinnedIds: ReadonlySet<string>;
   onTogglePin: (doc: WorkspaceDocumentItem) => void;
@@ -163,6 +160,9 @@ export function WorkspaceFileBrowser({
   );
   const [pendingArchive, setPendingArchive] =
     useState<WorkspaceDocumentItem | null>(null);
+  const [pendingMove, setPendingMove] = useState<WorkspaceDocumentItem | null>(
+    null,
+  );
   const confirmMoveToBin = useConfirmMoveToBin();
   const router = useRouter();
   // The folder whose settings dialog is open, plus which tab it opened on —
@@ -209,25 +209,6 @@ export function WorkspaceFileBrowser({
       else map.set(key, [folder]);
     }
     return map;
-  }, [folders]);
-
-  const moveTargets = useMemo(() => {
-    const byId = new Map(folders.map((folder) => [folder.id, folder]));
-    const pathOf = (folder: WorkspaceFolderItem) => {
-      const names = [folder.name];
-      const seen = new Set([folder.id]);
-      let parent = folder.parentId ? byId.get(folder.parentId) : undefined;
-      while (parent && !seen.has(parent.id)) {
-        names.unshift(parent.name);
-        seen.add(parent.id);
-        parent = parent.parentId ? byId.get(parent.parentId) : undefined;
-      }
-      return names.join(" / ");
-    };
-
-    return folders
-      .map((folder) => ({ id: folder.id, label: pathOf(folder) }))
-      .sort((a, b) => a.label.localeCompare(b.label));
   }, [folders]);
 
   const sharedFolderIds = useMemo(
@@ -359,6 +340,32 @@ export function WorkspaceFileBrowser({
     }, createDocumentInFolderAction);
   }
 
+  // "Edit folder template": open the folder's own `.template`, made empty
+  // first when it has none (docs/31_FOLDER_TEMPLATES_PLAN.md).
+  function editFolderTemplate(folderId: string) {
+    void openFolderTemplateAction({ folderId })
+      .catch(() => null)
+      .then((result) => {
+        if (!result) {
+          showWorkspaceToast({ message: "Couldn't open the folder template.", tone: "error" });
+          return;
+        }
+        const href = `/docs/${result.id}`;
+        if (result.created) {
+          dispatchWorkspaceDocumentChanged({
+            id: result.id,
+            title: result.title,
+            href,
+            folderId: result.folderId,
+            role: "owner",
+            visibility: "private",
+            updatedAt: result.updatedAt,
+          });
+        }
+        router.push(href);
+      });
+  }
+
   function renameDoc(doc: WorkspaceDocumentItem, name: string) {
     setRenamingId(null);
     const title = name.trim();
@@ -443,14 +450,13 @@ export function WorkspaceFileBrowser({
 
   const docActions: DocActions = {
     renamingId,
-    moveTargets,
     pinnedIds,
     onTogglePin: togglePin,
     onDuplicate: duplicateDoc,
     onStartRename: setRenamingId,
     onCancelRename: () => setRenamingId(null),
     onRename: renameDoc,
-    onMove: moveDoc,
+    onRequestMove: setPendingMove,
     onRequestArchive: (doc) => {
       if (confirmMoveToBin) {
         setPendingArchive(doc);
@@ -597,6 +603,7 @@ export function WorkspaceFileBrowser({
                     setFolderSettings({ folder, section })
                   }
                   onNewDoc={newDocInFolder}
+                  onEditTemplate={editFolderTemplate}
                   onExpand={expandFolder}
                   onDropOn={handleDropOn}
                 />
@@ -623,6 +630,7 @@ export function WorkspaceFileBrowser({
             setDropTarget={setDropTarget}
             onToggle={toggleFolder}
             onNewDoc={newDocInFolder}
+            onEditTemplate={editFolderTemplate}
             onDropOn={handleDropOn}
             activeHref={activeHref}
           />
@@ -701,6 +709,13 @@ export function WorkspaceFileBrowser({
           initialSection={folderSettings?.section ?? "tags"}
           onClose={() => setFolderSettings(null)}
         />
+
+        <MoveDocumentDialog
+          doc={pendingMove}
+          folders={folders}
+          onClose={() => setPendingMove(null)}
+          onMove={moveDoc}
+        />
       </SidePanel>
     </DocActionsContext.Provider>
   );
@@ -727,6 +742,7 @@ function FolderNode({
   onRequestDelete,
   onRequestSettings,
   onNewDoc,
+  onEditTemplate,
   onExpand,
   onDropOn,
 }: {
@@ -753,6 +769,7 @@ function FolderNode({
     section: "tags" | "sharing",
   ) => void;
   onNewDoc: (folderId: string | null) => void;
+  onEditTemplate: (folderId: string) => void;
   onExpand: (id: string) => void;
   onDropOn: (target: string | null, payload: DragPayload) => void;
 }) {
@@ -875,6 +892,10 @@ function FolderNode({
               <SlidersHorizontal className="size-4" />
               Folder settings…
             </DropdownMenuItem>
+            <DropdownMenuItem onClick={() => onEditTemplate(folder.id)}>
+              <LayoutTemplate className="size-4" />
+              Edit folder template
+            </DropdownMenuItem>
             <DropdownMenuSeparator />
             <DropdownMenuItem
               variant="destructive"
@@ -924,6 +945,7 @@ function FolderNode({
               onRequestDelete={onRequestDelete}
               onRequestSettings={onRequestSettings}
               onNewDoc={onNewDoc}
+              onEditTemplate={onEditTemplate}
               onExpand={onExpand}
               onDropOn={onDropOn}
             />
@@ -1057,33 +1079,10 @@ function DocRow({
             </DropdownMenuItem>
           ) : null}
           {isOwner && actions ? (
-            <DropdownMenuSub>
-              <DropdownMenuSubTrigger>
-                <FolderInput className="size-4" />
-                Move to
-              </DropdownMenuSubTrigger>
-              <DropdownMenuSubContent className="max-w-72">
-                <DropdownMenuRadioGroup
-                  value={doc.folderId ?? ROOT}
-                  onValueChange={(value) =>
-                    actions.onMove(doc.id, value === ROOT ? null : value)
-                  }
-                >
-                  <DropdownMenuRadioItem value={ROOT}>
-                    No folder
-                  </DropdownMenuRadioItem>
-                  {actions.moveTargets.map((target) => (
-                    <DropdownMenuRadioItem
-                      key={target.id}
-                      value={target.id}
-                      title={target.label}
-                    >
-                      <span className="truncate">{target.label}</span>
-                    </DropdownMenuRadioItem>
-                  ))}
-                </DropdownMenuRadioGroup>
-              </DropdownMenuSubContent>
-            </DropdownMenuSub>
+            <DropdownMenuItem onClick={() => actions.onRequestMove(doc)}>
+              <FolderInput className="size-4" />
+              Move to…
+            </DropdownMenuItem>
           ) : null}
           <DropdownMenuItem
             onClick={() =>
@@ -1468,6 +1467,7 @@ function SharedSection({
   setDropTarget,
   onToggle,
   onNewDoc,
+  onEditTemplate,
   onDropOn,
   activeHref,
 }: {
@@ -1479,6 +1479,7 @@ function SharedSection({
   setDropTarget: (id: string | null) => void;
   onToggle: (id: string) => void;
   onNewDoc: (folderId: string | null) => void;
+  onEditTemplate: (folderId: string) => void;
   onDropOn: (target: string | null, payload: DragPayload) => void;
   activeHref?: string;
 }) {
@@ -1613,6 +1614,7 @@ function SharedSection({
                     setDropTarget={setDropTarget}
                     onToggle={onToggle}
                     onNewDoc={onNewDoc}
+                    onEditTemplate={onEditTemplate}
                     onDropOn={onDropOn}
                     activeHref={activeHref}
                   />
@@ -1645,6 +1647,7 @@ function SharedFolderNode({
   setDropTarget,
   onToggle,
   onNewDoc,
+  onEditTemplate,
   onDropOn,
   activeHref,
 }: {
@@ -1657,6 +1660,7 @@ function SharedFolderNode({
   setDropTarget: (id: string | null) => void;
   onToggle: (id: string) => void;
   onNewDoc: (folderId: string | null) => void;
+  onEditTemplate: (folderId: string) => void;
   onDropOn: (target: string | null, payload: DragPayload) => void;
   activeHref?: string;
 }) {
@@ -1665,10 +1669,13 @@ function SharedFolderNode({
   const docs = docsByFolder.get(folder.id) ?? [];
   const editable = folder.role === "editor";
   const isDropTarget = dropTarget === folder.id;
+  const { triggerRef, rootProps, contentProps, onContextMenu } =
+    useContextMenu();
 
   const node = (
     <div className={cn("rounded-[5px]", isDropTarget && "bg-primary/10 ring-1 ring-primary/30")}>
       <div
+        onContextMenu={editable ? onContextMenu : undefined}
         style={{ paddingLeft: depth * 12 + 4 }}
         className="group flex min-w-0 items-center gap-1 rounded-[5px] py-1.5 pr-1 text-sm text-foreground/90 transition hover:bg-sidebar-accent"
       >
@@ -1691,16 +1698,28 @@ function SharedFolderNode({
           <span className="min-w-0 flex-1 truncate">{folder.name}</span>
         </button>
 
+        {/* Editors manage a shared folder's contents, not its structure: the
+            menu offers what adds to it, nothing that renames or shares it. */}
         {editable ? (
-          <button
-            type="button"
-            title="New document"
-            aria-label="New document in folder"
-            onClick={() => onNewDoc(folder.id)}
-            className="flex size-6 shrink-0 items-center justify-center rounded text-muted-foreground opacity-0 transition hover:bg-muted/70 hover:text-foreground focus:opacity-100 group-hover:opacity-100"
-          >
-            <FilePlus2 className="size-4" />
-          </button>
+          <DropdownMenu {...rootProps}>
+            <DropdownMenuTrigger
+              ref={triggerRef}
+              className={rowMenuTriggerClass}
+              aria-label="Folder actions"
+            >
+              <MoreHorizontal className="size-4" />
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end" {...contentProps}>
+              <DropdownMenuItem onClick={() => onNewDoc(folder.id)}>
+                <FilePlus2 className="size-4" />
+                New document
+              </DropdownMenuItem>
+              <DropdownMenuItem onClick={() => onEditTemplate(folder.id)}>
+                <LayoutTemplate className="size-4" />
+                Edit folder template
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
         ) : null}
       </div>
 
@@ -1718,6 +1737,7 @@ function SharedFolderNode({
               setDropTarget={setDropTarget}
               onToggle={onToggle}
               onNewDoc={onNewDoc}
+              onEditTemplate={onEditTemplate}
               onDropOn={onDropOn}
               activeHref={activeHref}
             />

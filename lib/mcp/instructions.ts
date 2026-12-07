@@ -12,6 +12,7 @@ Knowledge base:
 Finding things:
 - Documents are addressed by id; every listing also gives a \`path\` (folder path + title, e.g. "Courses/CS101/Todo"). Several documents can share a title in different folders, so reason with paths, not titles alone.
 - When a request names a place ("my CS101 todo", "work notes"), start with list_folders, then search_documents or list_documents with \`folder\` set. Folder arguments take an id or a path.
+- A document named \`.template\` in a folder is that folder's template for new documents (nested folders inherit it). create_document starts from it when you omit \`markdown\`; when you supply \`markdown\` it names the template so you can read it and follow its structure.
 - search_documents is ranked: query words match whole words and word starts in title, aliases, summary, tags, folder path, headings and body, and partial matches come lower with the terms each missed. Use get_outline and read_document (by heading or line range) to read large documents in parts; both also return the document's links and backlinks.
 
 Editing:

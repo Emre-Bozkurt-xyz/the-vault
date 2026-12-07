@@ -183,7 +183,12 @@ export async function listOwnedFolderOptionsForUser(userId: string) {
   const paths = buildFolderPaths(rows);
 
   return rows
-    .map((row) => ({ id: row.id, path: paths.get(row.id) ?? row.name }))
+    .map((row) => ({
+      id: row.id,
+      name: row.name,
+      parentId: row.parentId,
+      path: paths.get(row.id) ?? row.name,
+    }))
     .sort((first, second) => first.path.localeCompare(second.path));
 }
 
