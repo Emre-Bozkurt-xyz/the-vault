@@ -88,3 +88,253 @@ test.describe("links in Live mode", () => {
     expect(await selectedText(page)).toContain("[mid link](https://example.com/mid)");
   });
 });
+
+/**
+ * Following links (2026-12-07): in Live mode a click on a rendered link opens
+ * it, wherever it is drawn (a line of text, a table, a callout, an embed),
+ * and the preview card waits for Ctrl/Cmd.
+ */
+test.describe("following links in Live mode", () => {
+  const card = ".vault-md-definition-card";
+
+  /** A target document and a source document linking to it from every context. */
+  async function seedLinked(seedDoc: (title: string, markdown: string) => Promise<string>, name: string) {
+    const target = await seedDoc(`${name} target`, "# Target\n\nThe linked page.\n");
+    const link = `[[doc:${target}|Target page]]`;
+    const source = await seedDoc(
+      `${name} source`,
+      [
+        "# Source",
+        "",
+        `Inline ${link} here.`,
+        "",
+        "Web [a site](https://example.com/site) and https://example.com/bare end.",
+        "",
+        "| Name | Where |",
+        "| --- | --- |",
+        `| ${link} | [a site](https://example.com/cell) |`,
+        "",
+        "> [!note] Callout",
+        `> In a callout: ${link}`,
+        "",
+        "Last line of plain text.",
+        "",
+      ].join("\n"),
+    );
+    return { target, source };
+  }
+
+  /** Records `window.open` calls instead of opening tabs. */
+  async function recordOpens(page: import("@playwright/test").Page) {
+    await page.evaluate(() => {
+      const opened: string[] = [];
+      (window as unknown as { __opened: string[] }).__opened = opened;
+      window.open = (url) => {
+        opened.push(String(url));
+        return null;
+      };
+    });
+    return () => page.evaluate(() => (window as unknown as { __opened: string[] }).__opened);
+  }
+
+  test("a click on a link in a line opens the document", async ({ page, seedDoc }) => {
+    const { target, source } = await seedLinked(seedDoc, "click inline");
+    await openDoc(page, source);
+    await page.locator(".cm-line .vault-cm-preview-wiki-link", { hasText: "Target page" }).first().click();
+    await page.waitForURL(`**/docs/${target}`);
+  });
+
+  test("a click on a link in a table opens the document", async ({ page, seedDoc }) => {
+    const { target, source } = await seedLinked(seedDoc, "click table");
+    await openDoc(page, source);
+    await page.locator(".vault-cm-table-rendered [data-href]", { hasText: "Target page" }).click();
+    await page.waitForURL(`**/docs/${target}`);
+  });
+
+  test("a click on a link in a callout opens the document", async ({ page, seedDoc }) => {
+    const { target, source } = await seedLinked(seedDoc, "click callout");
+    await openDoc(page, source);
+    await page.locator(".vault-cm-callout-rendered [data-href]", { hasText: "Target page" }).click();
+    await page.waitForURL(`**/docs/${target}`);
+  });
+
+  test("web links open in a new tab and leave the caret where it was", async ({ page, seedDoc }) => {
+    const { source } = await seedLinked(seedDoc, "click web");
+    await openDoc(page, source);
+    const text = await editorText(page);
+    const caret = text.indexOf("Last line") + 4;
+    await setCaret(page, caret);
+    const opened = await recordOpens(page);
+
+    await page.locator(".cm-line .vault-cm-preview-link", { hasText: "a site" }).click();
+    await page.locator(".cm-line .vault-cm-preview-link", { hasText: "https://example.com/bare" }).click();
+    await page.locator(".vault-cm-table-rendered [data-href]", { hasText: "a site" }).click();
+
+    expect(await opened()).toEqual([
+      "https://example.com/site",
+      "https://example.com/bare",
+      "https://example.com/cell",
+    ]);
+    expect(await selection(page)).toMatchObject({ anchor: caret, head: caret });
+    expect(page.url()).toContain(`/docs/${source}`);
+  });
+
+  test("Alt+click puts the caret in a link without following it", async ({ page, seedDoc }) => {
+    const { source } = await seedLinked(seedDoc, "alt click");
+    await openDoc(page, source);
+    const opened = await recordOpens(page);
+    await page.locator(".cm-line .vault-cm-preview-link", { hasText: "a site" }).click({ modifiers: ["Alt"] });
+    const text = await editorText(page);
+    const { head } = await selection(page);
+    expect(head).toBeGreaterThanOrEqual(text.indexOf("[a site]"));
+    expect(head).toBeLessThanOrEqual(text.indexOf("[a site]") + "[a site".length);
+    expect(await opened()).toEqual([]);
+    expect(page.url()).toContain(`/docs/${source}`);
+  });
+
+  test("a drag that starts on a link selects text and opens nothing", async ({ page, seedDoc }) => {
+    const { source } = await seedLinked(seedDoc, "drag from link");
+    await openDoc(page, source);
+    const opened = await recordOpens(page);
+    const box = (await page.locator(".cm-line .vault-cm-preview-link", { hasText: "a site" }).boundingBox())!;
+    await page.mouse.move(box.x + 4, box.y + box.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(box.x + 40, box.y + box.height / 2, { steps: 4 });
+    await page.mouse.move(box.x + box.width + 60, box.y + box.height / 2, { steps: 4 });
+    await page.mouse.up();
+    expect((await selectedText(page)).length).toBeGreaterThan(3);
+    expect(await opened()).toEqual([]);
+    expect(page.url()).toContain(`/docs/${source}`);
+  });
+
+  test("links open from headings, lists, tasks, quotes, HTML and embeds", async ({ page, seedDoc }) => {
+    const embedded = await seedDoc("contexts embedded", "Embedded [e site](https://example.com/e) text.\n");
+    const source = await seedDoc(
+      "contexts source",
+      [
+        "# Heading [h site](https://example.com/h)",
+        "",
+        "- List [l site](https://example.com/l)",
+        "- [ ] Task [t site](https://example.com/t)",
+        "",
+        "> Quote [q site](https://example.com/q)",
+        "",
+        'Inline HTML <a href="https://example.com/html">html site</a> here.',
+        "",
+        `![[doc:${embedded}|Embedded page]]`,
+        "",
+        "Last line.",
+        "",
+      ].join("\n"),
+    );
+    await openDoc(page, source);
+    const opened = await recordOpens(page);
+
+    for (const label of ["h site", "l site", "t site", "q site"]) {
+      await page.locator(".cm-line .vault-cm-preview-link", { hasText: label }).click();
+    }
+    await page.locator(".vault-cm-html-inline-preview a", { hasText: "html site" }).click();
+    await page.locator(".vault-cm-document-embed-preview [data-href]", { hasText: "e site" }).click();
+
+    expect(await opened()).toEqual(["h", "l", "t", "q", "html", "e"].map((path) => `https://example.com/${path}`));
+    expect(page.url()).toContain(`/docs/${source}`);
+
+    // The embed's title is a link to the embedded document.
+    await page.locator(".vault-cm-document-embed-preview .vault-md-document-embed-title").click();
+    await page.waitForURL(`**/docs/${embedded}`);
+  });
+
+  test("Ctrl+click and middle-click open a link in a new tab", async ({ page, seedDoc }) => {
+    const { target, source } = await seedLinked(seedDoc, "new tab");
+    await openDoc(page, source);
+    const opened = await recordOpens(page);
+
+    await page.locator(".cm-line .vault-cm-preview-wiki-link", { hasText: "Target page" }).first().click({ modifiers: ["Control"] });
+    await page.locator(".vault-cm-table-rendered [data-href]", { hasText: "Target page" }).click({ button: "middle" });
+    await page.mouse.move(5, 400);
+
+    expect(await opened()).toEqual([`/docs/${target}`, `/docs/${target}`]);
+    expect(page.url()).toContain(`/docs/${source}`);
+  });
+
+  test("a link shown as source is text: a click edits, Ctrl+click follows", async ({ page, seedDoc }) => {
+    const { source } = await seedLinked(seedDoc, "revealed");
+    await openDoc(page, source);
+    const opened = await recordOpens(page);
+    const text = await editorText(page);
+    // A caret inside the hidden `](url)` shows the link's source.
+    await setCaret(page, text.indexOf("https://example.com/site") + 10);
+    const url = page.locator(".cm-line", { hasText: "https://example.com/site" }).first();
+    await expect(url).toBeVisible();
+
+    const box = (await url.boundingBox())!;
+    const at = await page.evaluate((needle) => {
+      const walker = document.createTreeWalker(document.querySelector(".cm-content")!, NodeFilter.SHOW_TEXT);
+      while (walker.nextNode()) {
+        const index = walker.currentNode.textContent?.indexOf(needle) ?? -1;
+        if (index < 0) continue;
+        const range = document.createRange();
+        range.setStart(walker.currentNode, index + 2);
+        range.setEnd(walker.currentNode, index + 3);
+        const rect = range.getBoundingClientRect();
+        return { x: rect.left + 1, y: rect.top + rect.height / 2 };
+      }
+      return null;
+    }, "example.com/site");
+    expect(at).not.toBeNull();
+    expect(box.width).toBeGreaterThan(0);
+
+    await page.mouse.click(at!.x, at!.y);
+    expect(await opened()).toEqual([]);
+    const { head } = await selection(page);
+    expect(Math.abs(head - (text.indexOf("example.com/site") + 2))).toBeLessThanOrEqual(1);
+
+    await page.keyboard.down("Control");
+    await page.mouse.click(at!.x, at!.y);
+    await page.keyboard.up("Control");
+    expect(await opened()).toEqual(["https://example.com/site"]);
+  });
+
+  test("a click on a link to a document that doesn't exist creates it", async ({ page, seedDoc, seedFolder }) => {
+    const folder = await seedFolder("link create");
+    const title = `E2E made by click ${Date.now()}`;
+    const source = await seedDoc(
+      "create source",
+      `# Source\n\nSee [[${title}]] here.\n\n| A | B |\n| --- | --- |\n| [[${title}|in a table]] | x |\n`,
+      { folderId: folder },
+    );
+    await openDoc(page, source);
+    // The table draws the same link, greyed out, as a click target too.
+    await expect(page.locator(".vault-cm-table-rendered [data-wiki-target]")).toHaveText("in a table");
+    await page.locator(".cm-line .vault-cm-wiki-unresolved", { hasText: title }).click();
+    await page.waitForURL((url) => /\/docs\/[0-9a-f-]{36}$/.test(url.pathname) && !url.pathname.endsWith(source));
+    await expect(page.getByLabel("Document title")).toHaveValue(title);
+  });
+
+  test("the preview card waits for Ctrl, in a line and in a table", async ({ page, seedDoc }) => {
+    const { source } = await seedLinked(seedDoc, "ctrl preview");
+    await openDoc(page, source);
+
+    for (const selector of [".cm-line .vault-cm-preview-wiki-link", ".vault-cm-table-rendered [data-href]"]) {
+      await page.locator(selector, { hasText: "Target page" }).first().hover();
+      // Longer than any open delay: resting on a link opens nothing.
+      await page.waitForTimeout(900);
+      await expect(page.locator(card)).toHaveCount(0);
+
+      await page.keyboard.down("Control");
+      await expect(page.locator(card)).toBeVisible();
+      await page.keyboard.up("Control");
+      // It stays while the pointer is on the link, and goes when it leaves.
+      await page.waitForTimeout(500);
+      await expect(page.locator(card)).toBeVisible();
+      await page.mouse.move(5, 400);
+      await expect(page.locator(card)).toHaveCount(0);
+    }
+
+    // Arriving with the key already held opens it too.
+    await page.keyboard.down("Control");
+    await page.locator(".cm-line .vault-cm-preview-wiki-link", { hasText: "Target page" }).first().hover();
+    await expect(page.locator(card)).toBeVisible();
+    await page.keyboard.up("Control");
+  });
+});

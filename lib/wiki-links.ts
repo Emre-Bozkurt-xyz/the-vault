@@ -526,7 +526,9 @@ export function getWikiDocumentEmbed(
 }
 
 export function parseWikiLinkParts(bang: string, body: string): WikiLinkParts {
-  const [rawTarget = "", rawLabel = ""] = body.split("|", 2);
+  // `[[Title\|Label]]` is the same link written for a table cell, where a
+  // bare pipe would end the cell in other Markdown apps.
+  const [rawTarget = "", rawLabel = ""] = body.replace(/\\\|/g, "|").split("|", 2);
   const targetParts = splitWikiTargetFragment(rawTarget);
   const labelParts =
     !targetParts.fragment && rawLabel.includes("#")

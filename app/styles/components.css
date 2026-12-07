@@ -1915,7 +1915,8 @@
   }
 
   /* A link to a document that doesn't exist yet (Obsidian-style): greyed out,
-     a dashed underline, no chip. In the editor, clicking it creates it. */
+     a dashed underline, no chip. In the editor (Read and Live), clicking it
+     creates it. */
   .vault-md-wiki-link-unresolved {
     border: 0;
     background: none;
@@ -1936,11 +1937,13 @@
     text-decoration-style: dashed !important;
   }
 
-  /* Holding Ctrl/Cmd in the editor: links can be followed with a click. */
-  .vault-link-mod-held .vault-cm-preview-link,
-  .vault-link-mod-held .vault-cm-preview-wiki-link {
+  /* Links drawn inside a rendered Live block (a table, callout or embed, whose
+     rendering otherwise takes no pointer events) and in an HTML preview: the
+     editor follows a click on one (`live-link-open.ts`). */
+  .vault-markdown-editor-live :is(.vault-cm-table-rendered, .vault-cm-callout-rendered, .vault-cm-document-embed-preview) :is([data-href], [data-wiki-target]),
+  .vault-markdown-editor-live :is(.vault-cm-html-preview, .vault-cm-html-inline-preview) a[href] {
+    pointer-events: auto;
     cursor: pointer;
-    text-decoration-thickness: 2px;
   }
 
   .vault-md-wiki-link-ambiguous {

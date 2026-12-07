@@ -520,7 +520,7 @@ function LinkTools({
           {parts.fragment ? <span className="text-muted-foreground"> › {parts.fragment}</span> : null}
         </span>
         <ToolButton
-          label={resolved ? "Open (Ctrl+click)" : "Create and open"}
+          label={resolved ? "Open" : "Create and open"}
           onClick={(event) =>
             config?.onOpenLink(
               { kind: "wiki", target: parts.target, fragment: parts.fragment },
@@ -585,7 +585,7 @@ function LinkTools({
             <Pencil />
           </ToolButton>
           <ToolButton
-            label="Open link (Ctrl+click)"
+            label="Open link"
             onClick={() => config?.onOpenLink({ kind: "url", url: parts.url }, { newTab: true })}
           >
             <ExternalLink />

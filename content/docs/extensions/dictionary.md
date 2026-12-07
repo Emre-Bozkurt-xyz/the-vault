@@ -9,8 +9,8 @@ public: true
 # Dictionary
 
 The Dictionary extension lets you define a term once and refer to it anywhere.
-Hovering a defined term shows its definition in a small card, so a reader never
-has to leave the sentence they are reading.
+Pointing at a defined term shows its definition in a small card, so a reader
+never has to leave the sentence they are reading.
 
 ```md
 The handler must be [[Idempotence|idempotent]], or a retry double-charges.
@@ -55,8 +55,8 @@ rather than making a second. Your existing definition text is never overwritten.
 ### Defining a term you already mentioned
 
 Writing `[[Backpressure]]` before anything defines it is fine — the link simply
-shows as unresolved. Hover it and the card says *Not defined yet* with a
-**Define** button, which opens the same dialog with the term filled in. No
+shows as unresolved. Hold Ctrl/Cmd and point at it, and the card says
+*Not defined yet* with a **Define** button, which opens the same dialog with the term filled in. No
 retyping, and no second link inserted.
 
 ## Referring to a definition
@@ -96,7 +96,10 @@ That setting describes how **you** read. It never changes what anyone else sees.
 
 ## The hover card
 
-Hovering a defined term shows its `summary`. If a definition has no summary, the
+While reading, hovering a defined term opens its card. While writing in Live
+mode, hold Ctrl/Cmd and point at the term (a plain click opens the definition).
+
+The card shows the term's `summary`. If a definition has no summary, the
 card shows the start of its body instead — its first paragraph or list, never a
 half-opened code block.
 

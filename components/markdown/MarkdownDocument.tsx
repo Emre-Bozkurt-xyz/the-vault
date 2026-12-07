@@ -673,7 +673,17 @@ function createMarkdownComponents(
     const baseClassName = isAssetFileCard || isAssetFileAction ? "" : "vault-md-link";
 
     if (disableLinks) {
-      return <span {...styledProps(baseClassName, className, style)}>{children}</span>;
+      // Not a link here, but it still says where it points: the Live editor
+      // draws tables, callouts and embeds this way and follows a click itself
+      // (`live-link-open.ts`).
+      return (
+        <span
+          {...styledProps(baseClassName, className, style)}
+          data-href={baseClassName && href && allowedLinkProtocol.test(href) ? href : undefined}
+        >
+          {children}
+        </span>
+      );
     }
 
     const safeHref = href && allowedLinkProtocol.test(href) ? href : "#";
@@ -1563,7 +1573,9 @@ function WikiDocumentEmbed({
             {title}
           </a>
         ) : (
-          <span className="vault-md-document-embed-title">{title}</span>
+          <span className="vault-md-document-embed-title" data-href={href || undefined}>
+            {title}
+          </span>
         )}
       </div>
       {canRender ? (

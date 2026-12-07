@@ -18,6 +18,11 @@ describe("markdownTableCells", () => {
     expect(markdownTableCells(line).map(({ from, to }) => line.slice(from, to))).toEqual([String.raw`a \| b`, "`x|y`"]);
   });
 
+  it("keeps a wiki link's pipe inside its cell", () => {
+    const line = "| [[doc:1|Label]] | [[Title]] | b |";
+    expect(markdownTableCells(line).map(({ from, to }) => line.slice(from, to))).toEqual(["[[doc:1|Label]]", "[[Title]]", "b"]);
+  });
+
   it("keeps empty cells", () => {
     const line = "|  | b |";
     expect(markdownTableCells(line).map(({ from, to }) => line.slice(from, to))).toEqual(["", "b"]);

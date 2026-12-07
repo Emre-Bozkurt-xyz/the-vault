@@ -1209,8 +1209,15 @@ const liveCompositionGuard = ViewPlugin.fromClass(
 /** The kind of pointer that last pressed in an editor (touch is handled on `click`). */
 let lastPointerType = "mouse";
 
-/** Blocks a click selects as a whole (their rendering has nothing to click). */
+/** Blocks a click selects as a whole (apart from the links drawn in them). */
 const clickSelectableKinds = new Set<LiveBlock["kind"]>(["table", "callout", "mathBlock", "image", "documentEmbed"]);
+
+/**
+ * What a press inside a rendered block belongs to instead of the block:
+ * controls, and links (`data-href`, `data-wiki-target`), which
+ * `live-link-open.ts` follows.
+ */
+const blockOwnTargets = "a, button, input, select, textarea, [data-href], [data-wiki-target]";
 
 /**
  * The rendered block under a pointer, found by its on-screen extent: tables
@@ -1309,6 +1316,17 @@ export function sourceOffsetForRenderedText(source: string, rendered: string) {
   return offset;
 }
 
+/**
+ * Where the `[[…]]` starting at `index` ends (just past `]]`), or -1. The pipe
+ * in `[[target|label]]` belongs to the link, not the table: Read mode turns
+ * wiki links into plain links before it looks for cells.
+ */
+function wikiLinkEnd(line: string, index: number) {
+  if (line[index] !== "[" || line[index + 1] !== "[") return -1;
+  const close = line.indexOf("]]", index + 2);
+  return close === -1 ? -1 : close + 2;
+}
+
 /** Cell ranges (offsets inside the line, trimmed) of a Markdown table row. */
 export function markdownTableCells(line: string) {
   const pipes: number[] = [];
@@ -1316,7 +1334,10 @@ export function markdownTableCells(line: string) {
 
   for (let index = 0; index < line.length; index += 1) {
     const char = line[index];
-    if (char === "\\") {
+    const wikiEnd = inCode ? -1 : wikiLinkEnd(line, index);
+    if (wikiEnd !== -1) {
+      index = wikiEnd - 1;
+    } else if (char === "\\") {
       index += 1;
     } else if (char === "`") {
       inCode = !inCode;
@@ -1447,7 +1468,7 @@ const liveObjectMouseHandlers = EditorView.domEventHandlers({
 
     if (
       !(target instanceof Element) ||
-      target.closest("a, button, input, select, textarea, .cm-tooltip, .vault-block-handle")
+      target.closest(`${blockOwnTargets}, .cm-tooltip, .vault-block-handle`)
     ) {
       return false;
     }
@@ -1496,7 +1517,7 @@ const liveObjectMouseHandlers = EditorView.domEventHandlers({
 
     const target = event.target;
 
-    if (!(target instanceof Element) || target.closest("a, button, input, select, textarea, .cm-tooltip")) {
+    if (!(target instanceof Element) || target.closest(`${blockOwnTargets}, .cm-tooltip`)) {
       return false;
     }
 
@@ -1523,7 +1544,7 @@ const liveObjectMouseHandlers = EditorView.domEventHandlers({
   dblclick(event, view) {
     const target = event.target;
 
-    if (!(target instanceof Element) || target.closest("a, button, input, select, textarea")) {
+    if (!(target instanceof Element) || target.closest(blockOwnTargets)) {
       return false;
     }
 
@@ -1913,6 +1934,9 @@ class DocumentEmbedBlockWidget extends WidgetType {
         assetLinks: this.options.assetLinks,
         wikiLinks: this.options.wikiLinks,
         contained: false,
+        // Links are drawn as text that says where it goes; the editor follows
+        // a click on one itself (`live-link-open.ts`), as in tables and callouts.
+        disableLinks: true,
         className: "vault-cm-document-embed-markdown",
       }),
     );
@@ -3283,10 +3307,20 @@ function splitTableRow(text: string) {
   let current = "";
   let escaped = false;
 
-  for (const character of trimmed) {
+  for (let index = 0; index < trimmed.length; index += 1) {
+    const character = trimmed[index];
+
     if (escaped) {
       current += character;
       escaped = false;
+      continue;
+    }
+
+    const wikiEnd = wikiLinkEnd(trimmed, index);
+
+    if (wikiEnd !== -1) {
+      current += trimmed.slice(index, wikiEnd);
+      index = wikiEnd - 1;
       continue;
     }
 

@@ -5,6 +5,7 @@ import {
   countWikiLinkTargets,
   buildWikiLinkResolutionMap,
   hrefWithoutFragment,
+  parseWikiLinkParts,
   pruneWikiEmbedBodies,
   pruneWikiEmbedBodiesForKeys,
   wikiDocKey,
@@ -374,5 +375,25 @@ describe("pruneWikiEmbedBodies", () => {
     expect(pruned[wikiDocKey("c")]?.embedMarkdown).toBe(bodyC);
     expect(pruned[wikiTitleKey("D")]?.embedMarkdown).toBe("Body D");
     expect(pruned[wikiTitleKey("B")]?.embedMarkdown).toBeUndefined();
+  });
+});
+
+describe("parseWikiLinkParts", () => {
+  it("splits target, label and fragment", () => {
+    expect(parseWikiLinkParts("", "Trip Notes#Day 1|the trip")).toEqual({
+      embed: false,
+      target: "Trip Notes",
+      label: "the trip",
+      fragment: "Day 1",
+    });
+  });
+
+  it("reads a pipe escaped for a table cell as the label separator", () => {
+    expect(parseWikiLinkParts("", String.raw`Trip Notes\|the trip`)).toEqual({
+      embed: false,
+      target: "Trip Notes",
+      label: "the trip",
+      fragment: null,
+    });
   });
 });

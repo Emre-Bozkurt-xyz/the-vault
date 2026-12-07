@@ -1,9 +1,7 @@
 import { describe, expect, it } from "vitest";
 
-import {
-  findWikiLinkAt,
-  isTitleLinkKey,
-} from "@/components/markdown/live-link-hover";
+import { isTitleLinkKey } from "@/components/markdown/live-link-hover";
+import { findWikiLinkAt } from "@/components/markdown/live-link-open";
 import { wikiKeyForTarget } from "@/lib/wiki-links";
 
 describe("findWikiLinkAt", () => {

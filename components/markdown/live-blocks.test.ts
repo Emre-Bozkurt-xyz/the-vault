@@ -313,3 +313,17 @@ describe("getMarkdownLiveBlocks", () => {
     expect(shape(getMarkdownLiveBlocks(editor("$$ a $$\n")))).toEqual(["mathBlock 1-1"]);
   });
 });
+
+describe("tables holding wiki links", () => {
+  it("a labelled wiki link in the header row does not add a column", () => {
+    // Read mode resolves `[[target|label]]` before it parses the table, so the
+    // pipe belongs to the link there too.
+    const doc = ["| [[doc:1|Name]] | Value |", "| --- | --- |", "| [[Title|shown]] | [[Other]] |"].join("\n");
+    expect(shape(getMarkdownLiveBlocks(editor(doc)))).toEqual(["table 1-3"]);
+  });
+
+  it("a real third column still breaks a two-column header", () => {
+    const doc = ["| a | b | c |", "| --- | --- |", "| 1 | 2 |"].join("\n");
+    expect(getMarkdownLiveBlocks(editor(doc))).toEqual([]);
+  });
+});

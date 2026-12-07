@@ -5,20 +5,26 @@ import {
   type EditorState,
   type Extension,
 } from "@codemirror/state";
-import { EditorView } from "@codemirror/view";
+import { EditorView, ViewPlugin } from "@codemirror/view";
 
+import { renderedLinkAt } from "@/components/markdown/live-link-open";
 import type { WikiLinkInfo } from "@/lib/extension-api";
 import {
+  buildWikiLinkTargetsByHref,
   documentExcerpt,
-  parseWikiLinkParts,
+  hrefWithoutFragment,
   wikiKeyForTarget,
   type WikiLinkResolutionMap,
 } from "@/lib/wiki-links";
 
 /**
- * Live-mode hover cards for wiki links that an extension previews
- * (`docs/23_EXTENSION_SDK_PLAN.md` §6; the dictionary's definition cards are
- * the first use).
+ * Live-mode preview cards for links: a document's start, a web page's card, or
+ * whatever an extension previews (`docs/23_EXTENSION_SDK_PLAN.md` §6; the
+ * dictionary's definition cards were the first use).
+ *
+ * In the editor a card opens only while Ctrl/Cmd is held over a link: the
+ * pointer crosses links all the time while writing, and a plain click already
+ * opens them.
  *
  * The card itself is the same React component the read surfaces use — this
  * module only answers "which link, anchored to which element", and hands that
@@ -39,38 +45,8 @@ export type LinkHoverTarget = {
   url?: string;
 };
 
-/** Class the live-preview pass puts on a rendered wiki link's visible text. */
-const wikiLinkClass = "vault-cm-preview-wiki-link";
 /** The rendered card, matched to keep it open while the pointer is inside. */
 const cardClass = "vault-md-definition-card";
-
-/**
- * The wiki link occupying `offset` within `lineText`, or null.
- *
- * Matched against the whole `[[…]]` span rather than just the visible label: the
- * hovered element's position resolves to somewhere inside the link, and which
- * exact character it lands on depends on how much of the syntax is currently
- * hidden.
- */
-export function findWikiLinkAt(
-  lineText: string,
-  offset: number,
-): { target: string; label: string; fragment: string | null } | null {
-  for (const match of lineText.matchAll(/(?<!!)\[\[([^\]\n]+)\]\]/g)) {
-    if (match.index === undefined) {
-      continue;
-    }
-
-    if (offset < match.index || offset > match.index + match[0].length) {
-      continue;
-    }
-
-    const parts = parseWikiLinkParts("", match[1]);
-    return parts.target ? { target: parts.target, label: parts.label, fragment: parts.fragment } : null;
-  }
-
-  return null;
-}
 
 /** True for a resolution-map key that names a document by title. */
 export function isTitleLinkKey(key: string) {
@@ -78,52 +54,62 @@ export function isTitleLinkKey(key: string) {
 }
 
 /**
- * The wiki link under the hovered DOM node, or null.
+ * The link under the hovered DOM node as something a card can show, or null:
+ * a link drawn in a line of text, or one inside a rendered table, callout or
+ * embed.
  *
- * An unresolved link is returned (as `resolved: false`) only when it names a
- * document by title: that is something an extension may offer to create, while
- * an unresolved `[[doc:…]]` or `[[public:…]]` is just a broken reference.
+ * An unresolved wiki link is returned (as `resolved: false`) only when it names
+ * a document by title: that is something an extension may offer to create,
+ * while an unresolved `[[doc:…]]` or `[[public:…]]` is just a broken reference.
  */
 export function findLinkAtNode(
   view: EditorView,
   node: EventTarget | null,
   wikiLinks: WikiLinkResolutionMap,
 ): LinkHoverTarget | null {
-  const element = node instanceof Element ? node : null;
-  const webAnchor = element?.closest(".vault-cm-preview-link");
-  if (webAnchor instanceof HTMLElement) return findWebLinkAtNode(view, webAnchor);
-  const anchor = element?.closest(`.${wikiLinkClass}`);
+  const rendered = renderedLinkAt(view, node);
+  if (!rendered?.target) return null;
+  const anchor = rendered.element;
+  const label = anchor.textContent?.trim() ?? "";
 
-  if (!(anchor instanceof HTMLElement)) {
-    return null;
+  if (rendered.target.kind === "url") {
+    const url = rendered.target.url;
+    if (/^https?:\/\//i.test(url)) {
+      return {
+        anchor,
+        url,
+        link: { target: url, label, href: url, resolved: true, isDefinition: false, preview: null, excerpt: null, occurrence: 0 },
+      };
+    }
+    // A page of this app: a document the reader can open previews like its wiki link.
+    if (!url.startsWith("/")) return null;
+    const known = buildWikiLinkTargetsByHref(wikiLinks).get(hrefWithoutFragment(url));
+    return {
+      anchor,
+      link: {
+        target: known?.label ?? url,
+        label: known?.label ?? label,
+        href: url,
+        resolved: true,
+        isDefinition: Boolean(known?.isDefinition),
+        preview: known?.preview ?? null,
+        excerpt: known ? documentExcerpt(known.markdown, url) : null,
+        occurrence: 0,
+      },
+    };
   }
 
-  let position: number;
-
-  try {
-    position = view.posAtDOM(anchor);
-  } catch {
-    // The span can be detached between the event and this call.
-    return null;
-  }
-
-  const line = view.state.doc.lineAt(position);
-  const found = findWikiLinkAt(line.text, position - line.from);
-
-  if (!found) {
-    return null;
-  }
-
-  const key = wikiKeyForTarget(found.target);
+  const { target, fragment } = rendered.target;
+  const key = wikiKeyForTarget(target);
   const resolution = wikiLinks[key];
 
-  if (!resolution) {
-    return isTitleLinkKey(key)
+  if (!resolution || resolution.status !== "resolved") {
+    return (!resolution || resolution.status === "unresolved") && isTitleLinkKey(key)
       ? {
           anchor,
           link: {
-            target: found.target,
-            label: found.label,
+            target,
+            label: label || target,
             href: null,
             resolved: false,
             isDefinition: false,
@@ -137,15 +123,15 @@ export function findLinkAtNode(
 
   // `[[Doc#Section]]` points into the document: the card and "Open" go there.
   const href =
-    resolution.href && found.fragment
-      ? `${resolution.href.split("#")[0]}#${encodeURIComponent(found.fragment)}`
+    resolution.href && fragment
+      ? `${resolution.href.split("#")[0]}#${encodeURIComponent(fragment)}`
       : (resolution.href ?? null);
 
   return {
     anchor,
     link: {
-      target: found.target,
-      label: resolution.label ?? found.label,
+      target,
+      label: resolution.label ?? (label || target),
       href,
       resolved: true,
       isDefinition: Boolean(resolution.isDefinition),
@@ -156,8 +142,17 @@ export function findLinkAtNode(
   };
 }
 
+const isModifierKey = (key: string) => key === "Control" || key === "Meta" || key === "Shift" || key === "Alt";
+
 /**
  * Hover plumbing for the Live-mode card.
+ *
+ * A card opens when the pointer is on a link with Ctrl/Cmd held: either the
+ * pointer arrives with the key down, or the key goes down (and stays down for
+ * a moment, so a shortcut like Ctrl+S opens nothing) while the pointer rests
+ * on the link. Once open it stays until the pointer leaves the link and the
+ * card, whether or not the key is still held: the card scrolls and has its own
+ * way into the document, so being able to travel into it is not optional.
  *
  * Every timer lives in this closure, and the card itself is plain React with no
  * callbacks pointing back here. That split is deliberate: the editor builds its
@@ -169,8 +164,7 @@ export function findLinkAtNode(
  * Which leaves one question — how does the closure know not to close while the
  * pointer is inside the card, given the card renders in a portal outside the
  * editor's DOM? It asks the DOM: when the close timer fires it checks whether
- * the card is `:hover`ed, and reschedules if so. The card scrolls, so being able
- * to travel into it and stay is not optional.
+ * the card is `:hover`ed, and reschedules if so.
  */
 export function createLinkHoverExtension(options: {
   getWikiLinks: () => WikiLinkResolutionMap;
@@ -178,20 +172,28 @@ export function createLinkHoverExtension(options: {
   hasPreview: (link: WikiLinkInfo) => boolean;
   /** Stable setter — pass React's `setState`, not a fresh closure per render. */
   onChange: (target: LinkHoverTarget | null) => void;
+  /** Pointer arriving on a link with the key already held. */
   openDelayMs?: number;
+  /** The key going down while the pointer rests on a link. */
+  holdDelayMs?: number;
   closeDelayMs?: number;
 }): Extension {
-  const openDelay = options.openDelayMs ?? 250;
+  const openDelay = options.openDelayMs ?? 120;
+  const holdDelay = options.holdDelayMs ?? 180;
   const closeDelay = options.closeDelayMs ?? 300;
   let openTimer: ReturnType<typeof setTimeout> | null = null;
   let closeTimer: ReturnType<typeof setTimeout> | null = null;
   let current: HTMLElement | null = null;
 
-  const clearTimers = () => {
+  const clearOpenTimer = () => {
     if (openTimer) {
       clearTimeout(openTimer);
       openTimer = null;
     }
+  };
+
+  const clearTimers = () => {
+    clearOpenTimer();
     if (closeTimer) {
       clearTimeout(closeTimer);
       closeTimer = null;
@@ -222,7 +224,58 @@ export function createLinkHoverExtension(options: {
     }, closeDelay);
   };
 
+  /** The link at `node`, if it is one a card can be shown for. */
+  const previewableAt = (view: EditorView, node: EventTarget | null) => {
+    const found = findLinkAtNode(view, node, options.getWikiLinks());
+    return found && (found.url || options.hasPreview(found.link)) ? found : null;
+  };
+
+  const scheduleOpen = (target: LinkHoverTarget, delay: number) => {
+    clearTimers();
+    openTimer = setTimeout(() => {
+      openTimer = null;
+      // The link can be redrawn (or the pointer gone) while the timer ran.
+      if (!target.anchor.isConnected || !target.anchor.matches(":hover")) return;
+      current = target.anchor;
+      options.onChange(target);
+    }, delay);
+  };
+
+  // The key going down or up with the pointer already resting on a link. On
+  // the window: the editor need not have focus to be pointed at.
+  const modifierKeys = ViewPlugin.fromClass(
+    class {
+      constructor(readonly view: EditorView) {
+        window.addEventListener("keydown", this.onKeyDown);
+        window.addEventListener("keyup", this.onKeyUp);
+        window.addEventListener("blur", clearOpenTimer);
+      }
+      onKeyDown = (event: KeyboardEvent) => {
+        if (event.key !== "Control" && event.key !== "Meta") {
+          // A shortcut, not a request for a preview.
+          if (!isModifierKey(event.key)) clearOpenTimer();
+          return;
+        }
+        if (event.repeat && (openTimer || current)) return;
+        const hovered = this.view.contentDOM.querySelectorAll(":hover");
+        const target = previewableAt(this.view, hovered[hovered.length - 1] ?? null);
+        if (!target || target.anchor === current) return;
+        scheduleOpen(target, holdDelay);
+      };
+      onKeyUp = (event: KeyboardEvent) => {
+        if (event.key === "Control" || event.key === "Meta") clearOpenTimer();
+      };
+      destroy() {
+        window.removeEventListener("keydown", this.onKeyDown);
+        window.removeEventListener("keyup", this.onKeyUp);
+        window.removeEventListener("blur", clearOpenTimer);
+        clearTimers();
+      }
+    },
+  );
+
   return [
+    modifierKeys,
     EditorView.domEventHandlers({
       pointerover(event, view) {
         // Touch has no hover: a tap would open a card the reader cannot dismiss
@@ -231,38 +284,39 @@ export function createLinkHoverExtension(options: {
           return false;
         }
 
-        const found = findLinkAtNode(view, event.target, options.getWikiLinks());
-        const target = found && (found.url || options.hasPreview(found.link)) ? found : null;
+        const target = previewableAt(view, event.target);
 
-        if (!target) {
-          if (current) {
-            scheduleClose();
-          }
-          return false;
-        }
-
-        if (target.anchor === current) {
+        if (target && target.anchor === current) {
           clearTimers();
           return false;
         }
 
-        clearTimers();
-        openTimer = setTimeout(() => {
-          openTimer = null;
-          current = target.anchor;
-          options.onChange(target);
-        }, openDelay);
-        return false;
-      },
-      pointerleave(event) {
-        if (event.pointerType === "mouse") {
+        if (target && (event.ctrlKey || event.metaKey)) {
+          scheduleOpen(target, openDelay);
+          return false;
+        }
+
+        clearOpenTimer();
+        if (current && !closeTimer) {
           scheduleClose();
         }
         return false;
       },
-      // An edit under an open card invalidates what it is pointing at.
-      keydown() {
+      pointerleave(event) {
+        if (event.pointerType === "mouse") {
+          clearOpenTimer();
+          if (current) scheduleClose();
+        }
+        return false;
+      },
+      // Following the link, or starting a selection on it.
+      mousedown() {
         closeNow();
+        return false;
+      },
+      // An edit under an open card invalidates what it is pointing at.
+      keydown(event) {
+        if (!isModifierKey(event.key)) closeNow();
         return false;
       },
     }),
@@ -332,28 +386,4 @@ export function linkCompletionFilterAt(
 ): LinkCompletionScope["filter"] | null {
   const scope = state.field(linkCompletionScopeField, false) ?? null;
   return scope && scope.markerFrom === markerFrom ? scope.filter : null;
-}
-
-/** A rendered `[label](https://…)` under the pointer, as a web-link hover target. */
-function findWebLinkAtNode(view: EditorView, anchor: HTMLElement): LinkHoverTarget | null {
-  let position: number;
-  try {
-    position = view.posAtDOM(anchor);
-  } catch {
-    return null;
-  }
-  const line = view.state.doc.lineAt(position);
-  const offset = position - line.from;
-  for (const match of line.text.matchAll(/\[([^\]\n]+)\]\((<[^>\n]+>|[^)\s\n]+)(?:\s+"[^"\n]*")?\)/g)) {
-    const start = match.index ?? 0;
-    if (offset < start || offset > start + match[0].length) continue;
-    const url = match[2].replace(/^<|>$/g, "");
-    if (!/^https?:\/\//i.test(url)) return null;
-    return {
-      anchor,
-      url,
-      link: { target: url, label: match[1], href: url, resolved: true, isDefinition: false, preview: null, excerpt: null, occurrence: 0 },
-    };
-  }
-  return null;
 }

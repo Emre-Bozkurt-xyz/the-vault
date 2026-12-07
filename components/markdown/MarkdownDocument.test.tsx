@@ -90,3 +90,24 @@ describe("tables", () => {
     expect(html).toMatch(/<td class="vault-md-td" style="text-align:right">c<\/td>/);
   });
 });
+
+describe("disabled links", () => {
+  const wikiLinks = {
+    "title:trip": { status: "resolved" as const, source: "document" as const, documentId: "d1", label: "Trip", href: "/docs/d1" },
+  };
+
+  it("still say where they point, for the Live editor to follow", () => {
+    const html = renderToStaticMarkup(
+      <MarkdownDocument
+        disableLinks
+        wikiLinks={wikiLinks}
+        markdown={"| A | B |\n| - | - |\n| [[Trip|the trip]] | [site](https://example.com/a) |\n\n[[Nowhere yet]] [bad](javascript:alert(1))"}
+      />,
+    );
+    expect(html).not.toContain("<a ");
+    expect(html).toContain('<span class="vault-md-link" data-href="/docs/d1">the trip</span>');
+    expect(html).toContain('<span class="vault-md-link" data-href="https://example.com/a">site</span>');
+    expect(html).toContain('data-wiki-target="Nowhere yet"');
+    expect(html).not.toContain("javascript:");
+  });
+});

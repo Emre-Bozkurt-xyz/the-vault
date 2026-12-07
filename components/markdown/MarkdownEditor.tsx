@@ -131,6 +131,7 @@ import { isBoardDocument, parseBoard } from "@/lib/board/markdown-board";
 import { htmlPasteFor, insertHtmlPaste, notePlainPasteShortcut } from "@/components/markdown/paste-html";
 import { linkSelectionWithPastedUrl } from "@/components/markdown/paste-link";
 import {
+  bareUrlRanges,
   createLiveLinkOpenExtension,
   refreshUnresolvedLinks,
   type LiveLinkTarget,
@@ -611,7 +612,7 @@ export function MarkdownEditor({
   // `applyFormat` is defined below the extension memo, so the insertion-menu
   // sources reach it through this ref rather than closing over it directly.
   const applyFormatRef = useRef<((format: MarkdownFormat) => void) | null>(null);
-  // The Live-mode link hover card, for links an extension previews. All hover
+  // The Live-mode link preview card (Ctrl/Cmd held over a link). All hover
   // timing lives in the extension's own closure (`live-link-hover.ts`); the
   // only thing crossing the boundary is this setter, which React guarantees is
   // stable.
@@ -684,7 +685,8 @@ export function MarkdownEditor({
     [folderId, wikiLinkMapStore],
   );
   const router = useRouter();
-  // Ctrl/Cmd+click (or middle-click) on a link in the editor, and a click on a
+  // Following a link in the editor (a click on a rendered link in Live mode,
+  // Ctrl/Cmd+click on link source, the link toolbar), and a click on a
   // greyed-out `[[link]]` in Read mode: open it, or, for a document that
   // doesn't exist yet, create it beside this one and open that.
   const isUnresolvedTitle = useCallback(
@@ -699,7 +701,9 @@ export function MarkdownEditor({
   const openLink = useCallback(
     async (target: LiveLinkTarget, { newTab }: { newTab: boolean }) => {
       const go = (href: string) => {
-        if (newTab || /^(https?:|mailto:)/i.test(href)) window.open(href, "_blank", "noopener,noreferrer");
+        // In the Den embed every link leaves the frame: the frame has no Vault
+        // session, so a page of the app opened inside it would be a sign-in page.
+        if (newTab || embedSessionToken || /^(https?:|mailto:)/i.test(href)) window.open(href, "_blank", "noopener,noreferrer");
         else router.push(href);
       };
       if (target.kind === "url") {
@@ -1707,13 +1711,16 @@ export function MarkdownEditor({
           padding: "0.1rem 0.3rem",
           fontFamily: "var(--font-mono)",
         },
+        // Rendered links open on a click (`live-link-open.ts`).
         ".vault-markdown-editor-live & .cm-content .vault-cm-preview-link": {
+          cursor: "pointer",
           color: "var(--foreground)",
           fontWeight: "500",
           textDecoration: "underline",
           textUnderlineOffset: "0.2rem",
         },
         ".vault-markdown-editor-live & .cm-content .vault-cm-preview-wiki-link": {
+          cursor: "pointer",
           borderRadius: "0.35rem",
           color: "var(--foreground)",
           fontWeight: "500",
@@ -3737,6 +3744,12 @@ class HtmlBlockPreviewWidget extends WidgetType {
 
     return wrapper;
   }
+
+  // Its links are click targets: the editor follows them (`live-link-open.ts`)
+  // rather than letting the browser navigate away from the app.
+  ignoreEvent() {
+    return false;
+  }
 }
 
 class InlineHtmlPreviewWidget extends WidgetType {
@@ -3755,6 +3768,11 @@ class InlineHtmlPreviewWidget extends WidgetType {
     sanitizeHtmlPreviewDom(wrapper);
 
     return wrapper;
+  }
+
+  // As for the block form: a click on a link in it is the editor's to follow.
+  ignoreEvent() {
+    return false;
   }
 }
 
@@ -5313,6 +5331,31 @@ function addInlinePreviewDecorations(
   );
   addLinkDecorations(ranges, lineFrom, text, revealPoints, protectedInlineRanges);
   addWikiLinkDecorations(ranges, lineFrom, text, revealPoints, protectedInlineRanges);
+  addBareUrlDecorations(ranges, lineFrom, text, protectedInlineRanges);
+}
+
+/**
+ * A bare URL is a link, as in Read mode: drawn like one and followed on a
+ * click. Nothing is hidden, so there is nothing to reveal.
+ */
+function addBareUrlDecorations(
+  ranges: RangeLike[],
+  lineFrom: number,
+  text: string,
+  protectedRanges: Array<{ from: number; to: number }> = [],
+) {
+  if (!text.includes("://")) {
+    return;
+  }
+
+  for (const range of bareUrlRanges(text)) {
+    const from = lineFrom + range.from;
+    const to = lineFrom + range.to;
+
+    if (!overlapsAnyRange(from, to, protectedRanges)) {
+      ranges.push(previewLink.range(from, to));
+    }
+  }
 }
 
 /**

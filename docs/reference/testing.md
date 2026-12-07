@@ -19,7 +19,13 @@ the dev owner once (session in `e2e/.auth/`, gitignored); the `seedDoc`
 fixture writes documents titled "E2E …" straight into the local database and
 deletes them after each test. One worker; a `desktop` project (1440×900) and
 a `phone` project (`*.phone.spec.ts`, Pixel 7, touch). Specs: Live-mode links
-(caret, Backspace/Delete, Shift-select), block handle and slash menu, rendered
+(caret, Backspace/Delete, Shift-select; following them, 2026-12-07: a click
+opens a link in a line, heading, list, task, quote, table, callout, embed and
+HTML preview, web links and Ctrl/middle-click open a new tab, the caret stays
+put, Alt+click and a drag do not follow, a link shown as source is text, a
+link to nothing creates the document, and the preview card opens only with
+Ctrl held; `live-links.phone.spec.ts`: a tap opens a link in a line and in a
+table, a tap beside it selects the table), block handle and slash menu, rendered
 table/callout clicks, typing and phone-keyboard composition, tab scroll/caret
 memory, early typing across the collab swap, and the board (quick add, filter,
 keys, rename, collapse, subtasks, sheet; phone filter/quick add/subtasks). Not

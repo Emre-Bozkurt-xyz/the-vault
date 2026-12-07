@@ -56,9 +56,34 @@ A document's `aliases` property also works as a link target, so `[[idempotent]]`
 
 Vault never guesses at word endings: `[[idempotency]]` will not find "Idempotence" unless it is listed as an alias.
 
-## Hovering a link
+## Following and previewing a link
 
-A link to a document tagged `definition` shows that definition in a small card when you hover it, so you can read a term without leaving the sentence. This needs the Dictionary extension enabled for writing, but the cards appear for every reader. See [[guide:dictionary]].
+Click a link to open it. This works the same while you write (Live mode) as while you read, and wherever the link sits: in a sentence, a table cell, a callout or an embedded document. Links to other websites open in a new browser tab, and Ctrl/Cmd+click or a middle-click opens any link in a new tab.
+
+A link to a document that does not exist yet is greyed out with a dashed underline. Clicking it creates the document and opens it.
+
+To see a preview without leaving the page, point at the link:
+
+- While reading (Read mode, shared and public pages), the preview card opens when you hover the link.
+- While writing (Live mode), hold Ctrl/Cmd and point at the link. The pointer crosses links all the time while you edit, so the card waits for the key.
+
+The card shows the start of the linked document, or a website's title, description and image. You can move the pointer into the card to scroll it, and it has its own **Open** link.
+
+Because a click follows the link, edit a link in Live mode with the keyboard (move the caret into it with the arrow keys) or Alt+click it: either way the link toolbar appears, with the address, **Remove link** and **Edit source**. Dragging across a link still selects text.
+
+A link to a document tagged `definition` previews that definition, so you can read a term without leaving the sentence. This needs the Dictionary extension enabled for writing, but the cards appear for every reader. See [[guide:dictionary]].
+
+### Links in tables
+
+Wiki links work inside table cells, including the labelled form:
+
+```md
+| Topic | Notes |
+| --- | --- |
+| [[Project plan|The plan]] | [[Meeting notes]] |
+```
+
+The `|` inside `[[target|label]]` belongs to the link and does not start a new column. The form other Markdown apps need in a table, `[[Project plan\|The plan]]`, is read the same way.
 
 ## Public documents
 
