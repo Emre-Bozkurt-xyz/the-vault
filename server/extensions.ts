@@ -30,6 +30,9 @@ import {
   createDocumentForUser,
   findOwnedDocumentByTitleForUser,
   listDocumentsByTagForUser,
+  listFolderDocumentsForUser,
+  readExtensionDocumentForUser,
+  updateExtensionDocumentForUser,
 } from "@/server/extension-documents";
 import {
   getDocumentForUser,
@@ -43,6 +46,9 @@ import {
   upsertDocumentExtensionStateForUser,
 } from "@/server/document-extensions";
 import { resolveViewerExtensions } from "@/server/extension-runtime";
+import { getInstalledExtensionIds } from "@/lib/extension-host/manifests";
+import { publishLiveEvent } from "@/server/live-events";
+import { getUserExtensionSetting, upsertUserExtensionSettings } from "@/server/user-settings";
 import { listAccessibleFoldersForUser } from "@/server/folders-data";
 import { collectFolderSubtreeIds, resolveFolderRef } from "@/lib/folder-paths";
 import { addTaskToDocument, applyTaskChange, captureTask, getAgentTask, listAgentTasks, runTaskOperation, TaskMovedError } from "@/server/tasks-data";
@@ -416,6 +422,35 @@ function buildWorkspaceContext(
 }
 
 /**
+ * `updateSettings` for an action: the acting user's own settings for the
+ * action's extension, merged and validated by its manifest schema, then
+ * announced to the user's open tabs like a save from the settings modal.
+ */
+async function updateOwnExtensionSettings(
+  userId: string,
+  extension: ExtensionManifest,
+  patch: Record<string, unknown>,
+): Promise<Record<string, unknown>> {
+  const schema = extension.settings?.schema;
+  if (!schema) throw new Error(`"${extension.name}" has no settings.`);
+  const allowedExtensionIds = getInstalledExtensionIds();
+  const existing = await getUserExtensionSetting({ userId, extensionId: extension.id, allowedExtensionIds });
+  const current = (existing?.settings as Record<string, unknown> | undefined) ?? {};
+  const settings = schema.parse({ ...(extension.settings?.defaults ?? {}), ...current, ...patch });
+
+  await upsertUserExtensionSettings({
+    userId,
+    extensionId: extension.id,
+    enabled: existing?.enabled ?? extension.defaultEnabled ?? false,
+    settings,
+    version: extension.version,
+    allowedExtensionIds,
+  });
+  await publishLiveEvent({ topic: "settings", ids: [`extensions/${extension.id}`], users: [userId] });
+  return settings;
+}
+
+/**
  * Resolves, authorizes, validates, and runs an agent action. Framework-agnostic:
  * MCP tools, server actions, and a future cowork UI all call through here.
  */
@@ -478,16 +513,24 @@ export async function runAgentActionForUser({
     },
   };
 
+  if (entry.action.mutates && entry.extension.settings?.schema) {
+    context.updateSettings = (patch) => updateOwnExtensionSettings(userId, entry.extension, patch);
+  }
+
   // Document services. Gated like every other capability: listing needs
   // `document:read`; finding your own documents to reuse and creating new ones
   // are document writes.
   if (actionPermissions.has("document:read")) {
     context.documents = {
       listByTag: (tagSlug) => listDocumentsByTagForUser(userId, tagSlug),
+      listWithMarkdown: (options) =>
+        listFolderDocumentsForUser(userId, options?.folder || undefined, options?.recursive ?? true),
+      read: (targetId) => readExtensionDocumentForUser(userId, targetId),
       ...(actionPermissions.has("document:write")
         ? {
             findOwnedByTitle: (title) => findOwnedDocumentByTitleForUser(userId, title),
             create: (documentInput) => createDocumentForUser(userId, documentInput),
+            update: (targetId, update) => updateExtensionDocumentForUser(userId, targetId, update),
           }
         : {}),
     };

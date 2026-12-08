@@ -13,7 +13,16 @@ import {
   tags,
 } from "@/db/schema";
 import { buildFolderPaths } from "@/lib/folder-paths";
-import { canEditFolderContents } from "@/lib/permissions";
+import { withLiveDocumentText } from "@/lib/collab-write";
+import type { ExtensionAgentFolderDocument } from "@/lib/extensions/types";
+import { replaceYTextMinimal } from "@/lib/mcp/document-edits";
+import {
+  describeDocumentLocation,
+  loadWorkspaceSnapshot,
+  resolveFolderScope,
+} from "@/lib/mcp/workspace-context";
+import { canEditFolderContents, getDocumentAccess } from "@/lib/permissions";
+import { getDocumentForUser } from "@/server/documents-data";
 import { syncDocumentMetadata } from "@/server/content-metadata";
 import { publishDocumentsChanged } from "@/server/workspace-tree-live";
 
@@ -216,4 +225,83 @@ export async function isOwnedDocumentForUser(userId: string, documentId: string)
     .where(and(eq(documents.id, documentId), eq(documents.ownerId, userId), isNull(documents.deletedAt)))
     .limit(1);
   return Boolean(row);
+}
+
+/**
+ * Documents the user can open, all or under `folderRef` (an id or a display
+ * path), with their Markdown, for `documents.listWithMarkdown`. The same
+ * snapshot the MCP listing tools read, so an extension sees exactly what an
+ * agent would.
+ */
+export async function listFolderDocumentsForUser(
+  userId: string,
+  folderRef: string | undefined,
+  recursive: boolean,
+): Promise<ExtensionAgentFolderDocument[]> {
+  const snapshot = await loadWorkspaceSnapshot(userId);
+  const folderIds = folderRef
+    ? resolveFolderScope(snapshot.folders, folderRef, recursive).folderIds
+    : null;
+
+  return snapshot.documents
+    .filter((document) => folderIds === null || (document.folderId !== null && folderIds.has(document.folderId)))
+    .map((document) => ({
+      documentId: document.id,
+      title: document.title,
+      folderPath: document.folderPath,
+      path: document.path,
+      markdown: document.markdown,
+      canEdit: document.role !== "viewer",
+    }));
+}
+
+/** One readable document with its Markdown, for `documents.read`; null otherwise. */
+export async function readExtensionDocumentForUser(
+  userId: string,
+  documentId: string,
+): Promise<ExtensionAgentFolderDocument | null> {
+  const document = await getDocumentForUser(userId, documentId);
+  if (!document) return null;
+
+  const location = await describeDocumentLocation(userId, document);
+  return {
+    documentId: document.id,
+    title: document.title,
+    folderPath: location.folderPath,
+    path: location.path,
+    markdown: document.markdown,
+    canEdit: document.access.canEdit,
+  };
+}
+
+/**
+ * `documents.update`: read-modify-write inside the document's live session, so
+ * `update` sees the text collaborators see and its result lands as a minimal
+ * CRDT change. A document the user cannot edit reads as missing.
+ */
+export async function updateExtensionDocumentForUser(
+  userId: string,
+  documentId: string,
+  update: (markdown: string) => string,
+): Promise<{ changed: boolean }> {
+  const parsed = z.string().uuid().safeParse(documentId);
+  if (!parsed.success || !(await getDocumentAccess(userId, parsed.data)).canEdit) {
+    throw new Error("Document not found or you do not have access.");
+  }
+
+  let changed = false;
+  await withLiveDocumentText(
+    userId,
+    parsed.data,
+    (ytext) => {
+      const current = ytext.toString();
+      const next = update(current);
+      if (next !== current) {
+        replaceYTextMinimal(ytext, next);
+        changed = true;
+      }
+    },
+    { origin: "extension", restorePoint: false },
+  );
+  return { changed };
 }

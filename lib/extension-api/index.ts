@@ -78,6 +78,13 @@ export type ExtensionSyntax = {
    * them in Read mode and leaves their source alone in Live mode (plan §6).
    */
   containers?: readonly string[];
+  /**
+   * Containers (a subset of `containers`) drawn as a widget in Live mode too:
+   * the component replaces the lines, like a leaf block, and receives
+   * `editBody` to change its own body. Their render contribution is
+   * `{ form: "container", live: "widget" }`.
+   */
+  widgetContainers?: readonly string[];
   /** `:name[…]{…}` inline directives, rendered by the host in Read mode. */
   inline?: readonly string[];
   /** Fence languages, e.g. ```` ```mermaid ````. */
@@ -274,6 +281,14 @@ export type BlockProps<TSettings = Record<string, unknown>> = {
   /** The extension's `analyze` result for this document, or null without one. */
   analysis: unknown;
   links: ExtensionLinks;
+  /**
+   * Only for a widget container (`syntax.widgetContainers`) in Live mode where
+   * the viewer can edit: rewrites this container's body. `update` receives the
+   * body as the editor holds it now (not as rendered, which may be stale) and
+   * returns the new body; the host applies the difference as one undoable,
+   * collaboratively merged change. Absent everywhere else: render read-only.
+   */
+  editBody?: (update: (body: string) => string) => void;
 };
 
 type LazyBlock = {
@@ -289,12 +304,14 @@ type LazyBlock = {
 /**
  * One `:::name{…}` block an extension renders (plan §6). A `leaf` is a single
  * line whose component replaces it in Live mode too (`widget`). A `container`
- * has a body and keeps its source editable in Live mode (`source`): the host
- * only claims its lines, and the extension's `live` contribution decorates them.
+ * has a body and by default keeps its source editable in Live mode
+ * (`source`): the host only claims its lines, and the extension's `live`
+ * contribution decorates them. A container listed in
+ * `syntax.widgetContainers` is drawn as a widget instead (`widget`).
  */
 export type BlockContribution =
   | ({ form: "leaf"; live: "widget" } & LazyBlock)
-  | ({ form: "container"; live: "source" } & LazyBlock);
+  | ({ form: "container"; live: "source" | "widget" } & LazyBlock);
 
 /** What an inline directive component receives (plan §6). */
 export type InlineProps<TSettings = Record<string, unknown>> = {
@@ -424,11 +441,25 @@ export function defineRender<const M extends ExtensionManifest>(
   const containers = new Set(manifest.syntax?.containers ?? []);
   const blocks = (render.blocks ?? {}) as Record<string, BlockContribution>;
 
+  const widgetContainers = new Set(manifest.syntax?.widgetContainers ?? []);
+  for (const name of widgetContainers) {
+    if (!containers.has(name)) {
+      throw new Error(
+        `"${manifest.id}" lists "${name}" in manifest.syntax.widgetContainers without claiming it in manifest.syntax.containers.`,
+      );
+    }
+  }
+
   for (const [name, block] of Object.entries(blocks)) {
     const claimed = block.form === "leaf" ? leaves : containers;
     if (!claimed.has(name)) {
       throw new Error(
         `"${manifest.id}" renders ${block.form} block "${name}" without claiming it in manifest.syntax.${block.form === "leaf" ? "blocks" : "containers"}.`,
+      );
+    }
+    if (block.form === "container" && (block.live === "widget") !== widgetContainers.has(name)) {
+      throw new Error(
+        `"${manifest.id}" draws container "${name}" as live "${block.live}", but manifest.syntax.widgetContainers ${widgetContainers.has(name) ? "lists" : "does not list"} it.`,
       );
     }
   }

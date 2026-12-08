@@ -1,0 +1,98 @@
+/**
+ * Free input from the find-or-add bar and from agents (docs/32_KITCHEN_PLAN.md
+ * §5.1): "12 eggs exp dec 20, milk, spinach bought yesterday" becomes pantry
+ * drafts with a guessed location. Dates go through the SDK's date grammar,
+ * looking forward for expiry and back for purchase.
+ */
+import { parseNaturalDate } from "@/lib/extension-api/dates";
+
+import { storageOf } from "./freshness";
+import { normalizeName, parseItemLine, type PantryItem, type PantryItemDraft } from "./pantry";
+
+export type QuickAddEntry = {
+  draft: PantryItemDraft;
+  /** Where it goes: the location it lived in before, else a guess by kind. */
+  location: string;
+  /** A known item with the same name in this kitchen (adds a batch to it). */
+  existing: PantryItem | null;
+};
+
+const FREEZER_WORDS = /\b(frozen|ice cream|peas)\b/;
+const FRIDGE_WORDS =
+  /\b(milk|eggs?|chees\w*|yog\w*|chicken|beef|pork|mince|cream|butter|spinach|lettuce|salad|kimchi|tofu|ham|bacon|fish|salmon|berr\w*|gruy\w*|mozzarella|cheddar|parsley|coriander|herbs?|sausages?|leftovers?)\b/;
+
+/** The location a new item most likely goes in, among the kitchen's own. */
+export function guessLocation(name: string, locations: readonly string[], items: readonly PantryItem[]): string {
+  const key = normalizeName(name);
+  const before = items.find((item) => normalizeName(item.name) === key && item.location);
+  if (before?.location) return before.location;
+
+  const want = FREEZER_WORDS.test(key) ? "freezer" : FRIDGE_WORDS.test(key) ? "fridge" : "shelf";
+  const found = locations.find((location) => storageOf(location) === want);
+  if (found) return found;
+  return want === "freezer" ? "Freezer" : want === "fridge" ? "Fridge" : locations.find((l) => storageOf(l) === "shelf") ?? "Pantry";
+}
+
+const DATE_PHRASE = String.raw`((?:in |last |next )?[a-z0-9]+(?: [a-z0-9]+)?(?: ago)?)`;
+
+/** Pulls `exp <date>` / `bought <date>` / `opened <date>` off the end of an entry. */
+function takeDates(text: string, today: string): { rest: string; dates: PantryItemDraft["dates"] } {
+  const dates: PantryItemDraft["dates"] = {};
+  let rest = text;
+  const pattern = new RegExp(String.raw`\s+(exp(?:ires)?|use by|best before|bought|opened)\s+${DATE_PHRASE}$`, "i");
+
+  for (let guard = 0; guard < 3; guard += 1) {
+    const match = pattern.exec(rest);
+    if (!match) break;
+    const word = match[1].toLowerCase();
+    const past = word === "bought" || word === "opened";
+    const parsed = parseNaturalDate(match[2], today, { direction: past ? "past" : "future" });
+    if (!parsed) break;
+    if (past) dates[word as "bought" | "opened"] = parsed.day;
+    else dates.exp = parsed.day;
+    rest = rest.slice(0, match.index);
+  }
+
+  return { rest, dates };
+}
+
+/**
+ * Splits `input` on commas and new lines into entries for this kitchen.
+ * Every entry gets a bought date (today unless it says otherwise).
+ */
+export function parseQuickAdd(
+  input: string,
+  today: string,
+  kitchen: { locations: readonly string[]; items: readonly PantryItem[] },
+): QuickAddEntry[] {
+  return input
+    .split(/[,\n]+/)
+    .map((part) => part.trim())
+    .filter(Boolean)
+    .flatMap((part): QuickAddEntry[] => {
+      const { rest, dates } = takeDates(part, today);
+      const parsed = parseItemLine(`- ${rest}`, 0, null);
+      if (!parsed) return [];
+      const name = parsed.name.charAt(0).toUpperCase() + parsed.name.slice(1);
+      const location = guessLocation(name, kitchen.locations, kitchen.items);
+      const existing =
+        kitchen.items.find((item) => !item.out && normalizeName(item.name) === normalizeName(name)) ?? null;
+      const frozen = storageOf(location) === "freezer";
+      const bought = dates.bought ?? parsed.dates.bought ?? today;
+      return [
+        {
+          location,
+          existing,
+          draft: {
+            name,
+            amount: parsed.amount,
+            dates: { ...parsed.dates, ...dates, bought, ...(frozen ? { frozen: bought } : {}) },
+            out: false,
+            buy: false,
+            note: parsed.note,
+            members: parsed.members,
+          },
+        },
+      ];
+    });
+}

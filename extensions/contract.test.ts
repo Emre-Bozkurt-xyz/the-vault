@@ -172,8 +172,10 @@ describe("every extension", () => {
         for (const name of manifest.syntax?.blocks ?? []) {
           expect(blocks[name]?.form).toBe("leaf");
         }
+        const widgetContainers = new Set(manifest.syntax?.widgetContainers ?? []);
         for (const name of manifest.syntax?.containers ?? []) {
           expect(blocks[name]?.form).toBe("container");
+          expect(blocks[name]?.live).toBe(widgetContainers.has(name) ? "widget" : "source");
         }
         for (const name of manifest.syntax?.inline ?? []) {
           expect(Object.keys(renderModule?.inline ?? {})).toContain(name);
@@ -181,8 +183,10 @@ describe("every extension", () => {
       });
 
       // A container keeps its source in Live mode (`live: "source"`), so
-      // without a `live` contribution it would show there as bare text.
-      if ((manifest.syntax?.containers ?? []).length > 0) {
+      // without a `live` contribution it would show there as bare text. Widget
+      // containers draw themselves.
+      const widgetContainerNames = new Set(manifest.syntax?.widgetContainers ?? []);
+      if ((manifest.syntax?.containers ?? []).some((name) => !widgetContainerNames.has(name))) {
         it("draws its containers in Live mode", () => {
           const renderModule = renderModules.find((module) => module.manifestId === manifest.id);
           expect(renderModule?.live).not.toBeNull();

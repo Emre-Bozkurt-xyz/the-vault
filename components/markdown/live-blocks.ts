@@ -47,7 +47,12 @@ import {
   ExtensionStateStoreProvider,
   type ExtensionStateStore,
 } from "@/lib/extension-api/react";
-import { parseExtensionBlockLine } from "@/lib/extension-host/blocks";
+import {
+  extensionBlocks,
+  extensionWidgetContainerNames,
+  parseExtensionBlockLine,
+} from "@/lib/extension-host/blocks";
+import { scanContainerBlocks } from "@/lib/markdown/directive-blocks";
 import { imageFrameHeight } from "@/lib/image-size-cache";
 import type {
   LiveBlockScanContext,
@@ -140,6 +145,8 @@ export type LiveExtensionBlock = {
   extensionId: string;
   name: string;
   attributes: Record<string, string>;
+  /** A widget container's body as written; absent for a leaf block. */
+  body?: string;
 };
 
 /**
@@ -2118,6 +2125,7 @@ class ExtensionBlockWidget extends WidgetType {
     return (
       widget.block.source === this.block.source &&
       widget.block.documentMarkdown === this.block.documentMarkdown &&
+      widget.block.body === this.block.body &&
       widget.block.extensionId === this.block.extensionId &&
       widget.options.extensions === this.options.extensions &&
       widget.options.extensionStateStore === this.options.extensionStateStore &&
@@ -2135,25 +2143,63 @@ class ExtensionBlockWidget extends WidgetType {
 
     this.root = createRoot(container);
     this.releaseHeight = holdWidgetHeight(container, liveBlockHeightKey(this.block), view);
+    this.render(container, view);
+
+    return container;
+  }
+
+  /**
+   * The same block with new text (a widget container's body after an edit, a
+   * changed attribute): re-render into the existing React root instead of
+   * building a new one, so the component keeps its state (an open dialog, a
+   * half-typed search) across its own edits. Only for the same block in the
+   * same place; anything else is drawn fresh.
+   */
+  updateDOM(dom: HTMLElement, view: EditorView, from?: WidgetType) {
+    if (!(from instanceof ExtensionBlockWidget) || !from.root) return false;
+    const previous = from.block;
+    if (
+      previous.extensionId !== this.block.extensionId ||
+      previous.name !== this.block.name ||
+      previous.from !== this.block.from
+    ) {
+      return false;
+    }
+
+    this.root = from.root;
+    this.releaseHeight = from.releaseHeight;
+    from.root = null;
+    from.releaseHeight = null;
+    this.render(dom, view);
+    return true;
+  }
+
+  private render(container: HTMLElement, view: EditorView) {
+    const ctx = createRenderContext(this.options.extensions, this.block.extensionId);
+    const isContainer = this.block.body !== undefined;
     const host = createElement(ExtensionBlockHost, {
         // Live mode is where blocks are edited, so the widget carries the
         // page's own `canEdit` (Read mode always renders them read-only).
-        ctx: createRenderContext(this.options.extensions, this.block.extensionId),
+        ctx,
         name: this.block.name,
         attributes: this.block.attributes,
         source: this.block.source,
         documentMarkdown: this.block.documentMarkdown,
+        body: isContainer ? this.block.body : null,
+        editBody:
+          isContainer && ctx.canEdit
+            ? (update: (body: string) => string) =>
+                editWidgetContainerBody(view, container, this.block.name, update)
+            : undefined,
         links: {
           wikiLinks: this.options.wikiLinks,
           assetLinks: this.options.assetLinks,
         },
       });
     const store = this.options.extensionStateStore;
-    this.root.render(
+    this.root?.render(
       store ? createElement(ExtensionStateStoreProvider, { value: store }, host) : host,
     );
-
-    return container;
   }
 
   destroy() {
@@ -3127,11 +3173,38 @@ function getLiveExtensionBlocks(
   const doc = getScanDocument(state.doc);
   const isExcluded = createRangeLookup(excludedRanges);
   let documentMarkdown: string | null = null;
+  const containerLines = new Set<number>();
+
+  // Widget containers (`syntax.widgetContainers`) replace all their lines,
+  // like a multi-line leaf. Unclosed ones stay source: their extent is a guess.
+  if (extensionWidgetContainerNames.length > 0) {
+    for (const container of scanContainerBlocks(doc.toString(), extensionWidgetContainerNames)) {
+      if (!container.closed || isExcluded(container.from)) continue;
+      const definition = extensionBlocks.get(container.name.toLowerCase());
+      if (!definition) continue;
+
+      for (let line = container.startLine; line <= container.endLine; line += 1) {
+        containerLines.add(line);
+      }
+      blocks.push({
+        kind: "extensionBlock",
+        from: container.from,
+        to: container.to,
+        startLine: container.startLine,
+        endLine: container.endLine,
+        source: doc.line(container.startLine).text.trim(),
+        extensionId: definition.extensionId,
+        name: definition.name,
+        attributes: container.attributes,
+        body: container.body.map((line) => line.text).join("\n"),
+      });
+    }
+  }
 
   for (let lineNumber = 1; lineNumber <= doc.lines; lineNumber += 1) {
     const line = doc.line(lineNumber);
 
-    if (isExcluded(line.from)) {
+    if (isExcluded(line.from) || containerLines.has(lineNumber)) {
       continue;
     }
 
@@ -3154,7 +3227,65 @@ function getLiveExtensionBlocks(
     });
   }
 
-  return blocks;
+  return containerLines.size > 0 ? blocks.sort((a, b) => a.from - b.from) : blocks;
+}
+
+/**
+ * Applies a widget container's `editBody`: finds the container where its
+ * widget sits now (positions move as others type), hands `update` the body
+ * the editor holds, and dispatches only the changed span, so the edit is one
+ * undo step and merges with collaborators like typing would.
+ */
+function editWidgetContainerBody(
+  view: EditorView,
+  dom: HTMLElement,
+  name: string,
+  update: (body: string) => string,
+) {
+  let position: number;
+  try {
+    position = view.posAtDOM(dom);
+  } catch {
+    return;
+  }
+
+  const doc = view.state.doc;
+  const startLine = doc.lineAt(position).number;
+  const container = scanContainerBlocks(doc.toString(), [name]).find(
+    (candidate) => candidate.startLine === startLine && candidate.closed,
+  );
+  if (!container) return;
+
+  const bodyFrom = doc.line(container.startLine).to + 1;
+  const bodyTo = container.body.length > 0 ? container.body[container.body.length - 1].to : bodyFrom - 1;
+  const current = container.body.map((line) => line.text).join("\n");
+  const next = update(current);
+  if (next === current) return;
+
+  if (container.body.length === 0) {
+    view.dispatch({ changes: { from: bodyFrom - 1, insert: `\n${next}` }, userEvent: "input.extension" });
+    return;
+  }
+
+  let prefix = 0;
+  const max = Math.min(current.length, next.length);
+  while (prefix < max && current[prefix] === next[prefix]) prefix += 1;
+  let suffix = 0;
+  while (
+    suffix < max - prefix &&
+    current[current.length - 1 - suffix] === next[next.length - 1 - suffix]
+  ) {
+    suffix += 1;
+  }
+
+  view.dispatch({
+    changes: {
+      from: bodyFrom + prefix,
+      to: bodyTo - suffix,
+      insert: next.slice(prefix, next.length - suffix),
+    },
+    userEvent: "input.extension",
+  });
 }
 
 function getLiveTableBlocks(

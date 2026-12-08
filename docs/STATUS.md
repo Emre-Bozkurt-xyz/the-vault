@@ -31,6 +31,7 @@ first lines say so).
 | Area | Plan | State |
 |---|---|---|
 | Folder templates and macros | `31_FOLDER_TEMPLATES_PLAN.md` | Shipped 2026-12-06 (slices 1-4) after a green first Playwright pass: a `.template` document per folder (dialog, link-create, MCP `create_document`), shared folders included, macros with `{{cursor}}`, skeleton thumbnails, dot documents hidden. Shipped with it: one folder picker (mini tree with fuzzy search) at every place a folder is chosen. Macro autocomplete after `{{` shipped 2026-12-07 (Playwright green). Left: the rest of the browser check (plan rows 5, 6) |
+| Kitchen (pantry, recipes, meal ideas) | `32_KITCHEN_PLAN.md` | Slices 0–2 shipped 2026-12-07: SDK widget containers and cross-document actions, the pantry model and widget, stock actions for agents; unit and Playwright green. Next: the ingredient card |
 | Agent knowledge base (`.kb`) | `30_AGENT_KNOWLEDGE_BASE_PLAN.md` | Built and deployed 2026-12-06. Left: confirm in real chats that agents call `get_context` and write back unprompted |
 | Performance and resource usage | `25_PERFORMANCE_AND_RESOURCE_USAGE_PLAN.md` | First pass done; tab and navigation pass measured 2026-12-02. Slice 0 baseline not run; slices 1, 5, 6, 7 partly done; slice 4 not started |
 | Code blocks and execution | `22_CODE_BLOCKS_AND_EXECUTION_PLAN.md` | Slices 1-5 run in production under gVisor. Slice 6 left |

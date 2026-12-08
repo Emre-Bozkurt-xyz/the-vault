@@ -307,6 +307,17 @@ describe("getMarkdownLiveBlocks", () => {
     expect(shape(getMarkdownLiveBlocks(editor(doc)))).toEqual(["callout 1-4", "mathBlock 6-8"]);
   });
 
+  it("draws a widget container (syntax.widgetContainers) as one block with its body", () => {
+    // `pantry` is a widget container of the installed kitchen extension.
+    const doc = ["Intro", ":::pantry", "### Fridge", "- Eggs", ":::", "", ":::pantry", "- unclosed"].join("\n");
+    const blocks = getMarkdownLiveBlocks(editor(doc));
+    const containers = blocks.filter((block) => block.kind === "extensionBlock");
+    expect(shape(containers)).toEqual(["extensionBlock 2-5"]);
+    expect(containers[0]).toMatchObject({ name: "pantry", body: "### Fridge\n- Eggs" });
+    // An unclosed container stays source: its extent would be a guess.
+    expect(blocks.some((block) => block.startLine === 7)).toBe(false);
+  });
+
   it("handles empty and one-line documents", () => {
     expect(getMarkdownLiveBlocks(editor(""))).toEqual([]);
     expect(shape(getMarkdownLiveBlocks(editor("$$ a $$")))).toEqual(["mathBlock 1-1"]);

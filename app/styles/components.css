@@ -5835,4 +5835,839 @@
     background: var(--card);
     border-right: 1px solid var(--border);
   }
+
+  /* ---- Kitchen: the pantry widget (extensions/kitchen, docs/32_KITCHEN_PLAN.md §5) ---- */
+  .vault-cm-pantry-rendered {
+    display: block;
+    width: 100%;
+    padding-block: 0.6rem;
+    white-space: normal;
+    pointer-events: auto;
+    user-select: auto;
+  }
+
+  .vault-pantry,
+  .vault-pantry-dialog {
+    --pantry-soon: oklch(0.6 0.15 62);
+    --pantry-soon-text: oklch(0.5 0.13 58);
+    --pantry-soon-wash: color-mix(in oklab, var(--pantry-soon) 14%, transparent);
+    --pantry-past: oklch(0.55 0.2 27);
+    --pantry-past-wash: color-mix(in oklab, var(--pantry-past) 14%, transparent);
+    --pantry-hint: oklch(0.5 0.1 250);
+    --pantry-here: oklch(0.55 0.1 155);
+  }
+
+  .vault-pantry {
+    container-type: inline-size;
+    position: relative;
+    box-sizing: border-box;
+    display: flex;
+    flex-direction: column;
+    gap: 0.75rem;
+    padding: 1rem 0 0;
+    border: 1px solid color-mix(in oklab, var(--border) 85%, transparent);
+    border-radius: 0.9rem;
+    background: var(--card);
+    color: var(--card-foreground);
+    font-family: var(--font-sans);
+    font-size: 0.875rem;
+    line-height: 1.4;
+  }
+
+  .dark .vault-pantry,
+  .dark .vault-pantry-dialog {
+    --pantry-soon-text: oklch(0.78 0.13 70);
+    --pantry-past: oklch(0.7 0.17 25);
+    --pantry-hint: oklch(0.75 0.09 250);
+  }
+
+  .vault-pantry *,
+  .vault-pantry *::before,
+  .vault-pantry *::after {
+    box-sizing: border-box;
+  }
+
+  .vault-pantry button {
+    font: inherit;
+    color: inherit;
+    cursor: pointer;
+  }
+
+  .vault-pantry button:disabled {
+    cursor: default;
+  }
+
+  .vault-pantry svg {
+    width: 1rem;
+    height: 1rem;
+    flex: none;
+  }
+
+  .vault-pantry-header {
+    display: flex;
+    flex-direction: column;
+    gap: 0.35rem;
+    padding: 0 1rem;
+  }
+
+  .vault-pantry-title-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+  }
+
+  .vault-pantry-title {
+    margin: 0;
+    font-family: var(--font-heading);
+    font-size: 1.75rem;
+    font-weight: 400;
+    line-height: 1.05;
+  }
+
+  .vault-pantry-counts {
+    margin: 0;
+    color: var(--muted-foreground);
+    font-size: 0.8125rem;
+  }
+
+  .vault-pantry-here {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4rem;
+    padding: 0.3rem 0.65rem;
+    border-radius: 999px;
+    background: var(--muted);
+    font-size: 0.75rem;
+  }
+
+  .vault-pantry-here-dot {
+    width: 0.45rem;
+    height: 0.45rem;
+    border-radius: 50%;
+    background: var(--pantry-here);
+  }
+
+  .vault-pantry-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.3rem;
+    min-height: 2rem;
+    padding: 0 0.7rem;
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    background: var(--background);
+    font-size: 0.75rem;
+  }
+
+  .vault-pantry-chip.is-active {
+    border-color: var(--primary);
+    background: var(--primary);
+    color: var(--primary-foreground);
+  }
+
+  .vault-pantry-chip--dashed {
+    align-self: flex-start;
+    border-style: dashed;
+    background: transparent;
+  }
+
+  .vault-pantry-eyebrow {
+    display: flex;
+    justify-content: space-between;
+    margin: 0;
+    padding: 0.5rem 1rem 0.25rem;
+    color: var(--muted-foreground);
+    font-size: 0.6875rem;
+    font-weight: 600;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+  }
+
+  .vault-pantry-eyebrow--soon {
+    color: var(--pantry-soon-text);
+  }
+
+  .vault-pantry-rail {
+    display: flex;
+    gap: 0.6rem;
+    margin: 0;
+    padding: 0 1rem 0.25rem;
+    overflow-x: auto;
+    list-style: none;
+    scrollbar-width: none;
+  }
+
+  .vault-pantry-card {
+    display: flex;
+    flex: 0 0 9.5rem;
+    flex-direction: column;
+    gap: 0.45rem;
+    padding: 0.7rem;
+    border: 1px solid var(--border);
+    border-radius: 0.75rem;
+    background: var(--background);
+  }
+
+  .vault-pantry-card-main {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    min-width: 0;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    text-align: left;
+  }
+
+  .vault-pantry-card-name {
+    overflow: hidden;
+    font-weight: 500;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .vault-pantry-card-actions {
+    display: flex;
+    gap: 0.35rem;
+  }
+
+  .vault-pantry-card-actions button {
+    display: grid;
+    flex: 0 0 2.1rem;
+    min-height: 2rem;
+    place-items: center;
+    border: 1px solid var(--border);
+    border-radius: 0.5rem;
+    background: var(--card);
+    font-size: 0.75rem;
+  }
+
+  .vault-pantry-card-actions button:first-child {
+    flex: 1;
+  }
+
+  .vault-pantry-state {
+    font-size: 0.75rem;
+    font-weight: 600;
+  }
+
+  .vault-pantry-state--soon,
+  .vault-pantry-state--today,
+  .vault-pantry-state--check {
+    color: var(--pantry-soon-text);
+  }
+
+  .vault-pantry-state--past {
+    color: var(--pantry-past);
+  }
+
+  .vault-pantry-ring-track {
+    fill: none;
+    stroke: color-mix(in oklab, var(--muted-foreground) 25%, transparent);
+    stroke-width: 2.6;
+  }
+
+  .vault-pantry-ring-arc {
+    fill: none;
+    stroke: var(--foreground);
+    stroke-width: 2.6;
+    stroke-linecap: round;
+  }
+
+  .vault-pantry-ring--none .vault-pantry-ring-track {
+    stroke-dasharray: 2.4 2.4;
+  }
+
+  .vault-pantry-ring--soon .vault-pantry-ring-arc,
+  .vault-pantry-ring--check .vault-pantry-ring-arc {
+    stroke: var(--pantry-soon);
+  }
+
+  .vault-pantry-ring--today .vault-pantry-ring-arc {
+    stroke: var(--pantry-soon);
+  }
+
+  .vault-pantry-ring--today .vault-pantry-ring-track {
+    fill: var(--pantry-soon-wash);
+  }
+
+  .vault-pantry-ring--past .vault-pantry-ring-arc {
+    stroke: var(--pantry-past);
+  }
+
+  .vault-pantry-ring--past .vault-pantry-ring-track {
+    fill: var(--pantry-past-wash);
+  }
+
+  .vault-pantry-tabs {
+    position: sticky;
+    top: 0;
+    z-index: 2;
+    display: flex;
+    gap: 0.35rem;
+    padding: 0.4rem 1rem;
+    overflow-x: auto;
+    background: var(--card);
+    scrollbar-width: none;
+  }
+
+  .vault-pantry-tab {
+    flex: none;
+    min-height: 2.1rem;
+    padding: 0 0.8rem;
+    border: 0;
+    border-radius: 999px;
+    background: var(--muted);
+    font-size: 0.8125rem;
+  }
+
+  .vault-pantry-tab.is-active {
+    background: var(--primary);
+    color: var(--primary-foreground);
+  }
+
+  .vault-pantry-tab-count {
+    opacity: 0.6;
+  }
+
+  .vault-pantry-sections {
+    display: grid;
+    gap: 0.25rem;
+  }
+
+  /* Wide blocks show the places side by side; phones stack them. */
+  @container (min-width: 46rem) {
+    .vault-pantry-sections.is-all {
+      grid-template-columns: repeat(auto-fit, minmax(17rem, 1fr));
+      column-gap: 0.5rem;
+    }
+  }
+
+  .vault-pantry-list {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .vault-pantry-row {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    min-height: 3rem;
+    padding: 0.25rem 0.75rem 0.25rem 1rem;
+  }
+
+  .vault-pantry-row-main {
+    display: flex;
+    flex: 1;
+    align-items: center;
+    gap: 0.7rem;
+    min-width: 0;
+    padding: 0.25rem 0;
+    border: 0;
+    background: transparent;
+    text-align: left;
+  }
+
+  .vault-pantry-row-text {
+    display: flex;
+    flex-direction: column;
+    gap: 0.1rem;
+    min-width: 0;
+  }
+
+  .vault-pantry-row-name {
+    overflow: hidden;
+    font-weight: 500;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .vault-pantry-row-sub {
+    overflow: hidden;
+    color: var(--muted-foreground);
+    font-size: 0.75rem;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .vault-pantry-hint {
+    color: var(--pantry-hint);
+  }
+
+  .vault-pantry-row.is-out .vault-pantry-row-name {
+    color: var(--muted-foreground);
+    text-decoration: line-through;
+  }
+
+  .vault-pantry-stepper {
+    display: inline-flex;
+    align-items: center;
+    border: 1px solid var(--border);
+    border-radius: 0.65rem;
+    background: var(--background);
+  }
+
+  .vault-pantry-stepper button {
+    display: grid;
+    width: 2.5rem;
+    height: 2.5rem;
+    place-items: center;
+    border: 0;
+    background: transparent;
+  }
+
+  .vault-pantry-stepper-value,
+  .vault-pantry-amount {
+    min-width: 1.5rem;
+    font-variant-numeric: tabular-nums;
+    font-weight: 600;
+    text-align: center;
+  }
+
+  .vault-pantry-level,
+  .vault-pantry-amount--button,
+  .vault-pantry-button,
+  .vault-pantry-icon-button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.45rem;
+    min-height: 2.5rem;
+    padding: 0 0.75rem;
+    border: 1px solid var(--border);
+    border-radius: 0.65rem;
+    background: var(--background);
+  }
+
+  .vault-pantry-level span:last-child {
+    width: 2rem;
+    color: var(--muted-foreground);
+    font-size: 0.75rem;
+    text-align: left;
+  }
+
+  .vault-pantry-amount--quiet {
+    color: var(--muted-foreground);
+    font-size: 0.75rem;
+    font-weight: 400;
+  }
+
+  .vault-pantry-icon-button {
+    width: 2.5rem;
+    padding: 0;
+  }
+
+  .vault-pantry-icon-button.is-on {
+    border-color: var(--primary);
+    background: var(--primary);
+    color: var(--primary-foreground);
+  }
+
+  .vault-pantry-gauge {
+    display: inline-flex;
+    align-items: flex-end;
+    gap: 0.2rem;
+  }
+
+  .vault-pantry-gauge-bar {
+    width: 0.35rem;
+    border-radius: 0.15rem;
+    background: color-mix(in oklab, var(--muted-foreground) 25%, transparent);
+  }
+
+  .vault-pantry-gauge-bar:nth-child(1) { height: 0.6rem; }
+  .vault-pantry-gauge-bar:nth-child(2) { height: 0.85rem; }
+  .vault-pantry-gauge-bar:nth-child(3) { height: 1.1rem; }
+
+  .vault-pantry-gauge-bar.is-filled {
+    background: var(--foreground);
+  }
+
+  .vault-pantry-gauge--low .vault-pantry-gauge-bar.is-filled {
+    background: var(--pantry-soon);
+  }
+
+  .vault-pantry-out {
+    border-top: 1px solid color-mix(in oklab, var(--border) 70%, transparent);
+  }
+
+  .vault-pantry-out-toggle {
+    width: 100%;
+    min-height: 2.75rem;
+    align-items: center;
+    border: 0;
+    background: transparent;
+  }
+
+  .vault-pantry-empty {
+    margin: 0;
+    padding: 0.75rem 1rem;
+    color: var(--muted-foreground);
+  }
+
+  /* The find-or-add bar stays at the bottom of the screen while the pantry scrolls. */
+  .vault-pantry-bar {
+    position: sticky;
+    bottom: 0;
+    z-index: 3;
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+    padding: 0.6rem 0.75rem 0.75rem;
+    border-top: 1px solid color-mix(in oklab, var(--border) 70%, transparent);
+    border-radius: 0 0 0.9rem 0.9rem;
+    background: color-mix(in oklab, var(--card) 94%, transparent);
+    backdrop-filter: blur(6px);
+  }
+
+  .vault-pantry-bar-row {
+    display: flex;
+    gap: 0.5rem;
+  }
+
+  .vault-pantry-search {
+    display: flex;
+    flex: 1;
+    align-items: center;
+    gap: 0.5rem;
+    min-height: 2.85rem;
+    padding: 0 0.75rem;
+    border: 1px solid var(--border);
+    border-radius: 0.75rem;
+    background: var(--background);
+    color: var(--muted-foreground);
+  }
+
+  .vault-pantry-search--dashed {
+    margin: 0.5rem 0 0;
+    border-style: dashed;
+  }
+
+  .vault-pantry-search input {
+    flex: 1;
+    min-width: 0;
+    border: 0;
+    outline: none;
+    background: transparent;
+    color: var(--foreground);
+    font: inherit;
+    font-size: 1rem;
+  }
+
+  .vault-pantry-clear {
+    display: grid;
+    padding: 0.25rem;
+    border: 0;
+    background: transparent;
+  }
+
+  .vault-pantry-cart {
+    position: relative;
+    width: 2.85rem;
+    min-height: 2.85rem;
+  }
+
+  .vault-pantry-badge {
+    position: absolute;
+    top: -0.4rem;
+    right: -0.4rem;
+    min-width: 1.2rem;
+    height: 1.2rem;
+    padding: 0 0.3rem;
+    border-radius: 999px;
+    background: var(--primary);
+    color: var(--primary-foreground);
+    font-size: 0.6875rem;
+    line-height: 1.2rem;
+  }
+
+  .vault-pantry-preview {
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+    padding: 0.75rem;
+    border: 1px solid var(--border);
+    border-radius: 0.8rem;
+    background: var(--popover);
+    box-shadow: 0 10px 30px -12px rgb(0 0 0 / 0.25);
+  }
+
+  .vault-pantry-preview-title {
+    margin: 0;
+    color: var(--muted-foreground);
+    font-size: 0.75rem;
+  }
+
+  .vault-pantry-preview-line {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.35rem;
+    margin: 0;
+  }
+
+  .vault-pantry-pill {
+    padding: 0.15rem 0.55rem;
+    border-radius: 999px;
+    background: var(--muted);
+    font-size: 0.75rem;
+  }
+
+  .vault-pantry-primary {
+    min-height: 2.75rem;
+    padding: 0 1rem;
+    border: 0;
+    border-radius: 0.7rem;
+    background: var(--primary);
+    color: var(--primary-foreground);
+    font-weight: 500;
+  }
+
+  .vault-pantry-primary:disabled {
+    opacity: 0.45;
+  }
+
+  .vault-pantry-toast {
+    position: sticky;
+    bottom: 5rem;
+    z-index: 4;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+    margin: 0 0.75rem 0.5rem;
+    padding: 0.45rem 0.45rem 0.45rem 0.85rem;
+    border-radius: 0.7rem;
+    background: var(--foreground);
+    color: var(--background);
+    font-size: 0.8125rem;
+  }
+
+  .vault-pantry-toast button {
+    min-height: 2.25rem;
+    padding: 0 0.75rem;
+    border: 0;
+    border-radius: 0.5rem;
+    background: transparent;
+    color: inherit;
+    font-weight: 600;
+    text-decoration: underline;
+  }
+
+  /* Dialogs: a bottom sheet on phones, a card elsewhere. */
+  .vault-pantry-dialog {
+    max-height: min(90dvh, 44rem);
+    overflow-y: auto;
+    font-family: var(--font-sans);
+  }
+
+  .vault-pantry-dialog-head {
+    display: flex;
+    flex-direction: column;
+    gap: 0.25rem;
+    padding-right: 2rem;
+  }
+
+  .vault-pantry-dialog-label {
+    margin: 0;
+    color: var(--muted-foreground);
+    font-size: 0.75rem;
+  }
+
+  .vault-pantry-dialog-group {
+    display: flex;
+    flex-direction: column;
+    gap: 0.4rem;
+  }
+
+  .vault-pantry-segment {
+    display: flex;
+    gap: 0.25rem;
+    padding: 0.25rem;
+    border-radius: 0.7rem;
+    background: var(--muted);
+  }
+
+  .vault-pantry-segment button {
+    flex: 1;
+    min-height: 2.25rem;
+    border: 0;
+    border-radius: 0.5rem;
+    background: transparent;
+    font: inherit;
+    font-size: 0.8125rem;
+    cursor: pointer;
+  }
+
+  .vault-pantry-segment button.is-active {
+    background: var(--background);
+    box-shadow: 0 1px 3px rgb(0 0 0 / 0.12);
+  }
+
+  .vault-pantry-chips {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.35rem;
+  }
+
+  .vault-pantry-dialog .vault-pantry-chip,
+  .vault-pantry-dialog .vault-pantry-button,
+  .vault-pantry-dialog .vault-pantry-primary {
+    font: inherit;
+    font-size: 0.8125rem;
+    cursor: pointer;
+  }
+
+  .vault-pantry-dialog svg {
+    width: 0.9rem;
+    height: 0.9rem;
+  }
+
+  .vault-pantry-dates {
+    display: flex;
+    flex-direction: column;
+    border-top: 1px solid var(--border);
+  }
+
+  .vault-pantry-date {
+    display: grid;
+    grid-template-columns: 4.5rem 1fr;
+    align-items: center;
+    gap: 0.35rem 0.6rem;
+    padding: 0.55rem 0;
+    border-bottom: 1px solid var(--border);
+  }
+
+  .vault-pantry-date-label {
+    color: var(--muted-foreground);
+    font-size: 0.8125rem;
+  }
+
+  .vault-pantry-date-actions {
+    display: flex;
+    flex-wrap: wrap;
+    grid-column: 2;
+    gap: 0.35rem;
+  }
+
+  .vault-pantry-date-input {
+    width: 7.5rem;
+    min-height: 2rem;
+    padding: 0 0.6rem;
+    border: 1px dashed var(--border);
+    border-radius: 999px;
+    background: transparent;
+    color: var(--foreground);
+    font: inherit;
+    font-size: 0.8125rem;
+  }
+
+  .vault-pantry-note {
+    margin: 0;
+    color: var(--muted-foreground);
+  }
+
+  .vault-pantry-dialog-actions,
+  .vault-pantry-triage {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.5rem;
+  }
+
+  .vault-pantry-triage .vault-pantry-button {
+    min-height: 3.25rem;
+    font-size: 0.9375rem;
+  }
+
+  .vault-pantry-button--quiet {
+    border-style: dashed;
+    color: var(--muted-foreground);
+  }
+
+  .vault-pantry-button--danger {
+    color: var(--destructive);
+  }
+
+  .vault-pantry-printed {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+    min-height: 3rem;
+    padding: 0 0.85rem;
+    border: 1px dashed var(--border);
+    border-radius: 0.7rem;
+  }
+
+  .vault-pantry-printed input {
+    border: 0;
+    background: transparent;
+    color: var(--foreground);
+    font: inherit;
+  }
+
+  .vault-pantry-dialog--tall {
+    min-height: min(80dvh, 40rem);
+    align-content: start;
+  }
+
+  .vault-pantry-shop {
+    display: flex;
+    flex-direction: column;
+    gap: 0.25rem;
+    overflow-y: auto;
+  }
+
+  .vault-pantry-shop .vault-pantry-eyebrow {
+    padding-inline: 0;
+  }
+
+  .vault-pantry-shop-row {
+    display: flex;
+    width: 100%;
+    align-items: center;
+    gap: 0.85rem;
+    min-height: 3.25rem;
+    padding: 0.4rem 0;
+    border: 0;
+    background: transparent;
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+  }
+
+  .vault-pantry-shop-row .vault-pantry-row-name {
+    font-size: 1rem;
+  }
+
+  .vault-pantry-shop-row.is-on .vault-pantry-row-name {
+    color: var(--muted-foreground);
+    text-decoration: line-through;
+  }
+
+  .vault-pantry-check {
+    display: grid;
+    flex: 0 0 1.6rem;
+    height: 1.6rem;
+    place-items: center;
+    border: 2px solid var(--border);
+    border-radius: 0.45rem;
+  }
+
+  .vault-pantry-shop-row.is-on .vault-pantry-check {
+    border-color: var(--primary);
+    background: var(--primary);
+    color: var(--primary-foreground);
+  }
+
+  .vault-pantry-shop-footer {
+    display: flex;
+    flex-direction: column;
+    gap: 0.6rem;
+    padding-top: 0.5rem;
+    border-top: 1px solid var(--border);
+  }
 }

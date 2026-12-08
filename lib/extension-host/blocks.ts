@@ -37,11 +37,19 @@ export type ExtensionBlockDefinition = {
   /** `leaf`: `:::name{…}` alone. `container`: `:::name{…}` … `:::` with a body. */
   form: "leaf" | "container";
   includeDocumentSource?: boolean;
+  /** A container drawn as a widget in Live mode (`syntax.widgetContainers`). */
+  liveWidget?: boolean;
 };
 
 const documentSourceBlocks = new Set(
   extensionManifests.flatMap((manifest) =>
     (manifest.syntax?.documentSourceBlocks ?? []).map((name) => `${manifest.id}:${name.toLowerCase()}`),
+  ),
+);
+
+const widgetContainerKeys = new Set(
+  extensionManifests.flatMap((manifest) =>
+    (manifest.syntax?.widgetContainers ?? []).map((name) => `${manifest.id}:${name.toLowerCase()}`),
   ),
 );
 
@@ -108,7 +116,13 @@ export const extensionBlocks: ReadonlyMap<string, ExtensionBlockDefinition> = ne
   ...[...extensionDirectiveOwners.container].map(
     ([name, extensionId]): [string, ExtensionBlockDefinition] => [
       name,
-      { extensionId, name, form: "container", includeDocumentSource: false },
+      {
+        extensionId,
+        name,
+        form: "container",
+        includeDocumentSource: false,
+        liveWidget: widgetContainerKeys.has(`${extensionId}:${name}`),
+      },
     ],
   ),
 ]);
@@ -117,6 +131,13 @@ export const extensionBlocks: ReadonlyMap<string, ExtensionBlockDefinition> = ne
 export const extensionContainerNames: readonly string[] = [
   ...extensionDirectiveOwners.container.keys(),
 ];
+
+/** Containers drawn as widgets in Live mode, for the Live-mode block scan. */
+export const extensionWidgetContainerNames: readonly string[] = [
+  ...extensionBlocks.values(),
+]
+  .filter((definition) => definition.liveWidget)
+  .map((definition) => definition.name);
 
 /** `extensionId:name`, the key block components are registered under. */
 export function extensionBlockKey(extensionId: string, name: string): string {

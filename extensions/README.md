@@ -32,7 +32,8 @@ goes, ask: is it part of the document, or a tool for writing it?
 **Syntax is a directive or a fence.** A block is `:::name{attributes}` on its
 own line (`syntax.blocks`), or `:::name{…}` … `:::` with a body
 (`syntax.containers`, whose source stays editable in Live mode, drawn by your
-`live`). An inline value is `:name[…]{…}` (`syntax.inline`). If values depend on
+`live`). A container also listed in `syntax.widgetContainers` is drawn as a
+widget in Live mode instead (see "A widget container" below). An inline value is `:name[…]{…}` (`syntax.inline`). If values depend on
 each other across the page, as calc's names do, `analyze` sees every occurrence
 in order once and your components read its result. A diagram-style renderer claims a
 fence language. Claim names in the manifest's `syntax`; never invent new
@@ -146,6 +147,26 @@ The host handles lazy loading, Suspense, source reveal in Live mode, fenced-code
 exclusion, and errors: a block that throws shows its source, never a broken
 page.
 
+### A widget container
+
+When the body is data a person should edit through controls rather than as
+text (Kitchen's `:::pantry` list), list the container in
+`syntax.widgetContainers` and give it `{ form: "container", live: "widget" }`.
+The component then replaces the container's lines in Live mode, like a leaf
+block, and its source reveals the same way. Where the viewer can edit, it gets
+`editBody`:
+
+```tsx
+editBody?.((body) => body.replace("- 2 Eggs", "- 1 Eggs"));
+```
+
+`update` receives the body as the editor holds it *now* (not the possibly
+stale `body` prop) and returns the new body; the host applies only the
+changed span, as one undo step, merged with collaborators. Find your item
+again inside `update` rather than trusting a line number from render. The
+widget keeps its React state across its own edits. `editBody` is absent in
+Read mode, on public pages and for viewers: render read-only then.
+
 ### 4. An overlay
 
 An overlay is a layer drawn over the whole document, like stickers. Declare its
@@ -220,6 +241,22 @@ export default defineServer(manifest, {
 
 Actions are what MCP agents call, and what your own UI calls through
 `useExtensionAction`: one permission-checked dispatcher for both.
+
+Beyond state, the context offers, each gated by the action's permissions:
+
+- `documents.listWithMarkdown({ folder? })` and `documents.read(id)` (with
+  `document:read`): documents the user can open, with their Markdown.
+- `documents.update(id, update)` (with `document:write`): read-modify-write on
+  the live document; `update` gets the text collaborators see and returns the
+  new text, applied as a minimal change. Throws when the user cannot edit.
+- `updateSettings(patch)` (mutating actions of an extension with settings):
+  merges into the acting user's own settings for this extension, validated by
+  the manifest schema, and tells their open tabs. For a choice made in the
+  extension's UI or through an agent ("I'm cooking at …").
+
+Dates for extensions are in `@/lib/extension-api/dates`: day keys and the
+natural date grammar Tasks uses (`parseNaturalDate(text, today, { direction:
+"past" })` reads "yesterday", "3 days ago", "last fri").
 
 **State that refers to the user's files.** If a state stores asset ids (a
 sticker's image, a background photo), say how to find them, so Vault can warn

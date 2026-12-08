@@ -48,6 +48,7 @@ export function ExtensionBlockHost({
   body = null,
   occurrenceKey = null,
   links,
+  editBody,
 }: {
   ctx: ExtensionRenderContext;
   name: string;
@@ -59,6 +60,8 @@ export function ExtensionBlockHost({
   /** A container's occurrence key; omitted for a leaf. */
   occurrenceKey?: string | null;
   links: ExtensionLinks;
+  /** A widget container's body editor (Live mode, editable); see `BlockProps`. */
+  editBody?: (update: (body: string) => string) => void;
 }) {
   const definition = extensionBlocks.get(name);
   // Containers read their document's occurrences from the surrounding
@@ -95,6 +98,7 @@ export function ExtensionBlockHost({
           body={body}
           occurrenceKey={occurrenceKey}
           links={links}
+          editBody={editBody}
           document={occurrenceKey === null ? null : document}
         />
       </Suspense>

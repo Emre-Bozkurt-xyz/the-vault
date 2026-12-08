@@ -32,7 +32,15 @@ function weekdayOf(dayKey: string): number {
  * tomorrow: only full weekday names, no `tom`/`tod`, and no month prefixes
  * shorter than three letters. The `@` menu is explicit, so it is not strict.
  */
-type ParseOptions = { strict?: boolean };
+type ParseOptions = {
+  strict?: boolean;
+  /**
+   * Which way an ambiguous date points. `future` (the default, for due dates):
+   * "friday" is the next Friday and "oct 2" the next Oct 2. `past` (for things
+   * that already happened, like a purchase): the most recent ones.
+   */
+  direction?: "future" | "past";
+};
 
 /** Index of a weekday named by `word` (full name, or a prefix of 2+ letters when not strict). */
 function weekdayIndex(word: string, options: ParseOptions = {}): number {
@@ -80,11 +88,30 @@ function parseTime(text: string): string | null {
   return `${pad(hours)}:${pad(minutes)}`;
 }
 
-/** A month and day, rolled into next year when it has already passed. */
-function monthDay(today: string, month: number, day: number): string | null {
+/** The last `weekday` strictly before `today`. */
+function previousWeekday(today: string, weekday: number): string {
+  const offset = (weekdayOf(today) - weekday + 7) % 7 || 7;
+  return addDaysToDayKey(today, -offset);
+}
+
+/**
+ * A month and day, rolled into next year when it has already passed (or, in
+ * the past direction, into last year when it has not happened yet).
+ */
+function monthDay(
+  today: string,
+  month: number,
+  day: number,
+  direction: ParseOptions["direction"] = "future",
+): string | null {
   const year = Number(today.slice(0, 4));
   const candidate = `${year}-${pad(month + 1)}-${pad(day)}`;
   if (!isValidDayKey(candidate)) return null;
+  if (direction === "past") {
+    if (candidate <= today) return candidate;
+    const lastYear = `${year - 1}-${pad(month + 1)}-${pad(day)}`;
+    return isValidDayKey(lastYear) ? lastYear : null;
+  }
   if (candidate >= today) return candidate;
   const nextYear = `${year + 1}-${pad(month + 1)}-${pad(day)}`;
   return isValidDayKey(nextYear) ? nextYear : null;
@@ -97,6 +124,23 @@ function parseDay(text: string, today: string, options: ParseOptions = {}): stri
   }
   if (text === "next week") return nextWeekStart(today);
   if (isValidDayKey(text)) return text;
+
+  // Words that only make sense looking back; Tasks' due dates never see them.
+  if (options.direction === "past") {
+    if (text === "yesterday") return addDaysToDayKey(today, -1);
+
+    const agoMatch = /^(\d{1,3}) ?(days?|d|weeks?|w) ago$/.exec(text);
+    if (agoMatch) {
+      const count = Number(agoMatch[1]);
+      return addDaysToDayKey(today, -(agoMatch[2].startsWith("w") ? count * 7 : count));
+    }
+
+    const lastMatch = /^last ([a-z]+)$/.exec(text);
+    if (lastMatch) {
+      const weekday = weekdayIndex(lastMatch[1], options);
+      return weekday === -1 ? null : previousWeekday(today, weekday);
+    }
+  }
 
   const inMatch = /^in (\d{1,3}) ?(days?|d|weeks?|w)$/.exec(text);
   if (inMatch) {
@@ -111,16 +155,18 @@ function parseDay(text: string, today: string, options: ParseOptions = {}): stri
   }
 
   const weekday = weekdayIndex(text, options);
-  if (weekday !== -1) return nextWeekday(today, weekday);
+  if (weekday !== -1) {
+    return options.direction === "past" ? previousWeekday(today, weekday) : nextWeekday(today, weekday);
+  }
 
   const monthFirst = /^([a-z]+) (\d{1,2})$/.exec(text);
   if (monthFirst && monthIndex(monthFirst[1]) !== -1) {
-    return monthDay(today, monthIndex(monthFirst[1]), Number(monthFirst[2]));
+    return monthDay(today, monthIndex(monthFirst[1]), Number(monthFirst[2]), options.direction);
   }
 
   const dayFirst = /^(\d{1,2}) ([a-z]+)$/.exec(text);
   if (dayFirst && monthIndex(dayFirst[2]) !== -1) {
-    return monthDay(today, monthIndex(dayFirst[2]), Number(dayFirst[1]));
+    return monthDay(today, monthIndex(dayFirst[2]), Number(dayFirst[1]), options.direction);
   }
 
   return null;

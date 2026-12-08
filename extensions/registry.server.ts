@@ -8,12 +8,14 @@ import type { ExtensionServerModule } from "@/lib/extension-api/server";
 import calcManifest from "./calc/manifest";
 import calendarManifest from "./calendar/manifest";
 import dictionaryManifest from "./dictionary/manifest";
+import kitchenManifest from "./kitchen/manifest";
 import stickersManifest from "./stickers/manifest";
 import tasksManifest from "./tasks/manifest";
 
 import calcServer from "./calc/server";
 import calendarServer from "./calendar/server";
 import dictionaryServer from "./dictionary/server";
+import kitchenServer from "./kitchen/server";
 import stickersServer from "./stickers/server";
 import tasksServer from "./tasks/server";
 
@@ -26,6 +28,7 @@ export const serverExtensions: readonly ServerExtensionEntry[] = [
   { manifest: calcManifest, server: calcServer },
   { manifest: calendarManifest, server: calendarServer },
   { manifest: dictionaryManifest, server: dictionaryServer },
+  { manifest: kitchenManifest, server: kitchenServer },
   { manifest: stickersManifest, server: stickersServer },
   { manifest: tasksManifest, server: tasksServer },
 ];

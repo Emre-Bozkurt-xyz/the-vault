@@ -5,6 +5,7 @@ import type { ExtensionManifest } from "@/lib/extension-api";
 import calcManifest from "./calc/manifest";
 import calendarManifest from "./calendar/manifest";
 import dictionaryManifest from "./dictionary/manifest";
+import kitchenManifest from "./kitchen/manifest";
 import stickersManifest from "./stickers/manifest";
 import tasksManifest from "./tasks/manifest";
 
@@ -12,6 +13,7 @@ export const extensionManifests: readonly ExtensionManifest[] = [
   calcManifest,
   calendarManifest,
   dictionaryManifest,
+  kitchenManifest,
   stickersManifest,
   tasksManifest,
 ];

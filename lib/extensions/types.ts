@@ -157,6 +157,40 @@ export type ExtensionAgentDocumentsApi = {
     markdown: string;
     folderIds?: ReadonlyArray<string | null | undefined>;
   }) => Promise<{ documentId: string; title: string }>;
+  /**
+   * Documents the user can open, with their Markdown: all of them, or those
+   * under `folder` (an id or a display path such as "Food/Pantry"),
+   * subfolders included unless `recursive` is false. Throws when the folder is
+   * not visible to the user.
+   */
+  listWithMarkdown?: (input?: {
+    folder?: string;
+    recursive?: boolean;
+  }) => Promise<ExtensionAgentFolderDocument[]>;
+  /** One document the user can open, with its Markdown; null otherwise. */
+  read?: (documentId: string) => Promise<ExtensionAgentFolderDocument | null>;
+  /**
+   * Read-modify-write on the live document (with `document:write`): `update`
+   * receives the Markdown as the collaboration session holds it and returns
+   * the new text, applied as a minimal change in one transaction, so it never
+   * overwrites a concurrent edit. Throws when the user cannot edit it.
+   */
+  update?: (
+    documentId: string,
+    update: (markdown: string) => string,
+  ) => Promise<{ changed: boolean }>;
+};
+
+/** A document as `documents.listWithMarkdown` / `documents.read` return it. */
+export type ExtensionAgentFolderDocument = {
+  documentId: string;
+  title: string;
+  /** Folder display path, or null at the root or when not visible. */
+  folderPath: string | null;
+  /** `folderPath/title`. */
+  path: string;
+  markdown: string;
+  canEdit: boolean;
 };
 
 export type ExtensionAgentWorkspaceContext = {
@@ -233,6 +267,13 @@ export type ExtensionAgentActionContext = {
    * have none stored).
    */
   settings: Record<string, unknown>;
+  /**
+   * Present for mutating actions of an extension with settings: merges
+   * `patch` into the acting user's settings for this extension, validated by
+   * the manifest's schema, and returns the result. For choices a person makes
+   * in the extension's own UI or through an agent ("I'm cooking at …").
+   */
+  updateSettings?: (patch: Record<string, unknown>) => Promise<Record<string, unknown>>;
   /** Present for `scope: "document"` actions. */
   document?: ExtensionAgentDocumentContext;
   /** Present for `scope: "workspace"` actions. */

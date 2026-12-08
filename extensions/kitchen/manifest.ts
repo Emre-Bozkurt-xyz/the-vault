@@ -1,0 +1,59 @@
+import { z } from "zod";
+
+import { defineManifest } from "@/lib/extension-api";
+
+export const kitchenSettingsSchema = z.object({
+  /** Where kitchens and recipes live; null means everywhere the user can open. */
+  folderId: z.string().uuid().nullable().default(null),
+  /**
+   * The kitchen the user is cooking in now (a kitchen id: its document id, or
+   * `documentId#n` for a later block), set from the UI or by an agent.
+   */
+  currentKitchen: z.string().max(200).nullable().default(null),
+});
+
+export type KitchenSettings = z.infer<typeof kitchenSettingsSchema>;
+
+export default defineManifest({
+  id: "vault.kitchen",
+  name: "Kitchen",
+  version: 1,
+  category: "editor",
+  description:
+    "Pantries that track what you have and what to use soon, with shopping lists and agent actions for meal ideas.",
+  defaultEnabled: false,
+  permissions: ["document:read", "document:write"],
+  // Rendering follows content: every reader sees a pantry as an inventory,
+  // enabled or not. Editing it needs edit access to the document.
+  syntax: { containers: ["pantry"], widgetContainers: ["pantry"] },
+  settings: {
+    schema: kitchenSettingsSchema,
+    defaults: { folderId: null, currentKitchen: null },
+    sections: [
+      {
+        id: "kitchens",
+        label: "Kitchens",
+        fields: [
+          {
+            type: "folder",
+            key: "folderId",
+            label: "Food folder",
+            description: "Where your kitchens and recipes live. Agents and the switchers look only here.",
+            emptyLabel: "Everywhere I can open",
+          },
+        ],
+      },
+    ],
+  },
+  commands: [{ id: "vault.kitchen.insertPantry", label: "Insert pantry" }],
+  slashCommands: [
+    {
+      id: "vault.kitchen.slash-pantry",
+      label: "pantry",
+      title: "Pantry",
+      keywords: "kitchen stock inventory fridge freezer groceries food",
+      directive: "pantry",
+      run: { command: "vault.kitchen.insertPantry" },
+    },
+  ],
+});

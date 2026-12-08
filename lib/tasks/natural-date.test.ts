@@ -29,6 +29,21 @@ describe("parseNaturalDate", () => {
     expect(day("feb 30")).toBeNull();
   });
 
+  it("looks back in the past direction, and ignores past-only words otherwise", () => {
+    const past = (input: string) => parseNaturalDate(input, today, { direction: "past" })?.day ?? null;
+    expect(past("yesterday")).toBe("2026-09-29");
+    expect(past("3 days ago")).toBe("2026-09-27");
+    expect(past("2 weeks ago")).toBe("2026-09-16");
+    expect(past("fri")).toBe("2026-09-25");
+    expect(past("wednesday")).toBe("2026-09-23"); // today is Wednesday
+    expect(past("last mon")).toBe("2026-09-28");
+    expect(past("sep 2")).toBe("2026-09-02");
+    expect(past("dec 24")).toBe("2025-12-24");
+    expect(past("today")).toBe(today);
+    expect(day("yesterday")).toBeNull();
+    expect(day("3 days ago")).toBeNull();
+  });
+
   it("reads times, alone or after a day", () => {
     expect(parseNaturalDate("fri 3pm", today)).toEqual({ day: "2026-10-02", time: "15:00" });
     expect(parseNaturalDate("tomorrow at 9:30am", today)).toEqual({ day: "2026-10-01", time: "09:30" });
