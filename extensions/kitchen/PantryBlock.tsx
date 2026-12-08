@@ -9,7 +9,7 @@ import { addDaysToDayKey, formatDueLabel, parseNaturalDate, todayDayKey } from "
 import { useExtensionAction } from "@/lib/extension-api/react";
 import { cn } from "@/lib/utils";
 
-import { freshnessOf, isUrgent, storageOf, urgencyRank, type Freshness } from "./lib/freshness";
+import { freshnessOf, isUrgent, storageOf, urgencyRank, withUserRules, type Freshness, type ShelfLifeRule } from "./lib/freshness";
 import { applyPantryOp, refOf, type ItemRef, type PantryOp } from "./lib/ops";
 import {
   groupBatches,
@@ -21,7 +21,13 @@ import {
 import { parseQuickAdd } from "./lib/quick-add";
 
 type OtherKitchen = { id: string; name: string; canEdit: boolean; items: string[] };
-type WidgetContext = { self: { id: string; name: string } | null; current: string | null; kitchens: OtherKitchen[] };
+type WidgetContext = {
+  self: { id: string; name: string } | null;
+  current: string | null;
+  kitchens: OtherKitchen[];
+  /** The user's shelf-life overrides from the rules note. */
+  shelfLife?: ShelfLifeRule[];
+};
 
 /** One row: the batches of one thing in one place, oldest first. */
 type Row = {
@@ -197,15 +203,16 @@ export default function PantryBlock({ ctx, attributes, body, editBody }: BlockPr
   const outItems = pantry.items.filter((item) => item.out);
   const buyItems = pantry.items.filter((item) => item.buy);
 
+  const lifeRules = useMemo(() => withUserRules(context?.shelfLife), [context?.shelfLife]);
   const rowsFor = useCallback(
     (items: PantryItem[]): Row[] =>
       groupBatches(items).map((batches) => ({
         key: `${batches[0].line}:${batches[0].raw}`,
         batches,
         first: batches[0],
-        freshness: freshnessOf(batches[0], today),
+        freshness: freshnessOf(batches[0], today, lifeRules),
       })),
-    [today],
+    [today, lifeRules],
   );
 
   const quickAdd = useMemo(
@@ -513,6 +520,7 @@ export default function PantryBlock({ ctx, attributes, body, editBody }: BlockPr
       <ItemDialog
         item={selectedItem}
         today={today}
+        lifeRules={lifeRules}
         locations={locations}
         editable={editable}
         otherKitchens={(context?.kitchens ?? []).filter((kitchen) => kitchen.canEdit)}
@@ -716,6 +724,7 @@ function DateField({
 function ItemDialog({
   item,
   today,
+  lifeRules,
   locations,
   editable,
   otherKitchens,
@@ -725,6 +734,7 @@ function ItemDialog({
 }: {
   item: PantryItem | null;
   today: string;
+  lifeRules: readonly ShelfLifeRule[];
   locations: string[];
   editable: boolean;
   otherKitchens: OtherKitchen[];
@@ -732,7 +742,7 @@ function ItemDialog({
   onOp: (op: PantryOp, message?: string) => void;
   onMove: (kitchen: OtherKitchen) => void;
 }) {
-  const freshness = item ? freshnessOf(item, today) : null;
+  const freshness = item ? freshnessOf(item, today, lifeRules) : null;
   const ref = item ? refOf(item) : null;
   const yesterday = addDaysToDayKey(today, -1);
 

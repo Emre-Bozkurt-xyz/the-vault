@@ -5,7 +5,9 @@
  * against a slightly stale view still lands on the right line or does nothing.
  */
 import { storageOf } from "./freshness";
+import { guessLocation } from "./quick-add";
 import {
+  normalizeName,
   PANTRY_LEVELS,
   addItems,
   moveItem,
@@ -33,7 +35,12 @@ export type PantryOp =
   | { op: "setDates"; ref: ItemRef; dates: PantryDates }
   | { op: "move"; ref: ItemRef; location: string; today: string }
   | { op: "rename"; ref: ItemRef; name: string; note?: string | null }
-  | { op: "remove"; ref: ItemRef };
+  | { op: "remove"; ref: ItemRef }
+  /**
+   * Puts things on the shopping list by name: an item already there gets
+   * `:buy`, anything new is added as out and to buy, in a guessed location.
+   */
+  | { op: "list"; names: string[] };
 
 export function refOf(item: Pick<PantryItem, "line" | "raw">): ItemRef {
   return { line: item.line, raw: item.raw };
@@ -116,6 +123,7 @@ function datesForMove(item: PantryItem, location: string, today: string): Pantry
 /** Applies `op` to `body`; returns `body` unchanged when its item is gone. */
 export function applyPantryOp(body: string, op: PantryOp): string {
   if (op.op === "add") return addItems(body, op.location, op.drafts);
+  if (op.op === "list") return op.names.reduce(listOne, body);
 
   const item = findItem(body, op.ref);
   if (!item) return body;
@@ -166,4 +174,29 @@ export function applyPantryOp(body: string, op: PantryOp): string {
 /** The draft to add in another kitchen when an item moves there. */
 export function draftForOtherKitchen(item: PantryItem): PantryItemDraft {
   return { ...draftOf(item), buy: false };
+}
+
+/** "evaporated milk" → "Evaporated milk", the way pantry lines read. */
+function capitalise(name: string): string {
+  const trimmed = name.trim();
+  return trimmed.charAt(0).toUpperCase() + trimmed.slice(1);
+}
+
+function listOne(body: string, name: string): string {
+  const key = normalizeName(name);
+  if (!key) return body;
+  const pantry = parsePantry(body);
+  const matches = pantry.items.filter(
+    (item) => normalizeName(item.name) === key || item.members?.some((member) => normalizeName(member) === key),
+  );
+  // Already listed: nothing to do. A group line ("Spices: …") cannot carry a
+  // flag for one member, so a member gets a line of its own.
+  if (matches.some((item) => item.buy)) return body;
+  const own = matches.find((item) => normalizeName(item.name) === key);
+  if (own) return replaceItem(body, own.line, { ...draftOf(own), buy: true });
+
+  const location = guessLocation(name, pantry.locations.map((entry) => entry.name), pantry.items);
+  return addItems(body, location, [
+    { name: capitalise(name), amount: { kind: "none" }, dates: {}, out: true, buy: true, note: null, members: null },
+  ]);
 }

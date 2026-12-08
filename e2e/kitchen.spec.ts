@@ -94,3 +94,96 @@ test.describe("the pantry widget", () => {
     await page.screenshot({ path: testInfo.outputPath("phone-item.png") });
   });
 });
+
+const RECIPE = [
+  "# Mac and cheese",
+  "",
+  ':::ingredients{serves=6 time="45 min"}',
+  "### For the sauce",
+  "- 5 tbsp unsalted butter, plus more for greasing",
+  "- 3 tbsp (24 g) all-purpose flour",
+  "- 710 ml evaporated milk (two 12-fl-oz cans)",
+  "- 2½ tsp garlic powder",
+  "- 1¼ tsp kosher salt",
+  "### Pasta and cheese",
+  "- 1 lb (454 g) dry cavatappi",
+  "- 288 g sharp cheddar",
+  "- 164 g Gruyère",
+  "- Fresh parsley, to garnish",
+  ":::",
+  "",
+  "1. Boil the pasta.",
+].join("\n");
+
+const RECIPE_KITCHEN = [
+  ':::pantry{name="Recipe kitchen"}',
+  "### Fridge",
+  "- Shredded cheese :level[half]",
+  "- Evaporated milk :out",
+  `- Butter :bought[${localDay(-2)}]`,
+  "### Shelf",
+  "- 900g Fusilli",
+  "- Flour :level[low]",
+  "- Spices: Salt, Garlic powder",
+  ":::",
+].join("\n");
+
+test.describe("the ingredient card", () => {
+  test("checks a recipe against the current kitchen and learns matches", async (
+    { page, seedDoc, seedFolder, setExtension, storedMarkdown },
+    testInfo,
+  ) => {
+    const folder = await seedFolder("kitchen recipes");
+    const kitchen = await seedDoc("recipe kitchen", RECIPE_KITCHEN, { folderId: folder });
+    await seedDoc("other kitchen", ':::pantry{name="Other kitchen"}\n### Fridge\n- Gruyère\n:::', { folderId: folder });
+    const recipe = await seedDoc("mac and cheese", RECIPE, { folderId: folder });
+    await setExtension("vault.kitchen", true, { folderId: folder, currentKitchen: kitchen });
+
+    await openDoc(page, recipe);
+    const card = page.locator(".vault-ingredients");
+    await expect(card).toBeVisible();
+    await expect(card.locator(".vault-ingredients-coverage")).toContainText("4 of 8 at Recipe kitchen");
+    await expect(card.getByRole("button", { name: "Recipe kitchen", exact: true })).toHaveAttribute("aria-pressed", "true");
+    await page.screenshot({ path: testInfo.outputPath("card.png") });
+
+    // Scaling and units change the display only.
+    await card.getByRole("button", { name: "Metric" }).click();
+    await expect(card).toContainText("454 g dry cavatappi");
+    await card.getByRole("button", { name: "More servings" }).click();
+    await expect(card.locator(".vault-ingredients-stepper-value")).toHaveText("7");
+    await expect(card).toContainText("529 g dry cavatappi");
+    await card.getByRole("button", { name: "As written" }).click();
+
+    // Confirming a likely match is remembered in the rules note.
+    const cheddar = card.locator(".vault-ingredients-item", { hasText: "sharp cheddar" });
+    await expect(cheddar).toContainText("Use your Shredded cheese?");
+    await cheddar.getByRole("button", { name: "Yes" }).click();
+    await expect(card.locator(".vault-ingredients-coverage")).toContainText("5 of 8");
+    const gruyere = card.locator(".vault-ingredients-item", { hasText: "Gruyère" });
+    await gruyere.getByRole("button", { name: "No" }).click();
+    await expect(gruyere).toContainText("at Other kitchen");
+
+    await card.getByRole("button", { name: "Add 2 missing to Recipe kitchen's list" }).click();
+    await expect.poll(() => storedMarkdown(kitchen), { timeout: 15_000 }).toContain("- Evaporated milk :out :buy");
+    expect(await storedMarkdown(kitchen)).toContain("- Gruyère :out :buy");
+    await expect(card.locator(".vault-ingredients-coverage")).toContainText("2 on the list");
+
+    // Ticking a line is for this session only.
+    await card.getByRole("button", { name: /garlic powder/ }).click();
+    await expect(card.locator(".vault-ingredients-item.is-ticked")).toHaveCount(1);
+    expect(await editorText(page)).toBe(RECIPE);
+
+    await page.reload();
+    await page.waitForSelector(".vault-ingredients");
+    await expect(page.locator(".vault-ingredients-coverage")).toContainText("5 of 8");
+
+    // Read mode shows the same card, coverage included.
+    await page.locator('button[title="Read mode"]').dispatchEvent("click");
+    await expect(page.locator(".vault-ingredients-coverage")).toContainText("5 of 8");
+    await page.locator('button[title="Read mode"]').dispatchEvent("click");
+
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.locator(".vault-ingredients").scrollIntoViewIfNeeded();
+    await page.screenshot({ path: testInfo.outputPath("card-phone.png"), fullPage: false });
+  });
+});

@@ -5,7 +5,7 @@
  * they are called.
  */
 import { findBlocks } from "./blocks";
-import { freshnessOf, isUrgent, urgencyRank, type Freshness, type ShelfLifeRule } from "./freshness";
+import { freshnessOf, isUrgent, urgencyRank, withUserRules, type Freshness, type ShelfLifeRule } from "./freshness";
 import { normalizeName, parsePantry, type Pantry, type PantryItem } from "./pantry";
 
 export type KitchenSource = {
@@ -75,7 +75,9 @@ export type StockEntry = {
   freshness: Freshness;
 };
 
-export function stockOf(kitchen: Kitchen, today: string, rules?: readonly ShelfLifeRule[]): StockEntry[] {
+/** `shelfLife`: the user's overrides from the rules note; the built-in rules follow them. */
+export function stockOf(kitchen: Kitchen, today: string, shelfLife?: readonly ShelfLifeRule[]): StockEntry[] {
+  const rules = withUserRules(shelfLife);
   return kitchen.pantry.items.map((item) => ({ item, freshness: freshnessOf(item, today, rules) }));
 }
 

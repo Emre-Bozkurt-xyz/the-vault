@@ -10,5 +10,10 @@ export default defineRender(manifest, {
       live: "widget",
       load: () => import("./PantryBlock"),
     },
+    ingredients: {
+      form: "container",
+      live: "widget",
+      load: () => import("./IngredientsBlock"),
+    },
   },
 });

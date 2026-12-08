@@ -110,3 +110,39 @@ export function formatIngredientAmount(
   const minNumber = min.replace(/\s.*$/, "");
   return unitPart && min.endsWith(unitPart) ? `${minNumber}–${max}` : `${min}–${max}`;
 }
+
+/** A guess at `serves` from a recipe's text ("Serves 4", "Makes 6 portions"). */
+export function guessServes(text: string): number | null {
+  const match = /\b(?:serves|servings?|makes|yields?|feeds)\s*:?\s*(?:about\s+)?(\d{1,2})\b/i.exec(text);
+  return match ? Number(match[1]) : null;
+}
+
+/** An empty card: one item line to type into. */
+export const NEW_INGREDIENTS = ":::ingredients\n- \n:::";
+
+const SERVES_LINE = /^\s*(?:[-*+]\s+)?(?:serves|servings?|makes|yields?|feeds)\b[^a-z\d]*(?:about\s+)?\d+[^\n]{0,20}$/i;
+const INGREDIENTS_LABEL = /^\s*(?:#{1,6}\s+)?(?:\*\*)?ingredients?(?:\*\*)?\s*:?\s*(?:\*\*)?\s*$/i;
+
+/**
+ * Selected text as an ingredient card (docs/32_KITCHEN_PLAN.md §5.5, "Make an
+ * ingredient card"): a leading "Ingredients" heading or label goes, sub-
+ * headings and list items stay, loose lines become items ("For the sauce:"
+ * becomes a group heading), and `serves` is guessed from the text.
+ */
+export function wrapAsIngredientCard(selected: string): string {
+  const lines = selected.replace(/\s+$/, "").split("\n");
+  while (lines.length && !lines[0].trim()) lines.shift();
+  if (lines.length && INGREDIENTS_LABEL.test(lines[0])) lines.shift();
+
+  // "Serves 4" becomes the `serves` attribute, not an ingredient.
+  const body = lines.filter((line) => !SERVES_LINE.test(line)).map((line) => {
+    const text = line.trim();
+    if (!text || HEADING.test(line) || ITEM.test(line)) return line.trimEnd();
+    if (/:\s*$/.test(text) && !readLeadingQuantity(text)) return `### ${text.replace(/:\s*$/, "")}`;
+    return `- ${text}`;
+  });
+
+  const serves = guessServes(selected);
+  return `:::ingredients${serves ? `{serves=${serves}}` : ""}\n${body.join("\n")}\n:::`;
+}
+

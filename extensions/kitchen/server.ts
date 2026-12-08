@@ -11,6 +11,8 @@ import { elsewhere, kitchensIn, resolveKitchen, stockOf, useSoonOf, type Kitchen
 import { applyPantryOp, draftForOtherKitchen, findItem, refOf, type PantryOp } from "./lib/ops";
 import { groupBatches, normalizeName, parseItemLine, type PantryAmount, type PantryItem } from "./lib/pantry";
 import { parseQuickAdd } from "./lib/quick-add";
+import { rankRecipes, recipesIn } from "./lib/recipes";
+import { NEW_RULES_DOC, RULES_TITLE, parseRules, rememberMatch, type ParsedRules } from "./lib/rules";
 import manifest, { kitchenSettingsSchema } from "./manifest";
 
 const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Use YYYY-MM-DD.");
@@ -27,12 +29,28 @@ function settingsOf(context: ExtensionAgentActionContext) {
   return kitchenSettingsSchema.parse(context.settings ?? {});
 }
 
-async function loadKitchens(context: ExtensionAgentActionContext): Promise<Kitchen[]> {
+type FoodDocument = Awaited<ReturnType<NonNullable<NonNullable<ExtensionAgentActionContext["documents"]>["listWithMarkdown"]>>>[number];
+
+/** Every document in the food folder (or everywhere), with its Markdown. */
+async function loadDocuments(context: ExtensionAgentActionContext): Promise<FoodDocument[]> {
   const list = context.documents?.listWithMarkdown;
   if (!list) throw new Error("Document read access is required.");
   const settings = settingsOf(context);
-  const documents = await list(settings.folderId ? { folder: settings.folderId } : {});
-  return kitchensIn(documents);
+  return list(settings.folderId ? { folder: settings.folderId } : {});
+}
+
+async function loadKitchens(context: ExtensionAgentActionContext): Promise<Kitchen[]> {
+  return kitchensIn(await loadDocuments(context));
+}
+
+/** The `.kitchen` rules note: one the user can edit first. */
+function rulesDocumentIn(documents: readonly FoodDocument[]): FoodDocument | null {
+  const notes = documents.filter((document) => document.title.trim().toLowerCase() === RULES_TITLE);
+  return notes.find((document) => document.canEdit) ?? notes[0] ?? null;
+}
+
+function rulesIn(documents: readonly FoodDocument[]): ParsedRules {
+  return parseRules(rulesDocumentIn(documents)?.markdown ?? null);
 }
 
 function requireKitchen(kitchens: Kitchen[], ref: string | undefined, current: string | null): Kitchen {
@@ -215,10 +233,12 @@ export default defineServer(manifest, {
       input: z.object({ today: todayInput }),
       async handler(input, context) {
         const { today = todayDayKey() } = input as { today?: string };
-        const kitchens = await loadKitchens(context);
+        const documents = await loadDocuments(context);
+        const kitchens = kitchensIn(documents);
+        const { shelfLife } = rulesIn(documents);
         const current = resolveKitchen(kitchens, null, settingsOf(context).currentKitchen);
         const data = kitchens.map((kitchen) => {
-          const stock = stockOf(kitchen, today);
+          const stock = stockOf(kitchen, today, shelfLife);
           return {
             id: kitchen.id,
             name: kitchen.name,
@@ -251,10 +271,11 @@ export default defineServer(manifest, {
       async handler(input, context) {
         const args = input as { kitchen?: string; location?: string; includeOut: boolean; today?: string };
         const today = args.today ?? todayDayKey();
-        const kitchens = await loadKitchens(context);
+        const documents = await loadDocuments(context);
+        const kitchens = kitchensIn(documents);
         const kitchen = requireKitchen(kitchens, args.kitchen, settingsOf(context).currentKitchen);
         const location = args.location ? normalizeName(args.location) : null;
-        const items = stockOf(kitchen, today)
+        const items = stockOf(kitchen, today, rulesIn(documents).shelfLife)
           .filter((entry) => args.includeOut || !entry.item.out)
           .filter((entry) => !location || normalizeName(entry.item.location ?? "") === location)
           .map(describeEntry);
@@ -273,11 +294,13 @@ export default defineServer(manifest, {
       async handler(input, context) {
         const args = input as { kitchen?: string; all: boolean; today?: string };
         const today = args.today ?? todayDayKey();
-        const kitchens = await loadKitchens(context);
+        const documents = await loadDocuments(context);
+        const kitchens = kitchensIn(documents);
+        const { shelfLife } = rulesIn(documents);
         const chosen = args.all ? kitchens : [requireKitchen(kitchens, args.kitchen, settingsOf(context).currentKitchen)];
         const data = chosen.map((kitchen) => ({
           kitchen: kitchen.name,
-          items: useSoonOf(stockOf(kitchen, today)).map(describeEntry),
+          items: useSoonOf(stockOf(kitchen, today, shelfLife)).map(describeEntry),
         }));
         const total = data.reduce((sum, entry) => sum + entry.items.length, 0);
         return { data: { today, kitchens: data }, message: `${total} item(s) to use soon.` };
@@ -364,6 +387,134 @@ export default defineServer(manifest, {
       },
     },
     {
+      id: "vault.kitchen.matchRecipes",
+      title: "Recipes for a kitchen",
+      description:
+        "Recipes (documents with an ingredient card) ranked for a kitchen: how many ingredients it has, which are missing, likely substitutes to confirm with the user, and which use-soon items each recipe uses. Call useSoon first, then this, before suggesting meals.",
+      scope: "workspace",
+      mutates: false,
+      permissions: ["document:read"],
+      input: z.object({
+        kitchen: kitchenInput,
+        limit: z.number().int().min(1).max(50).default(10),
+        today: todayInput,
+      }),
+      async handler(input, context) {
+        const args = input as { kitchen?: string; limit: number; today?: string };
+        const today = args.today ?? todayDayKey();
+        const documents = await loadDocuments(context);
+        const kitchens = kitchensIn(documents);
+        const kitchen = requireKitchen(kitchens, args.kitchen, settingsOf(context).currentKitchen);
+        const rules = rulesIn(documents);
+        const ranked = rankRecipes(recipesIn(documents), kitchen.pantry.items, rules, today, rules.shelfLife);
+        const recipes = ranked.slice(0, args.limit).map((entry) => ({
+          documentId: entry.recipe.documentId,
+          title: entry.recipe.title,
+          path: entry.recipe.path,
+          serves: entry.recipe.attributes.serves ?? undefined,
+          time: entry.recipe.attributes.time ?? undefined,
+          have: entry.coverage.covered,
+          needed: entry.coverage.needed,
+          missing: entry.missing,
+          maybe: entry.maybe,
+          usesSoon: entry.usesSoon,
+        }));
+        return {
+          data: { kitchen: kitchen.name, today, recipes, total: ranked.length },
+          message: `${ranked.length} recipe(s) with ingredient cards, ranked for ${kitchen.name}.`,
+        };
+      },
+    },
+    {
+      id: "vault.kitchen.addToShoppingList",
+      title: "Add to a shopping list",
+      description:
+        "Puts items on a kitchen's shopping list by name. Items the kitchen already has a line for are marked to buy; new names get a line of their own, marked out and to buy.",
+      scope: "workspace",
+      mutates: true,
+      permissions: ["document:read", "document:write"],
+      input: z.object({
+        kitchen: kitchenInput,
+        items: z.array(z.string().trim().min(1).max(200)).min(1).max(60),
+      }),
+      async handler(input, context) {
+        const args = input as { kitchen?: string; items: string[] };
+        const kitchens = await loadKitchens(context);
+        const kitchen = requireKitchen(kitchens, args.kitchen, settingsOf(context).currentKitchen);
+        const changed = await writeKitchen(context, kitchen, (body) => applyPantryOp(body, { op: "list", names: args.items }));
+        return {
+          data: { kitchen: kitchen.name, items: args.items },
+          message: changed ? `Added ${args.items.length} item(s) to ${kitchen.name}'s list.` : `Already on ${kitchen.name}'s list.`,
+        };
+      },
+    },
+    {
+      id: "vault.kitchen.rememberMatch",
+      title: "Remember an ingredient match",
+      description:
+        "Records in the kitchen rules note (`.kitchen`) that a recipe's ingredient is (same: true) or is not (same: false) a pantry item, so recipe cards and matchRecipes decide that way from then on. Use it when the user confirms or rejects a suggested substitute.",
+      scope: "workspace",
+      mutates: true,
+      permissions: ["document:read", "document:write"],
+      input: z.object({
+        ingredient: z.string().trim().min(1).max(200).describe('The recipe\'s name for it: "sharp cheddar".'),
+        pantryItem: z.string().trim().min(1).max(200).describe('The pantry\'s name: "Shredded cheese".'),
+        same: z.boolean(),
+      }),
+      async handler(input, context) {
+        const args = input as { ingredient: string; pantryItem: string; same: boolean };
+        const documents = context.documents;
+        if (!documents?.update || !documents.create) throw new Error("Document write access is required.");
+        const note = rulesDocumentIn(await loadDocuments(context));
+        if (note && !note.canEdit) throw new Error("You cannot edit the kitchen rules note.");
+        const noteId = note
+          ? note.documentId
+          : (
+              await documents.create({
+                title: RULES_TITLE,
+                markdown: NEW_RULES_DOC,
+                folderIds: [settingsOf(context).folderId],
+              })
+            ).documentId;
+        await documents.update(noteId, (markdown) => rememberMatch(markdown, args.ingredient, args.pantryItem, args.same));
+        return {
+          data: { rulesDocumentId: noteId },
+          message: args.same
+            ? `${args.ingredient} now counts as ${args.pantryItem}.`
+            : `${args.ingredient} will not be matched to ${args.pantryItem}.`,
+        };
+      },
+    },
+    {
+      id: "vault.kitchen.recipeContext",
+      title: "Ingredient card context",
+      description: "For the ingredient card: every kitchen's pantry, the current kitchen and the rules note.",
+      scope: "workspace",
+      mutates: false,
+      agent: false,
+      permissions: ["document:read"],
+      input: z.object({}),
+      async handler(_input, context) {
+        const documents = await loadDocuments(context);
+        const kitchens = kitchensIn(documents);
+        const current = resolveKitchen(kitchens, null, settingsOf(context).currentKitchen);
+        const rules = rulesIn(documents);
+        return {
+          data: {
+            current: current?.id ?? null,
+            kitchens: kitchens.map((kitchen) => ({
+              id: kitchen.id,
+              name: kitchen.name,
+              canEdit: kitchen.canEdit,
+              body: kitchen.pantry.lines.join("\n"),
+            })),
+            rules: { staples: rules.staples, aliases: rules.aliases, rejected: rules.rejected },
+            shelfLife: rules.shelfLife,
+          },
+        };
+      },
+    },
+    {
       id: "vault.kitchen.widgetContext",
       title: "Kitchen widget context",
       description: "For the pantry widget: the other kitchens, the current one, and which items they hold.",
@@ -374,7 +525,8 @@ export default defineServer(manifest, {
       input: z.object({ documentId: z.string().uuid().optional(), index: z.number().int().min(0).default(0) }),
       async handler(input, context) {
         const args = input as { documentId?: string; index: number };
-        const kitchens = await loadKitchens(context);
+        const documents = await loadDocuments(context);
+        const kitchens = kitchensIn(documents);
         const current = resolveKitchen(kitchens, null, settingsOf(context).currentKitchen);
         const self = kitchens.find((kitchen) => kitchen.documentId === args.documentId && kitchen.index === args.index);
         const others = kitchens.filter((kitchen) => kitchen.id !== self?.id);
@@ -382,6 +534,7 @@ export default defineServer(manifest, {
           data: {
             self: self ? { id: self.id, name: self.name } : null,
             current: current?.id ?? null,
+            shelfLife: rulesIn(documents).shelfLife,
             kitchens: others.map((kitchen) => ({
               id: kitchen.id,
               name: kitchen.name,

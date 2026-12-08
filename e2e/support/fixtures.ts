@@ -38,6 +38,11 @@ type Seeding = {
   storedMarkdown: (id: string) => Promise<string>;
   /** Turns the Tasks extension on or off for the dev owner; restored afterwards. */
   setTasks: (enabled: boolean) => Promise<void>;
+  /**
+   * Turns an extension on or off for the dev owner, with these settings;
+   * the previous row (or its absence) is restored afterwards.
+   */
+  setExtension: (extensionId: string, enabled: boolean, settings?: Record<string, unknown>) => Promise<void>;
 };
 
 export const test = base.extend<Seeding>({
@@ -91,6 +96,29 @@ export const test = base.extend<Seeding>({
         where user_id = ${owner} and extension_id = 'vault.tasks'`;
     } else {
       await sql`delete from user_extension_settings where user_id = ${owner} and extension_id = 'vault.tasks'`;
+    }
+  },
+  setExtension: async ({}, provide) => {
+    const owner = await devOwnerId();
+    const saved = new Map<string, { enabled: boolean; settings: Record<string, unknown> } | null>();
+    await provide(async (extensionId, enabled, settings = {}) => {
+      if (!saved.has(extensionId)) {
+        const [before] = await sql<{ enabled: boolean; settings: Record<string, unknown> }[]>`
+          select enabled, settings from user_extension_settings where user_id = ${owner} and extension_id = ${extensionId}`;
+        saved.set(extensionId, before ?? null);
+      }
+      await sql`
+        insert into user_extension_settings (user_id, extension_id, enabled, settings)
+        values (${owner}, ${extensionId}, ${enabled}, ${sql.json(settings as never)})
+        on conflict (user_id, extension_id) do update set enabled = ${enabled}, settings = ${sql.json(settings as never)}`;
+    });
+    for (const [extensionId, before] of saved) {
+      if (before) {
+        await sql`update user_extension_settings set enabled = ${before.enabled}, settings = ${sql.json(before.settings as never)}
+          where user_id = ${owner} and extension_id = ${extensionId}`;
+      } else {
+        await sql`delete from user_extension_settings where user_id = ${owner} and extension_id = ${extensionId}`;
+      }
     }
   },
   storedMarkdown: async ({}, provide) => {

@@ -20,12 +20,12 @@ export default defineManifest({
   version: 1,
   category: "editor",
   description:
-    "Pantries that track what you have and what to use soon, with shopping lists and agent actions for meal ideas.",
+    "Pantries that track what you have and what to use soon, ingredient cards that check a recipe against your kitchen, shopping lists, and agent actions for meal ideas.",
   defaultEnabled: false,
   permissions: ["document:read", "document:write"],
   // Rendering follows content: every reader sees a pantry as an inventory,
   // enabled or not. Editing it needs edit access to the document.
-  syntax: { containers: ["pantry"], widgetContainers: ["pantry"] },
+  syntax: { containers: ["pantry", "ingredients"], widgetContainers: ["pantry", "ingredients"] },
   settings: {
     schema: kitchenSettingsSchema,
     defaults: { folderId: null, currentKitchen: null },
@@ -45,7 +45,10 @@ export default defineManifest({
       },
     ],
   },
-  commands: [{ id: "vault.kitchen.insertPantry", label: "Insert pantry" }],
+  commands: [
+    { id: "vault.kitchen.insertPantry", label: "Insert pantry" },
+    { id: "vault.kitchen.insertIngredients", label: "Make an ingredient card" },
+  ],
   slashCommands: [
     {
       id: "vault.kitchen.slash-pantry",
@@ -54,6 +57,14 @@ export default defineManifest({
       keywords: "kitchen stock inventory fridge freezer groceries food",
       directive: "pantry",
       run: { command: "vault.kitchen.insertPantry" },
+    },
+    {
+      id: "vault.kitchen.slash-ingredients",
+      label: "ingredients",
+      title: "Ingredient card",
+      keywords: "recipe ingredients card kitchen cook servings scale",
+      directive: "ingredients",
+      run: { command: "vault.kitchen.insertIngredients" },
     },
   ],
 });

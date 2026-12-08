@@ -77,6 +77,20 @@ export function ruleFor(name: string, rules: readonly ShelfLifeRule[] = DEFAULT_
   return null;
 }
 
+/**
+ * The user's shelf-life overrides (from the rules note) in front of the
+ * built-in rules. An override fills in only what it says: "kimchi · opened ·
+ * 3 months" keeps the built-in fridge estimate for kimchi.
+ */
+export function withUserRules(user: readonly ShelfLifeRule[] | null | undefined): readonly ShelfLifeRule[] {
+  if (!user || user.length === 0) return DEFAULT_SHELF_LIFE;
+  const merged = user.map((rule) => ({
+    ...rule,
+    life: { ...ruleFor(rule.keywords[0] ?? rule.kind)?.life, ...rule.life },
+  }));
+  return [...merged, ...DEFAULT_SHELF_LIFE];
+}
+
 export type FreshnessState = "fresh" | "soon" | "today" | "check" | "past" | "none";
 
 export type Freshness = {

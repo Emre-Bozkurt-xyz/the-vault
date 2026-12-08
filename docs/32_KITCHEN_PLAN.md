@@ -1,8 +1,10 @@
 # Kitchen Plan (pantry, recipes, meal ideas)
 
-> **State, 2026-12-07:** In progress. Slices 0–2 shipped 2026-12-07 and
+> **State, 2026-12-08:** In progress. Slices 0–2 shipped 2026-12-07 and
 > tested (host groundwork, the model, the pantry widget and its
-> actions); shopping and date triage mostly. Next: the ingredient card. The
+> actions); shopping and date triage mostly. Slice 5 (the ingredient card
+> and the rules note) built and tested locally 2026-12-08, not pushed.
+> Next: cook mode and "I made this" (slice 6). The
 > clickable mockup is a private canvas
 > (https://claude.ai/artifact/MhMw33qfTKoeDXZywzxSQS). The "Open steps"
 > table at the end is the only record of progress.
@@ -124,20 +126,27 @@ reads the first ordered list after it.
 
 ### 3.3 Kitchen rules (`Food/.kitchen`)
 
-A hidden document (dot documents are already hidden from quick surfaces) that
-holds three small Markdown tables, rendered as an editable widget and readable
-by agents:
+A hidden document titled `.kitchen` in the food folder (dot documents are
+already hidden from quick surfaces), readable by agents. Built 2026-12-08 as
+plain Markdown lists under `## Staples`, `## Same thing`, `## Not the same`
+and `## Shelf life` rather than tables: lists edit easily on a phone and in an
+agent's anchored edits, and no widget is needed to keep them tidy. The first
+confirmed or rejected match creates it (`rememberMatch`). It holds:
 
 - **Staples**: always assumed in stock for recipe matching (salt, pepper,
   water, oil, unless the user says otherwise).
-- **Aliases**: recipe name → pantry name (`sharp cheddar → Shredded cheese`,
-  `BP → Black pepper`). Filled mostly by confirming matches on recipe cards.
+- **Same thing** (aliases): recipe name → pantry name (`sharp cheddar →
+  Shredded cheese`, `BP → Black pepper`). Filled mostly by confirming matches
+  on recipe cards. **Not the same** (`cavatappi ≠ Fusilli`) records a No.
 - **Shelf life**: overrides of the built-in estimates (`kimchi · opened ·
-  3 months`).
+  3 months`). An override fills in only what it names; the built-in rule
+  supplies the rest.
 
-It also keeps the **current kitchen** (extension state on that document), set
-by the kitchen switcher everywhere, so agents and recipe cards know where the
-user is cooking.
+The **current kitchen** is not kept here but in each user's extension settings
+(decided 2026-12-07, so a shared food folder does not make two people share
+it). The ingredient card's kitchen switch only changes what that card checks
+against; "I'm here now" on a pantry and `setCurrentKitchen` change the current
+kitchen.
 
 ## 4. Freshness
 
@@ -413,11 +422,11 @@ built into the host generally, never special-cased for this extension.
 |---|---|---|
 | Mockup | Built 2026-12-07 | Clickable canvas (link in the State line): pantry phone screen with use-soon rail, rings, amount controls, find-or-add, item sheet, shopping mode and date triage; recipe card with scaling, units, kitchen switch, match confirmation, cook mode with timers and "I made this"; the `Food` page. Waiting on the user's reactions before slice 0 |
 | 0. Host groundwork | Built 2026-12-07 | §7 items 1–4: `syntax.widgetContainers` and `live: "widget"` containers (contract test), `editBody` through a minimal CodeMirror change, extension widgets keeping React state across edits (`updateDOM`), `documents.listWithMarkdown` / `read` / `update`, `updateSettings` for mutating actions, `@/lib/extension-api/dates` with a past direction. Documented in `extensions/README.md` and `docs/reference/editor.md`; `docs/23_EXTENSION_SDK_PLAN.md` not yet updated |
-| 1. Model | Built 2026-12-07 | `extensions/kitchen/lib/` (pantry, freshness, quantity, ingredients, match, quick-add, ops, blocks, kitchens); 36 unit tests on real lines. Not built: the `.kitchen` rules document (staples, aliases, shelf-life overrides; the model takes them as arguments already) |
+| 1. Model | Built 2026-12-07 | `extensions/kitchen/lib/` (pantry, freshness, quantity, ingredients, match, quick-add, ops, blocks, kitchens); 36 unit tests on real lines. The `.kitchen` rules note followed in slice 5 |
 | 2. Kitchen page | Built 2026-12-07 | `PantryBlock.tsx`: rings, use-soon rail with Used / Freeze / Toss, location tabs (columns on wide blocks), steppers, level gauge, find-or-add with preview and batches, item dialog (location, amount, dates with natural input, used up, tossed, list, move to another kitchen, remove), Out group, undo toast, "You're here" / "I'm here now". Actions `listKitchens`, `getStock`, `useSoon`, `adjustStock`, `shoppingList`, `setCurrentKitchen`, and UI-only `widgetContext`, `moveToKitchen` (type-checked; not yet run against a real collab session). `e2e/kitchen.spec.ts` green. Left: Read mode interactive (read-only now), a browser check by the user on a phone |
 | 3. Shopping | Mostly built 2026-12-07 | Shopping dialog with cross-kitchen hints, add to list, bought-date chips and Put away; the `shoppingList` action; the cart toggle on Out items. Left: the dashboard's lists (slice 7) |
 | 4. Moving in | Partly built 2026-12-07 | Date triage dialog (this week / a few weeks / a month+ / printed date / skip). Left: the paste-import sheet; converting the user's two kitchen documents with them |
-| 5. Ingredient card | Not started | §5.5 and the rules document; `matchRecipes` |
+| 5. Ingredient card | Built 2026-12-08, not pushed | `IngredientsBlock.tsx` (`:::ingredients` widget container): serves stepper (or ×½–×4 without `serves`), As written / Metric / US (kept per browser), kitchen switch (segmented up to three, a menu beyond), coverage bar and counts, have / low / missing / staple / maybe dots, "at <other kitchen>" hints, Yes/No on likely matches, Add N missing to the list, tick-off for the session; works in Read mode. `lib/rules.ts` (the `.kitchen` note), `lib/recipes.ts` (coverage, ranking), the `list` pantry op, `wrapAsIngredientCard`. Command "Make an ingredient card" (wraps a selection, or inserts an empty card), slash `/ingredients`, toolbar button. Actions `matchRecipes`, `addToShoppingList`, `rememberMatch`, UI-only `recipeContext`; shelf-life overrides now apply to every freshness estimate. Unit tests and `e2e/kitchen.spec.ts` green. Left: agent actions against a real MCP chat (slice 8) |
 | 6. Cooking | Not started | §5.6: cook mode, timers, wake lock, "I made this", leftovers, cook log; `cookRecipe` |
 | 7. Dashboard | Not started | §5.7 blocks on the `Food` page |
 | 8. Agents | Not started | MCP instructions line, `.kb` note, a real chat asking for meal ideas |
