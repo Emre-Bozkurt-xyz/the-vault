@@ -7,7 +7,8 @@
 # while the mini-PC builds. Exit codes: 0 deployed, 1 deploy failed (the failed
 # step's log tail is printed), 2 no deploy run appeared (the push touched no
 # path in .github/workflows/deploy.yml, or GitHub is slow; check
-# `gh run list --workflow deploy.yml`).
+# `gh run list --workflow deploy.yml`), 3 the run's result could not be read
+# (GitHub unreachable or the run never finished; the deploy may still be fine).
 set -uo pipefail
 
 sha=$(git rev-parse "${1:-HEAD}") || exit 2
@@ -30,18 +31,41 @@ if [ -z "$run_id" ]; then
 fi
 
 echo "Watching deploy run $run_id for $short..."
-gh run watch "$run_id" --exit-status --interval 15 >/dev/null 2>&1
-status=$?
+# `gh run watch` only does the waiting. Its exit status is not the verdict: on
+# 2026-12-07 it returned non-zero for a run that succeeded (a dropped
+# connection looks the same as a failed run), and this script reported a
+# failed deploy with an empty log.
+gh run watch "$run_id" --interval 15 >/dev/null 2>&1
 
-gh run view "$run_id" --json conclusion,url \
-  --jq '"Deploy " + (.conclusion // "unknown") + ": " + .url'
+# The verdict is the run's own conclusion. The watch can end early, so keep
+# asking until the run has completed (up to ~20 min more).
+conclusion=""
+url=""
+for _ in $(seq 1 80); do
+  state=$(gh run view "$run_id" --json status,conclusion,url \
+    --jq '[.status, (.conclusion // ""), .url] | join(" ")' 2>/dev/null)
+  if [ "${state%% *}" = "completed" ]; then
+    read -r _ conclusion url <<<"$state"
+    break
+  fi
+  sleep 15
+done
 
-if [ "$status" -eq 0 ]; then
+if [ -z "$conclusion" ]; then
+  echo "Could not read the result of deploy run $run_id (GitHub unreachable, or the run is still going after 20 min)."
+  echo "Check it: gh run view $run_id"
+  exit 3
+fi
+
+echo "Deploy $conclusion: $url"
+
+if [ "$conclusion" = "success" ]; then
   gh run view "$run_id" --log 2>/dev/null \
     | grep -E "Vault web is healthy|runner vault-runner up" \
     | sed -E 's/^.*[0-9]Z //' | tail -n 3
-else
-  echo "--- failed step, last 60 lines ---"
-  gh run view "$run_id" --log-failed 2>/dev/null | sed -E 's/^.*[0-9]Z //' | tail -n 60
+  exit 0
 fi
-exit "$status"
+
+echo "--- failed step, last 60 lines ---"
+gh run view "$run_id" --log-failed 2>/dev/null | sed -E 's/^.*[0-9]Z //' | tail -n 60
+exit 1

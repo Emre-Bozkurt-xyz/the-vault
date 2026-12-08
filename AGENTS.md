@@ -159,6 +159,9 @@ production on the mini-PC; a docs-only push deploys nothing.
      the previous version serving. Tell the user, fix the cause, run
      `npm run build`, push, and watch again.
    - `2`: no deploy run appeared, which is expected after a docs-only push.
+   - `3`: the run's result could not be read (GitHub unreachable, or the run
+     never finished). Not a verdict: check with `gh run view <id>` and the
+     health endpoint before telling the user anything.
 4. Deploys are serialized (`concurrency: vault-prod`); a second push queues
    behind the first, and the script waits for its own commit's run.
 
