@@ -5,13 +5,15 @@ import { z } from "zod";
 import { todayDayKey } from "@/lib/extension-api/dates";
 import { defineServer, type ExtensionAgentActionContext } from "@/lib/extension-api/server";
 
-import { updateBlockBody } from "./lib/blocks";
+import { updateBlockAttributes, updateBlockBody } from "./lib/blocks";
+import { cookPlan, leftoverName } from "./lib/cook";
 import { type Freshness } from "./lib/freshness";
 import { elsewhere, kitchensIn, resolveKitchen, stockOf, useSoonOf, type Kitchen, type StockEntry } from "./lib/kitchens";
 import { applyPantryOp, draftForOtherKitchen, findItem, refOf, type PantryOp } from "./lib/ops";
 import { groupBatches, normalizeName, parseItemLine, type PantryAmount, type PantryItem } from "./lib/pantry";
 import { parseQuickAdd } from "./lib/quick-add";
-import { rankRecipes, recipesIn } from "./lib/recipes";
+import { coverageOf, rankRecipes, recipesIn, type Recipe } from "./lib/recipes";
+import { cardIndexOf, stepsForCard } from "./lib/steps";
 import { NEW_RULES_DOC, RULES_TITLE, parseRules, rememberMatch, type ParsedRules } from "./lib/rules";
 import manifest, { kitchenSettingsSchema } from "./manifest";
 
@@ -132,6 +134,103 @@ async function writeKitchen(
     updateBlockBody(markdown, "pantry", kitchen.index, update),
   );
   return changed;
+}
+
+const amountSchema = z.discriminatedUnion("kind", [
+  z.object({ kind: z.literal("none") }),
+  z.object({
+    kind: z.literal("count"),
+    count: z.number().min(0).max(100000),
+    size: z.object({ value: z.number().positive().max(1000000), unit: z.string().min(1).max(10) }).nullable(),
+  }),
+  z.object({ kind: z.literal("measure"), value: z.number().min(0).max(10000000), unit: z.string().min(1).max(10) }),
+  z.object({ kind: z.literal("level"), level: z.enum(["full", "half", "low"]) }),
+]);
+
+const refSchema = z.object({ line: z.number().int().min(0), raw: z.string().max(2000) });
+
+type CookChange = { ref: { line: number; raw: string }; set: PantryAmount | null };
+
+/** Where leftovers go: a location named for them, else a new "Leftovers" heading. */
+function leftoversLocation(kitchen: Kitchen): string {
+  const named = kitchen.pantry.locations.find((location) => /leftover/i.test(location.name));
+  return named?.name ?? "Leftovers";
+}
+
+/**
+ * Writes a cook to a kitchen in one change: each confirmed deduction (a new
+ * amount, or null for used up), then the leftovers.
+ */
+async function writeCook(
+  context: ExtensionAgentActionContext,
+  kitchen: Kitchen,
+  changes: readonly CookChange[],
+  leftovers: { name: string; portions: number } | null,
+  today: string,
+): Promise<boolean> {
+  const ops: PantryOp[] = changes.map((change) =>
+    change.set === null || (change.set.kind === "count" && change.set.count === 0) || (change.set.kind === "measure" && change.set.value === 0)
+      ? { op: "out", ref: change.ref }
+      : { op: "setAmount", ref: change.ref, amount: change.set },
+  );
+  if (leftovers && leftovers.portions > 0) {
+    ops.push({
+      op: "add",
+      location: leftoversLocation(kitchen),
+      drafts: [
+        {
+          name: leftovers.name,
+          amount: { kind: "count", count: leftovers.portions, size: null },
+          dates: { bought: today },
+          out: false,
+          buy: false,
+          note: null,
+          members: null,
+        },
+      ],
+    });
+  }
+  if (ops.length === 0) return false;
+  return writeKitchen(context, kitchen, (body) => ops.reduce((text, op) => applyPantryOp(text, op), body));
+}
+
+/**
+ * Records a cook on the recipe's card (`made=3 last=2026-12-08` on its opening
+ * line), so the card and agents can say "made 3 times". Skipped quietly when
+ * the user cannot edit the recipe.
+ */
+async function logCook(
+  context: ExtensionAgentActionContext,
+  documentId: string,
+  match: { body: string } | { index: number },
+  today: string,
+): Promise<boolean> {
+  const update = context.documents?.update;
+  if (!update) return false;
+  try {
+    const { changed } = await update(documentId, (markdown) => {
+      const index = "index" in match ? match.index : cardIndexOf(markdown, match.body);
+      if (index < 0) return markdown;
+      return updateBlockAttributes(markdown, "ingredients", index, (attributes) => ({
+        ...attributes,
+        made: String((Number.parseInt(attributes.made ?? "", 10) || 0) + 1),
+        last: today,
+      }));
+    });
+    return changed;
+  } catch {
+    return false;
+  }
+}
+
+function findRecipe(recipes: readonly Recipe[], ref: string): Recipe | null {
+  const key = normalizeName(ref);
+  return (
+    recipes.find((recipe) => recipe.documentId === ref) ??
+    recipes.find((recipe) => normalizeName(recipe.title) === key) ??
+    recipes.find((recipe) => normalizeName(recipe.title).includes(key) && key.length >= 3) ??
+    null
+  );
 }
 
 const changeSchema = z.object({
@@ -483,6 +582,132 @@ export default defineServer(manifest, {
             ? `${args.ingredient} now counts as ${args.pantryItem}.`
             : `${args.ingredient} will not be matched to ${args.pantryItem}.`,
         };
+      },
+    },
+    {
+      id: "vault.kitchen.cookRecipe",
+      title: "Cook a recipe (I made this)",
+      description:
+        "What cooking a recipe takes from a kitchen. Without apply it returns a preview: each matched pantry item with its amount now, what would be left, and the suggested choice (keep, less, out). With apply: true it writes the suggestions (minus `skip`), adds `leftovers` portions as a leftovers line, and logs the cook on the recipe's card. Show the preview to the user before applying.",
+      scope: "workspace",
+      mutates: true,
+      permissions: ["document:read", "document:write"],
+      input: z.object({
+        recipe: z.string().trim().min(1).max(300).describe("The recipe's document id or title (from matchRecipes)."),
+        kitchen: kitchenInput,
+        servings: z.number().int().min(1).max(99).optional().describe("How many it was made for; defaults to the card's serves."),
+        apply: z.boolean().default(false),
+        skip: z.array(z.string().trim().min(1).max(200)).max(60).optional().describe("Pantry items to leave as they are."),
+        leftovers: z.number().int().min(0).max(50).optional().describe("Portions left over, kept as a leftovers line."),
+        today: todayInput,
+      }),
+      async handler(input, context) {
+        const args = input as {
+          recipe: string;
+          kitchen?: string;
+          servings?: number;
+          apply: boolean;
+          skip?: string[];
+          leftovers?: number;
+          today?: string;
+        };
+        const today = args.today ?? todayDayKey();
+        const documents = await loadDocuments(context);
+        const kitchens = kitchensIn(documents);
+        const kitchen = requireKitchen(kitchens, args.kitchen, settingsOf(context).currentKitchen);
+        const recipe = findRecipe(recipesIn(documents), args.recipe);
+        if (!recipe) throw new Error(`No recipe with an ingredient card called "${args.recipe}".`);
+        const serves = Number.parseInt(recipe.attributes.serves ?? "", 10);
+        const factor = args.servings && serves > 0 ? args.servings / serves : 1;
+        const plan = cookPlan(coverageOf(recipe.groups, kitchen.pantry.items, rulesIn(documents)), factor);
+        const skip = new Set((args.skip ?? []).map(normalizeName));
+        const preview = plan.map((line) => ({
+          item: line.item.name,
+          ingredient: line.ingredient.text,
+          now: line.now || null,
+          left: line.suggested === "out" ? "used up" : line.less?.label ?? null,
+          suggested: skip.has(normalizeName(line.item.name)) ? "keep" : line.suggested,
+        }));
+
+        if (!args.apply) {
+          return {
+            data: { recipe: recipe.title, kitchen: kitchen.name, factor, changes: preview },
+            message: `Preview for ${recipe.title} at ${kitchen.name}: ${preview.filter((line) => line.suggested !== "keep").length} change(s). Nothing written.`,
+          };
+        }
+
+        const changes: CookChange[] = plan
+          .filter((line) => !skip.has(normalizeName(line.item.name)) && line.suggested !== "keep")
+          .map((line) => ({ ref: line.ref, set: line.suggested === "out" ? null : line.less?.amount ?? null }));
+        await writeCook(
+          context,
+          kitchen,
+          changes,
+          args.leftovers ? { name: leftoverName(recipe.title), portions: args.leftovers } : null,
+          today,
+        );
+        const logged = await logCook(context, recipe.documentId, { index: recipe.index }, today);
+        return {
+          data: { recipe: recipe.title, kitchen: kitchen.name, applied: preview.filter((line) => line.suggested !== "keep"), logged },
+          message: `Cooked ${recipe.title}: ${changes.length} item(s) updated at ${kitchen.name}${args.leftovers ? `, ${args.leftovers} portion(s) of leftovers` : ""}.`,
+        };
+      },
+    },
+    {
+      id: "vault.kitchen.recipeDetails",
+      title: "Recipe steps",
+      description: "For cook mode: the recipe's title, its steps after this ingredient card, and its cook log.",
+      scope: "workspace",
+      mutates: false,
+      agent: false,
+      permissions: ["document:read"],
+      input: z.object({ documentId: z.string().uuid(), body: z.string().max(100000) }),
+      async handler(input, context) {
+        const args = input as { documentId: string; body: string };
+        const document = await context.documents?.read?.(args.documentId);
+        if (!document) throw new Error("This recipe was not found.");
+        const index = cardIndexOf(document.markdown, args.body);
+        return {
+          data: {
+            title: document.title,
+            canEdit: document.canEdit,
+            steps: index < 0 ? [] : stepsForCard(document.markdown, index),
+          },
+        };
+      },
+    },
+    {
+      id: "vault.kitchen.applyCook",
+      title: "Apply I made this",
+      description: "For the ingredient card: writes the deductions the user confirmed, the leftovers and the cook log.",
+      scope: "workspace",
+      mutates: true,
+      agent: false,
+      permissions: ["document:read", "document:write"],
+      input: z.object({
+        kitchen: z.string().min(1).max(200),
+        today: day,
+        changes: z.array(z.object({ ref: refSchema, set: amountSchema.nullable() })).max(100),
+        leftovers: z.object({ name: z.string().trim().min(1).max(200), portions: z.number().int().min(1).max(50) }).nullable(),
+        recipe: z.object({ documentId: z.string().uuid(), body: z.string().max(100000) }).nullable(),
+      }),
+      async handler(input, context) {
+        const args = input as {
+          kitchen: string;
+          today: string;
+          changes: CookChange[];
+          leftovers: { name: string; portions: number } | null;
+          recipe: { documentId: string; body: string } | null;
+        };
+        const kitchens = await loadKitchens(context);
+        const kitchen = requireKitchen(kitchens, args.kitchen, null);
+        await writeCook(context, kitchen, args.changes, args.leftovers, args.today);
+        const logged = args.recipe ? await logCook(context, args.recipe.documentId, { body: args.recipe.body }, args.today) : false;
+        const parts = [
+          args.changes.length ? `${args.changes.length} updated` : "",
+          args.leftovers ? `${args.leftovers.portions} leftover portion${args.leftovers.portions === 1 ? "" : "s"} added` : "",
+        ].filter(Boolean);
+        return { data: { logged }, message: parts.length ? `${kitchen.name}: ${parts.join(", ")}` : "Logged" };
       },
     },
     {

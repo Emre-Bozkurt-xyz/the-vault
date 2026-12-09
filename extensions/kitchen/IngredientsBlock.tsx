@@ -1,18 +1,22 @@
 "use client";
 
-import { Check, Minus, Plus, ShoppingCart } from "lucide-react";
+import { Check, Minus, Play, Plus, ShoppingCart } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from "react";
 
 import type { BlockProps } from "@/lib/extension-api";
+import { formatDueLabel, todayDayKey } from "@/lib/extension-api/dates";
 import { useExtensionAction } from "@/lib/extension-api/react";
 import { cn } from "@/lib/utils";
 
+import { CookMode, type CookIngredient } from "./CookMode";
+import { cookPlan, leftoverName } from "./lib/cook";
 import type { ShelfLifeRule } from "./lib/freshness";
 import { formatIngredientAmount, parseIngredients, type Ingredient } from "./lib/ingredients";
 import { matchIngredient, type IngredientMatch, type KitchenRules, type MatchStatus } from "./lib/match";
 import { parsePantry, type PantryItem } from "./lib/pantry";
 import type { UnitSystem } from "./lib/quantity";
 import { coverageOf, missingNames, type CoverageRow } from "./lib/recipes";
+import { MadeThis, type MadeThisResult } from "./MadeThis";
 
 type KitchenSnapshot = { id: string; name: string; canEdit: boolean; body: string };
 type RecipeContext = {
@@ -23,6 +27,7 @@ type RecipeContext = {
 };
 
 type Units = "written" | UnitSystem;
+type RecipeDetails = { title: string; canEdit: boolean; steps: string[] };
 
 const UNITS_KEY = "vault.kitchen.units";
 /** Multipliers offered when the card does not say how many it serves. */
@@ -106,8 +111,16 @@ export default function IngredientsBlock({ ctx, attributes, body }: BlockProps) 
   const [ticked, setTicked] = useState<ReadonlySet<number>>(new Set());
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
+  const [cooking, setCooking] = useState(false);
+  // Counts openings, so the sheet starts from fresh suggestions each time.
+  const [madeOpen, setMadeOpen] = useState(0);
+  const [details, setDetails] = useState<RecipeDetails | null>(null);
+  // A cook session: closing cook mode by accident resumes it; "I made this" ends it.
+  const [cookSession, setCookSession] = useState(0);
 
   const loadContext = useExtensionAction(ctx, "vault.kitchen.recipeContext");
+  const loadDetails = useExtensionAction(ctx, "vault.kitchen.recipeDetails");
+  const applyCook = useExtensionAction(ctx, "vault.kitchen.applyCook");
   const remember = useExtensionAction(ctx, "vault.kitchen.rememberMatch");
   const addToList = useExtensionAction(ctx, "vault.kitchen.addToShoppingList");
 
@@ -213,6 +226,46 @@ export default function IngredientsBlock({ ctx, attributes, body }: BlockProps) 
     if (outcome.ok) void refresh();
   };
 
+  /** Steps and title, read when cook mode or "I made this" first opens (and again after edits). */
+  const fetchDetails = () => {
+    if (!ctx.documentId) return;
+    void loadDetails({ documentId: ctx.documentId, body: body ?? "" }).then((outcome) => {
+      if (outcome.ok) setDetails(outcome.data as RecipeDetails);
+      else setDetails({ title: "Recipe", canEdit: false, steps: [] });
+    });
+  };
+
+  const openCook = () => {
+    setCooking(true);
+    fetchDetails();
+  };
+
+  const openMade = () => {
+    setCooking(false);
+    setMadeOpen((count) => count + 1);
+    if (!details) fetchDetails();
+  };
+
+  const finishCook = async ({ choices, leftovers }: MadeThisResult) => {
+    const changes = choices
+      .filter(({ choice }) => choice !== "keep")
+      .map(({ line, choice }) => ({ ref: line.ref, set: choice === "out" ? null : line.less?.amount ?? null }));
+    setBusy(true);
+    const outcome = await applyCook({
+      kitchen: kitchen?.id ?? "",
+      today: todayDayKey(),
+      changes: kitchen ? changes : [],
+      leftovers: kitchen && leftovers > 0 ? { name: leftoverName(details?.title ?? "Leftovers"), portions: leftovers } : null,
+      recipe: ctx.documentId ? { documentId: ctx.documentId, body: body ?? "" } : null,
+    });
+    setBusy(false);
+    setMadeOpen(0);
+    setTicked(new Set());
+    if (outcome.ok) setCookSession((session) => session + 1);
+    setMessage(outcome.ok ? (outcome.message ?? "Logged") : outcome.error);
+    if (outcome.ok) void refresh();
+  };
+
   const toggle = (line: number) =>
     setTicked((current) => {
       const next = new Set(current);
@@ -234,6 +287,21 @@ export default function IngredientsBlock({ ctx, attributes, body }: BlockProps) 
   const onList = coverage
     ? coverage.groups.flatMap((group) => group.rows).filter((row) => row.match.status === "missing" && row.match.onList).length
     : 0;
+  const canCook = ctx.enabled && Boolean(ctx.documentId);
+  const madeCount = Number.parseInt(attributes.made ?? "", 10);
+  const madeLine =
+    madeCount > 0
+      ? `Made ${madeCount === 1 ? "once" : `${madeCount} times`}${attributes.last ? ` · last ${formatDueLabel(attributes.last, todayDayKey()).toLowerCase()}` : ""}`
+      : null;
+  const cookIngredients: CookIngredient[] = groups.flatMap((group) =>
+    group.items.map((ingredient) => ({
+      key: ingredient.line,
+      group: group.name,
+      amount: formatIngredientAmount(ingredient, factor, system ?? "metric"),
+      name: system === null && factor === 1 && !ingredient.quantity ? ingredient.text : ingredient.name,
+      note: system === null && factor === 1 && !ingredient.quantity ? "" : noteFor(ingredient, changed),
+    })),
+  );
   const rowsByLine = new Map<number, CoverageRow>(
     (coverage?.groups ?? []).flatMap((group) => group.rows.map((row) => [row.ingredient.line, row] as const)),
   );
@@ -245,6 +313,7 @@ export default function IngredientsBlock({ ctx, attributes, body }: BlockProps) 
           <span className="vault-ingredients-label">
             Ingredients
             {attributes.time ? <span className="vault-ingredients-time"> · {attributes.time}</span> : null}
+            {madeLine ? <span className="vault-ingredients-time"> · {madeLine}</span> : null}
           </span>
           <div className="vault-ingredients-segment" role="group" aria-label="Units">
             {(["written", "metric", "us"] as const).map((option) => (
@@ -416,10 +485,46 @@ export default function IngredientsBlock({ ctx, attributes, body }: BlockProps) 
         </div>
       ))}
 
+      {canCook ? (
+        <div className="vault-ingredients-actions">
+          <button type="button" className="vault-pantry-primary" onClick={openCook}>
+            <Play aria-hidden="true" />
+            Cook
+          </button>
+          <button type="button" className="vault-pantry-button" onClick={openMade}>
+            I made this
+          </button>
+        </div>
+      ) : null}
+
       {message ? (
         <div className="vault-pantry-toast" role="status">
           <span>{message}</span>
         </div>
+      ) : null}
+
+      <CookMode
+        key={cookSession}
+        open={cooking}
+        title={details?.title ?? "Recipe"}
+        steps={cooking && details ? details.steps : null}
+        ingredients={cookIngredients}
+        ticked={ticked}
+        onToggle={toggle}
+        onClose={() => setCooking(false)}
+        onFinish={openMade}
+      />
+
+      {madeOpen > 0 ? (
+        <MadeThis
+          key={madeOpen}
+          kitchenName={kitchen?.canEdit ? kitchen.name : null}
+          lines={coverage && kitchen?.canEdit ? cookPlan(coverage, factor) : []}
+          defaultLeftovers={hasServes ? Math.max(1, serves - 2) : 2}
+          busy={busy}
+          onClose={() => setMadeOpen(0)}
+          onApply={(result) => void finishCook(result)}
+        />
       ) : null}
     </section>
   );

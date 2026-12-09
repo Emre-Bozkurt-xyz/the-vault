@@ -3,8 +3,9 @@
 > **State, 2026-12-08:** In progress. Slices 0–2 shipped 2026-12-07 and
 > tested (host groundwork, the model, the pantry widget and its
 > actions); shopping and date triage mostly. Slice 5 (the ingredient card
-> and the rules note) built and tested locally 2026-12-08, not pushed.
-> Next: cook mode and "I made this" (slice 6). The
+> and the rules note) shipped 2026-12-08. Slice 6 (cook mode and "I made
+> this") built and tested locally 2026-12-08, not pushed. Next: the `Food`
+> dashboard blocks (slice 7). The
 > clickable mockup is a private canvas
 > (https://claude.ai/artifact/MhMw33qfTKoeDXZywzxSQS). The "Open steps"
 > table at the end is the only record of progress.
@@ -336,6 +337,28 @@ one), for carrying things between homes. "Used in" lists recipes whose cards mat
   bought today, so they get a 4-day ring) and records the cook in the recipe's
   log ("made 3 times · last Nov 20").
 
+As built (2026-12-08):
+
+- Steps come from the recipe document as saved (`recipeDetails`), not the
+  live editor text: Live widgets do not receive the document, and reading it
+  on the server works the same in Read mode. Without a numbered list after the
+  card, the items or paragraphs under a Steps / Method / Instructions heading
+  are used.
+- A timer starts at the lower end of a range ("35–40 minutes" → 35:00). Timers
+  beep (Web Audio) and vibrate when done, and keep running when cook mode is
+  closed; closing by accident resumes the same step, and "I made this" ends
+  the session.
+- "I made this" offers Keep / "<amount> left" / Used up per matched item.
+  Spoon-sized amounts and units that do not convert (tablespoons from a 1 kg
+  bag) suggest Keep; whole counts and convertible units suggest what is left;
+  cans and packs are used whole. Two lines of one item adjust it once.
+- Leftovers are a line `Leftover <recipe>` (the shelf-life rules know
+  "leftover", 4 days) in a location named for leftovers, else a new
+  `### Leftovers`.
+- The cook log is `made=N last=YYYY-MM-DD` on the card's opening line, so it
+  is visible in the Markdown and to agents; the card shows "Made 3 times ·
+  last Nov 20". Skipped when the user cannot edit the recipe.
+
 ### 5.7 Dashboard blocks (for the `Food` page)
 
 - **`:::kitchens`**: a card per kitchen with counts (items, use soon, to buy),
@@ -426,8 +449,8 @@ built into the host generally, never special-cased for this extension.
 | 2. Kitchen page | Built 2026-12-07 | `PantryBlock.tsx`: rings, use-soon rail with Used / Freeze / Toss, location tabs (columns on wide blocks), steppers, level gauge, find-or-add with preview and batches, item dialog (location, amount, dates with natural input, used up, tossed, list, move to another kitchen, remove), Out group, undo toast, "You're here" / "I'm here now". Actions `listKitchens`, `getStock`, `useSoon`, `adjustStock`, `shoppingList`, `setCurrentKitchen`, and UI-only `widgetContext`, `moveToKitchen` (type-checked; not yet run against a real collab session). `e2e/kitchen.spec.ts` green. Left: Read mode interactive (read-only now), a browser check by the user on a phone |
 | 3. Shopping | Mostly built 2026-12-07 | Shopping dialog with cross-kitchen hints, add to list, bought-date chips and Put away; the `shoppingList` action; the cart toggle on Out items. Left: the dashboard's lists (slice 7) |
 | 4. Moving in | Partly built 2026-12-07 | Date triage dialog (this week / a few weeks / a month+ / printed date / skip). Left: the paste-import sheet; converting the user's two kitchen documents with them |
-| 5. Ingredient card | Built 2026-12-08, not pushed | `IngredientsBlock.tsx` (`:::ingredients` widget container): serves stepper (or ×½–×4 without `serves`), As written / Metric / US (kept per browser), kitchen switch (segmented up to three, a menu beyond), coverage bar and counts, have / low / missing / staple / maybe dots, "at <other kitchen>" hints, Yes/No on likely matches, Add N missing to the list, tick-off for the session; works in Read mode. `lib/rules.ts` (the `.kitchen` note), `lib/recipes.ts` (coverage, ranking), the `list` pantry op, `wrapAsIngredientCard`. Command "Make an ingredient card" (wraps a selection, or inserts an empty card), slash `/ingredients`, toolbar button. Actions `matchRecipes`, `addToShoppingList`, `rememberMatch`, UI-only `recipeContext`; shelf-life overrides now apply to every freshness estimate. Unit tests and `e2e/kitchen.spec.ts` green. Left: agent actions against a real MCP chat (slice 8) |
-| 6. Cooking | Not started | §5.6: cook mode, timers, wake lock, "I made this", leftovers, cook log; `cookRecipe` |
+| 5. Ingredient card | Shipped 2026-12-08 | `IngredientsBlock.tsx` (`:::ingredients` widget container): serves stepper (or ×½–×4 without `serves`), As written / Metric / US (kept per browser), kitchen switch (segmented up to three, a menu beyond), coverage bar and counts, have / low / missing / staple / maybe dots, "at <other kitchen>" hints, Yes/No on likely matches, Add N missing to the list, tick-off for the session; works in Read mode. `lib/rules.ts` (the `.kitchen` note), `lib/recipes.ts` (coverage, ranking), the `list` pantry op, `wrapAsIngredientCard`. Command "Make an ingredient card" (wraps a selection, or inserts an empty card), slash `/ingredients`, toolbar button. Actions `matchRecipes`, `addToShoppingList`, `rememberMatch`, UI-only `recipeContext`; shelf-life overrides now apply to every freshness estimate. Unit tests and `e2e/kitchen.spec.ts` green. Left: agent actions against a real MCP chat (slice 8) |
+| 6. Cooking | Built 2026-12-08, not pushed | `CookMode.tsx` (full screen, a step at a time, progress, timers from step text, ingredient sheet sharing the card's ticks, Wake Lock), `MadeThis.tsx` (per-item Keep / less / used up, leftovers), `lib/steps.ts`, `lib/cook.ts`, `updateBlockAttributes` for the cook log. Actions `cookRecipe` (agent: preview, or apply the suggestions with `skip` and `leftovers`), UI-only `recipeDetails` and `applyCook`. Unit tests and `e2e/kitchen.spec.ts` green. Not checked: the timer alarm firing (the test does not wait 3 minutes), Wake Lock on a real phone |
 | 7. Dashboard | Not started | §5.7 blocks on the `Food` page |
 | 8. Agents | Not started | MCP instructions line, `.kb` note, a real chat asking for meal ideas |
 | 9. Later | Not started | Agenda expiries (§7 item 5), a waste log ("tossed" history and monthly counts) |

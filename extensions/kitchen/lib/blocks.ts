@@ -80,3 +80,28 @@ export function updateBlockBody(
   lines.splice(block.open + 1, block.close - block.open - 1, ...bodyLines);
   return lines.join("\n");
 }
+
+/** Attributes as an opening line writes them: `serves=6 time="45 min"`. */
+export function formatAttributes(attributes: Record<string, string>): string {
+  return Object.entries(attributes)
+    .filter(([, value]) => value !== "")
+    .map(([key, value]) => (/^[\w.:/-]+$/.test(value) ? `${key}=${value}` : `${key}="${value.replace(/"/g, "'")}"`))
+    .join(" ");
+}
+
+/** `markdown` with block `index` of `name` given new attributes; unchanged when absent. */
+export function updateBlockAttributes(
+  markdown: string,
+  name: string,
+  index: number,
+  update: (attributes: Record<string, string>) => Record<string, string>,
+): string {
+  const block = findBlocks(markdown, name)[index];
+  if (!block) return markdown;
+  const lines = markdown.split("\n");
+  const indent = /^\s*/.exec(lines[block.open])?.[0] ?? "";
+  const opening = /^\s*:::\s*([a-z][\w-]*)/i.exec(lines[block.open])?.[1] ?? name;
+  const attributes = formatAttributes(update({ ...block.attributes }));
+  lines[block.open] = `${indent}:::${opening}${attributes ? `{${attributes}}` : ""}`;
+  return lines.join("\n");
+}
