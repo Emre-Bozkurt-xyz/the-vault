@@ -168,7 +168,12 @@ stale `body` prop) and returns the new body; the host applies only the
 changed span, as one undo step, merged with collaborators. Find your item
 again inside `update` rather than trusting a line number from render. The
 widget keeps its React state across its own edits. `editBody` is absent in
-Read mode, on public pages and for viewers: render read-only then.
+Read mode, on public pages and for viewers, and Read mode passes every block
+`canEdit: false`: render read-only then. A widget that should still work in
+Read mode writes through its own UI action, which checks access on the server
+(`documents.update` throws for viewers); let the server say whether the viewer
+may edit before showing controls. Kitchen's pantry does this with
+`widgetContext` (`self.canEdit`) and `editPantry`.
 
 ### 4. An overlay
 
@@ -297,9 +302,12 @@ finds candidate rows with a text match, then runs your schema and `assetIds`
 on them; a throw is treated as "uses none".
 
 An extension with `document:read` may also define `loadWorkspaceAgendaEvents`
-in `server.ts`. The host passes only that extension's state rows from documents
-the viewer owns, plus a day range. Return dated, read-only items for the Tasks
-agenda; Calendar's implementation is the example.
+in `server.ts`. The host passes that extension's state rows from documents the
+viewer owns, a day range, the viewer's settings for the extension, and
+`documents.listWithMarkdown` (read-only, the viewer's own reach) for dates
+written in document text. Return dated, read-only items for the Tasks agenda,
+synchronously or as a promise; a throw drops only your items. Calendar's
+implementation reads state; Kitchen's reads its pantries' text.
 
 ## Testing
 

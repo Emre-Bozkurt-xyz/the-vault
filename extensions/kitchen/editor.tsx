@@ -3,6 +3,7 @@ import { ListChecks, Refrigerator } from "lucide-react";
 import { defineEditor } from "@/lib/extension-api";
 
 import { NEW_INGREDIENTS, wrapAsIngredientCard } from "./lib/ingredients";
+import { wrapAsPantry } from "./lib/paste";
 import manifest from "./manifest";
 
 /** A new pantry starts with the three places most kitchens have. */
@@ -31,7 +32,12 @@ export const NEW_DASHBOARD = [
 
 export default defineEditor(manifest, {
   commands: {
-    "vault.kitchen.insertPantry": (editor) => editor.insertBlock(NEW_PANTRY),
+    // With a selection (a kitchen list written before Kitchen), that list
+    // becomes the pantry, wording kept; without one, an empty pantry.
+    "vault.kitchen.insertPantry": (editor) => {
+      const { text } = editor.selection();
+      editor.insertBlock(text.trim() ? wrapAsPantry(text) : NEW_PANTRY);
+    },
     // With a selection, the selected list becomes the card; without one, an
     // empty card with the cursor on its first line.
     "vault.kitchen.insertIngredients": (editor) => {

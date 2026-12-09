@@ -198,6 +198,12 @@ be scoped to this repo.
   workers again within seconds.
 - **Several agents at once**: one agent owns the dev stack (starts and stops
   it); the others only use it. Nobody runs `npm run build` while it is up.
+- **Removing a git worktree** that ran Next: delete its `.next` (and any
+  `node_modules` junction) with `cmd /c rmdir /s /q` first, which removes
+  links without following them. Turbopack links packages such as `sharp` and
+  `react-dom` into `.next/node_modules`; on 2026-12-09 `git worktree remove`
+  followed those links and emptied the packages in the main checkout
+  (restored with `npm ci`).
 - **Keep the first compile light.** Never import a library's dynamic map of
   every module (e.g. `lucide-react/dynamic`, ~2,000 chunks); it pushed the
   first compile of a document route to 12.5 GB.

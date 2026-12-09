@@ -10,6 +10,15 @@ describe("vault.kitchen editor", () => {
     expect(result.markdown).toBe(`Text\n\n${NEW_PANTRY}\n`);
   });
 
+  it("turns a selected kitchen list into a pantry", async () => {
+    const result = await runCommand(
+      editor,
+      "vault.kitchen.insertPantry",
+      "Intro\n\n|### Fridge\n- Eggs\n- Rice (almost out)|",
+    );
+    expect(result.markdown).toBe("Intro\n\n:::pantry\n### Fridge\n- Eggs\n- Rice :level[low]\n:::\n");
+  });
+
   it("inserts an empty ingredient card with the cursor on its first line", async () => {
     const result = await runCommand(editor, "vault.kitchen.insertIngredients", "|");
     expect(result.markdown).toBe(":::ingredients\n- \n:::\n");

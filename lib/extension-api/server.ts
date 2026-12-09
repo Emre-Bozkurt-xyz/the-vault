@@ -17,6 +17,7 @@ import type {
 } from "@/lib/extension-api";
 import type { FxRateTable } from "@/lib/fx/table";
 import type {
+  ExtensionAgentDocumentsApi,
   ExtensionStateValue,
   VaultExtensionAgentAction,
 } from "@/lib/extensions/types";
@@ -129,7 +130,15 @@ export type LoadWorkspaceAgendaEvents = (context: {
   rows: Array<{ documentId: string; documentTitle: string; stateKey: string; state: ExtensionStateValue }>;
   from: string;
   to: string;
-}) => WorkspaceAgendaEvent[];
+  /** The viewer's settings for this extension. */
+  settings: Record<string, unknown>;
+  /**
+   * Documents the viewer can open, with their Markdown, as an action's
+   * `documents.listWithMarkdown` gives them: for dates written in document
+   * text rather than kept in state.
+   */
+  documents: Pick<ExtensionAgentDocumentsApi, "listWithMarkdown">;
+}) => WorkspaceAgendaEvent[] | Promise<WorkspaceAgendaEvent[]>;
 
 export type ExtensionServerModule = {
   manifestId: string;

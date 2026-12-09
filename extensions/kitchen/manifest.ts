@@ -10,6 +10,8 @@ export const kitchenSettingsSchema = z.object({
    * `documentId#n` for a later block), set from the UI or by an agent.
    */
   currentKitchen: z.string().max(200).nullable().default(null),
+  /** Use-by days of things in stock on the Tasks agenda. */
+  agendaExpiries: z.boolean().default(true),
 });
 
 export type KitchenSettings = z.infer<typeof kitchenSettingsSchema>;
@@ -33,7 +35,7 @@ export default defineManifest({
   },
   settings: {
     schema: kitchenSettingsSchema,
-    defaults: { folderId: null, currentKitchen: null },
+    defaults: { folderId: null, currentKitchen: null, agendaExpiries: true },
     sections: [
       {
         id: "kitchens",
@@ -45,6 +47,12 @@ export default defineManifest({
             label: "Food folder",
             description: "Where your kitchens and recipes live. Agents and the switchers look only here.",
             emptyLabel: "Everywhere I can open",
+          },
+          {
+            type: "toggle",
+            key: "agendaExpiries",
+            label: "Expiries on the agenda",
+            description: "Show when things in your kitchens need using in the Tasks agenda.",
           },
         ],
       },

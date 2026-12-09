@@ -69,30 +69,48 @@ export function parseQuickAdd(
     .split(/[,\n]+/)
     .map((part) => part.trim())
     .filter(Boolean)
-    .flatMap((part): QuickAddEntry[] => {
-      const { rest, dates } = takeDates(part, today);
-      const parsed = parseItemLine(`- ${rest}`, 0, null);
-      if (!parsed) return [];
-      const name = parsed.name.charAt(0).toUpperCase() + parsed.name.slice(1);
-      const location = guessLocation(name, kitchen.locations, kitchen.items);
-      const existing =
-        kitchen.items.find((item) => !item.out && normalizeName(item.name) === normalizeName(name)) ?? null;
-      const frozen = storageOf(location) === "freezer";
-      const bought = dates.bought ?? parsed.dates.bought ?? today;
-      return [
-        {
-          location,
-          existing,
-          draft: {
-            name,
-            amount: parsed.amount,
-            dates: { ...parsed.dates, ...dates, bought, ...(frozen ? { frozen: bought } : {}) },
-            out: false,
-            buy: false,
-            note: parsed.note,
-            members: parsed.members,
-          },
-        },
-      ];
+    .flatMap((part) => {
+      const entry = parseQuickAddEntry(part, today, kitchen);
+      return entry ? [entry] : [];
     });
+}
+
+/**
+ * One entry: `12 eggs exp dec 20`. `location` overrides the guess (a pasted
+ * list's heading); `dated: false` leaves the bought date empty when the text
+ * gives none, for stock that was not bought today (date triage follows).
+ */
+export function parseQuickAddEntry(
+  part: string,
+  today: string,
+  kitchen: { locations: readonly string[]; items: readonly PantryItem[] },
+  options: { location?: string | null; dated?: boolean } = {},
+): QuickAddEntry | null {
+  const { rest, dates } = takeDates(part.trim(), today);
+  const parsed = parseItemLine(`- ${rest}`, 0, null);
+  if (!parsed) return null;
+  const name = parsed.name.charAt(0).toUpperCase() + parsed.name.slice(1);
+  const location = options.location || guessLocation(name, kitchen.locations, kitchen.items);
+  const existing =
+    kitchen.items.find((item) => !item.out && normalizeName(item.name) === normalizeName(name)) ?? null;
+  const frozen = storageOf(location) === "freezer";
+  const bought = dates.bought ?? parsed.dates.bought ?? (options.dated === false ? undefined : today);
+  return {
+    location,
+    existing,
+    draft: {
+      name,
+      amount: parsed.amount,
+      dates: {
+        ...parsed.dates,
+        ...dates,
+        ...(bought ? { bought } : {}),
+        ...(frozen && bought ? { frozen: bought } : {}),
+      },
+      out: false,
+      buy: false,
+      note: parsed.note,
+      members: parsed.members,
+    },
+  };
 }

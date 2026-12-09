@@ -1,13 +1,14 @@
 # Kitchen Plan (pantry, recipes, meal ideas)
 
-> **State, 2026-12-08:** In progress. Slices 0–2 shipped 2026-12-07 and
-> tested (host groundwork, the model, the pantry widget and its
-> actions); shopping and date triage mostly. Slice 5 (the ingredient card
-> and the rules note) and slice 6 (cook mode and "I made this") shipped
-> 2026-12-08. Slice 7 (the `Food` dashboard blocks) built and tested
-> 2026-12-08 in the worktree branch `worktree-kitchen-dashboard`, not merged
-> or pushed. Next: agents (slice 8). The
-> clickable mockup is a private canvas
+> **State, 2026-12-09:** In progress, on branch `kitchen-dashboard`
+> (not merged). Slices 0–6 shipped 2026-12-07/08. On the branch, built and
+> tested 2026-12-08/09: the `Food` dashboard (slice 7), the agent
+> instructions and `.kb` note (slice 8, its real-chat test left), paste
+> import and "Insert pantry" around a selected list (slice 4), the pantry
+> working in Read mode, the waste log and agenda expiries (slice 9), the
+> user guide and a phone spec (slice 10). Left after the merge: converting
+> the user's two kitchen documents and a real chat asking for meal ideas.
+> The clickable mockup is a private canvas
 > (https://claude.ai/artifact/MhMw33qfTKoeDXZywzxSQS). The "Open steps"
 > table at the end is the only record of progress.
 
@@ -143,6 +144,12 @@ confirmed or rejected match creates it (`rememberMatch`). It holds:
 - **Shelf life**: overrides of the built-in estimates (`kimchi · opened ·
   3 months`). An override fills in only what it names; the built-in rule
   supplies the rest.
+- **Tossed** (the waste log, built 2026-12-09): one line per thing thrown
+  away, `- 2026-12-09 · Spinach · Ems`, written by every Toss (pantry rail
+  and item sheet through UI-only `logWaste`, the dashboard's `quickStock`,
+  agents' `adjustStock` with `toss`) and taken back by Undo. A failed log
+  never fails the toss. `:::use-soon` sums it: "Tossed 3 things this month
+  · 1 last month. Spinach keeps going to waste."
 
 The **current kitchen** is not kept here but in each user's extension settings
 (decided 2026-12-07, so a shared food folder does not make two people share
@@ -294,6 +301,19 @@ one), for carrying things between homes. "Used in" lists recipes whose cards mat
 - Agents do the same through `adjustStock` (a receipt photo in chat becomes
   one call).
 
+As built (2026-12-09): **Paste a list** (`PasteDialog.tsx`, `lib/paste.ts`)
+opens from a clipboard button in the bar, from the empty state, or by pasting
+several lines into the find-or-add bar. Headings and `Fridge:` lines set the
+place (matched to the kitchen's own: "Pantry" lands in a lone "Shelf"),
+markers, link lines and (when a line has a price) receipt totals are
+dropped, and bracketed remarks become a low level ("almost out", "going
+low", "finishing") or a note ("close to expiry"). Each row's text, place and
+tick can be changed; things already in stock start unticked, out items are
+restocked. **Today** dates the lot; **Earlier · date them after** leaves
+them undated and opens date triage. **Insert pantry** with a selection
+wraps the selected list (`wrapAsPantry`), keeping its wording, which is how
+an existing kitchen list is converted.
+
 ### 5.5 Ingredient card
 
 ```
@@ -396,6 +416,9 @@ As built (2026-12-08):
 - On public pages and with Kitchen off the blocks show a note: they read the
   viewer's own kitchens, so they never fetch outside the workspace.
 - SDK: `navigateWorkspace` is exported from `@/lib/extension-api/react`.
+- Toss logs to the waste log (§3.3), and `:::use-soon` shows its summary.
+  A pantry on the same page fires `vault-kitchen:changed` after server writes
+  (a toss, a Read-mode edit), and the dashboard blocks reload.
 
 ## 6. Agent actions
 
@@ -433,7 +456,12 @@ built into the host generally, never special-cased for this extension.
    `editBody(update)`: `update` gets the body as it is in the editor now and
    returns the new one, applied as one minimal CodeMirror change, so it is
    instant, undoable and merged live with other editors. Read mode stays
-   read-only for now; agents and other surfaces write through actions.
+   read-only for every block (`canEdit: false`); agents and other surfaces
+   write through actions. Built 2026-12-09 without a host change: in Read
+   mode the pantry asks `widgetContext` whether the viewer may edit this
+   kitchen (`self.canEdit`, decided on the server) and then applies the same
+   ops through UI-only `editPantry`, shown at once and undone with
+   `restoreKitchen`.
 3. **Reading and updating other documents.** Workspace actions get
    `documents.listInFolder` (documents under a folder the user can read, with
    their Markdown), `documents.read` and `documents.update(id, updater)`
@@ -443,9 +471,14 @@ built into the host generally, never special-cased for this extension.
    (`agent: false`) instead of widening `loadRenderData`.
 4. **The natural date grammar** (`lib/tasks/natural-date.ts`) exported through
    the SDK for the find-or-add bar and the date fields.
-5. **Agenda items from Markdown** (later): `loadWorkspaceAgendaEvents` sees
-   only extension state; let it see the text of documents under the folder too,
-   so expiries can appear on the agenda.
+5. **Agenda items from Markdown.** Built 2026-12-09:
+   `loadWorkspaceAgendaEvents` also receives the viewer's settings for the
+   extension and a read-only `documents.listWithMarkdown`, may return a
+   promise, and a throw drops only that extension's items
+   (`server/extension-agenda.ts`). Kitchen puts each in-stock item's use-by
+   day in the agenda's window ("Milk expires", "Use the Spinach"), and past
+   ones on its first day ("Check the Yogurt", "… is past its date"), unless
+   the user turns off **Expiries on the agenda** (`agendaExpiries`).
 
 ## 8. Not now
 
@@ -470,14 +503,14 @@ built into the host generally, never special-cased for this extension.
 | Slice | State | What |
 |---|---|---|
 | Mockup | Built 2026-12-07 | Clickable canvas (link in the State line): pantry phone screen with use-soon rail, rings, amount controls, find-or-add, item sheet, shopping mode and date triage; recipe card with scaling, units, kitchen switch, match confirmation, cook mode with timers and "I made this"; the `Food` page. Waiting on the user's reactions before slice 0 |
-| 0. Host groundwork | Built 2026-12-07 | §7 items 1–4: `syntax.widgetContainers` and `live: "widget"` containers (contract test), `editBody` through a minimal CodeMirror change, extension widgets keeping React state across edits (`updateDOM`), `documents.listWithMarkdown` / `read` / `update`, `updateSettings` for mutating actions, `@/lib/extension-api/dates` with a past direction. Documented in `extensions/README.md` and `docs/reference/editor.md`; `docs/23_EXTENSION_SDK_PLAN.md` not yet updated |
+| 0. Host groundwork | Built 2026-12-07 | §7 items 1–4: `syntax.widgetContainers` and `live: "widget"` containers (contract test), `editBody` through a minimal CodeMirror change, extension widgets keeping React state across edits (`updateDOM`), `documents.listWithMarkdown` / `read` / `update`, `updateSettings` for mutating actions, `@/lib/extension-api/dates` with a past direction. Documented in `extensions/README.md`, `docs/reference/editor.md` and an amendment in `docs/23_EXTENSION_SDK_PLAN.md` |
 | 1. Model | Built 2026-12-07 | `extensions/kitchen/lib/` (pantry, freshness, quantity, ingredients, match, quick-add, ops, blocks, kitchens); 36 unit tests on real lines. The `.kitchen` rules note followed in slice 5 |
-| 2. Kitchen page | Built 2026-12-07 | `PantryBlock.tsx`: rings, use-soon rail with Used / Freeze / Toss, location tabs (columns on wide blocks), steppers, level gauge, find-or-add with preview and batches, item dialog (location, amount, dates with natural input, used up, tossed, list, move to another kitchen, remove), Out group, undo toast, "You're here" / "I'm here now". Actions `listKitchens`, `getStock`, `useSoon`, `adjustStock`, `shoppingList`, `setCurrentKitchen`, and UI-only `widgetContext`, `moveToKitchen` (type-checked; not yet run against a real collab session). `e2e/kitchen.spec.ts` green. Left: Read mode interactive (read-only now), a browser check by the user on a phone |
+| 2. Kitchen page | Built 2026-12-07; Read mode 2026-12-09 (branch) | `PantryBlock.tsx`: rings, use-soon rail with Used / Freeze / Toss, location tabs (columns on wide blocks), steppers, level gauge, find-or-add with preview and batches, item dialog (location, amount, dates with natural input, used up, tossed, list, move to another kitchen, remove), Out group, undo toast, "You're here" / "I'm here now". Actions `listKitchens`, `getStock`, `useSoon`, `adjustStock`, `shoppingList`, `setCurrentKitchen`, and UI-only `widgetContext`, `moveToKitchen`, `editPantry` (Read mode, §7 item 2). `e2e/kitchen.spec.ts` and `e2e/kitchen.phone.spec.ts` green. Left: a browser check by the user on a phone |
 | 3. Shopping | Mostly built 2026-12-07 | Shopping dialog with cross-kitchen hints, add to list, bought-date chips and Put away; the `shoppingList` action; the cart toggle on Out items. The dashboard's lists are the `:::shopping` block (slice 7) |
-| 4. Moving in | Partly built 2026-12-07 | Date triage dialog (this week / a few weeks / a month+ / printed date / skip). Left: the paste-import sheet; converting the user's two kitchen documents with them |
+| 4. Moving in | Built 2026-12-09 (branch) | Date triage dialog; the paste sheet and "Insert pantry" around a selection (§5.4 "As built"), `lib/paste.ts` with tests on the user's own two lists and a receipt. Left: converting the user's two kitchen documents, with them, after the merge |
 | 5. Ingredient card | Shipped 2026-12-08 | `IngredientsBlock.tsx` (`:::ingredients` widget container): serves stepper (or ×½–×4 without `serves`), As written / Metric / US (kept per browser), kitchen switch (segmented up to three, a menu beyond), coverage bar and counts, have / low / missing / staple / maybe dots, "at <other kitchen>" hints, Yes/No on likely matches, Add N missing to the list, tick-off for the session; works in Read mode. `lib/rules.ts` (the `.kitchen` note), `lib/recipes.ts` (coverage, ranking), the `list` pantry op, `wrapAsIngredientCard`. Command "Make an ingredient card" (wraps a selection, or inserts an empty card), slash `/ingredients`, toolbar button. Actions `matchRecipes`, `addToShoppingList`, `rememberMatch`, UI-only `recipeContext`; shelf-life overrides now apply to every freshness estimate. Unit tests and `e2e/kitchen.spec.ts` green. Left: agent actions against a real MCP chat (slice 8) |
 | 6. Cooking | Shipped 2026-12-08 (`2564c8d`) | `CookMode.tsx` (full screen, a step at a time, progress, timers from step text, ingredient sheet sharing the card's ticks, Wake Lock), `MadeThis.tsx` (per-item Keep / less / used up, leftovers), `lib/steps.ts`, `lib/cook.ts`, `updateBlockAttributes` for the cook log. Actions `cookRecipe` (agent: preview, or apply the suggestions with `skip` and `leftovers`), UI-only `recipeDetails` and `applyCook`. Unit tests and `e2e/kitchen.spec.ts` green. Not checked: the timer alarm firing (the test does not wait 3 minutes), Wake Lock on a real phone |
-| 7. Dashboard | Built 2026-12-08 in branch `worktree-kitchen-dashboard`, not merged | `FoodBlocks.tsx` (`:::kitchens`, `:::use-soon`, `:::shopping`, `:::cookable`, `:::recipes`), `lib/dashboard.ts`, `Ring.tsx`; UI-only actions `dashboard`, `quickStock`, `restoreKitchen`; `/food dashboard`. Unit tests and `e2e/kitchen.spec.ts` (5 tests) green. Left: the user's real `Food` page, a recipe photo seen in a browser |
-| 8. Agents | Not started | MCP instructions line, `.kb` note, a real chat asking for meal ideas |
-| 9. Later | Not started | Agenda expiries (§7 item 5), a waste log ("tossed" history and monthly counts) |
-| 10. Verification | Not started | Playwright at phone and desktop widths, user guide in `content/docs/` |
+| 7. Dashboard | Built 2026-12-08 (branch `kitchen-dashboard`, `3dcb7c7`) | `FoodBlocks.tsx` (`:::kitchens`, `:::use-soon`, `:::shopping`, `:::cookable`, `:::recipes`), `lib/dashboard.ts`, `Ring.tsx`; UI-only actions `dashboard`, `quickStock`, `restoreKitchen`; `/food dashboard`. Unit tests and `e2e/kitchen.spec.ts` green. Left: the user's real `Food` page, a recipe photo seen in a browser |
+| 8. Agents | Built 2026-12-09 (branch) | The Kitchen line in the MCP instructions (`lib/mcp/instructions.ts`: useSoon → matchRecipes → addToShoppingList, adjustStock for batches, cookRecipe preview first); the `.kb/me/Kitchens` note in the user's vault (written 2026-12-09, listed in the Index). Left: a real chat asking for meal ideas, once the kitchens are converted |
+| 9. Waste log and agenda | Built 2026-12-09 (branch) | The waste log in the rules note (§3.3), its line under `:::use-soon`; agenda expiries (§7 item 5) with the `agendaExpiries` setting. Unit tests (`lib/agenda.test.ts`, the waste log in `lib/recipes.test.ts`) and e2e green |
+| 10. Verification | Built 2026-12-09 (branch) | `e2e/kitchen.phone.spec.ts` (Pixel 7, touch: pantry and its sheet, paste, dashboard, cook mode) beside the desktop `e2e/kitchen.spec.ts` (7 tests); the user guide `content/docs/extensions/kitchen.md`, listed in "Extensions and settings" |

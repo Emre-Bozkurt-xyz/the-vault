@@ -6735,6 +6735,108 @@
     font: inherit;
   }
 
+  /* Paste a list (plan §5.4): the text, then one editable row per line. */
+  .vault-pantry-paste-input {
+    width: 100%;
+    min-height: 6rem;
+    padding: 0.65rem 0.8rem;
+    border: 1px solid var(--border);
+    border-radius: 0.7rem;
+    background: transparent;
+    color: var(--foreground);
+    font: inherit;
+    font-size: 0.875rem;
+    line-height: 1.45;
+    resize: vertical;
+  }
+
+  .vault-pantry-paste-rows {
+    display: flex;
+    flex-direction: column;
+    margin: 0;
+    padding: 0;
+    border-top: 1px solid var(--border);
+    list-style: none;
+  }
+
+  .vault-pantry-paste-row {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 0.6rem;
+    min-height: 2.75rem;
+    padding: 0.3rem 0;
+    border-bottom: 1px solid var(--border);
+  }
+
+  .vault-pantry-paste-row.is-skipped .vault-pantry-paste-main {
+    opacity: 0.5;
+  }
+
+  .vault-pantry-paste-row input[type="checkbox"] {
+    width: 1.1rem;
+    height: 1.1rem;
+    accent-color: var(--foreground);
+  }
+
+  .vault-pantry-paste-main {
+    display: flex;
+    min-width: 0;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.2rem 0.4rem;
+  }
+
+  .vault-pantry-paste-text {
+    min-width: 0;
+    flex: 1 1 8rem;
+    min-height: 2rem;
+    padding: 0 0.4rem;
+    border: 1px solid transparent;
+    border-radius: 0.4rem;
+    background: transparent;
+    color: var(--foreground);
+    font: inherit;
+    font-size: 0.9rem;
+  }
+
+  .vault-pantry-paste-text:hover,
+  .vault-pantry-paste-text:focus {
+    border-color: var(--border);
+    outline: none;
+  }
+
+  .vault-pantry-paste-hint {
+    padding: 0.05rem 0.45rem;
+    border-radius: 999px;
+    background: var(--muted);
+    color: var(--muted-foreground);
+    font-size: 0.7rem;
+  }
+
+  .vault-pantry-paste-place {
+    max-width: 7.5rem;
+    min-height: 2rem;
+    padding: 0 0.4rem;
+    border: 1px solid var(--border);
+    border-radius: 0.5rem;
+    background: var(--background);
+    color: var(--foreground);
+    font: inherit;
+    font-size: 0.8125rem;
+  }
+
+  .vault-pantry-link {
+    padding: 0;
+    border: 0;
+    background: none;
+    color: inherit;
+    font: inherit;
+    text-decoration: underline;
+    text-underline-offset: 2px;
+    cursor: pointer;
+  }
+
   .vault-pantry-dialog--tall {
     min-height: min(80dvh, 40rem);
     align-content: start;
@@ -7559,6 +7661,12 @@
     padding: 0.85rem 1rem;
     border: 1px dashed var(--border);
     border-radius: 0.75rem;
+  }
+
+  .vault-food-waste {
+    margin: 0.75rem 0 0;
+    color: var(--muted-foreground);
+    font-size: 0.8125rem;
   }
 
   .vault-food-empty--good {

@@ -10,7 +10,7 @@ import { cn } from "@/lib/utils";
 
 import { madeSummary } from "./lib/cook";
 import type { Dashboard, DashboardRecipe, DashboardUseSoonItem } from "./lib/dashboard";
-import { freshnessLabel } from "./lib/freshness";
+import { freshnessLabel, KITCHEN_CHANGED } from "./lib/freshness";
 import { Ring } from "./Ring";
 
 /*
@@ -65,10 +65,13 @@ function useDashboard(ctx: Ctx, kitchen: string | null) {
     };
     document.addEventListener("visibilitychange", onVisible);
     window.addEventListener("focus", onVisible);
+    // A pantry on the page saved something on the server (a toss, a Read-mode edit).
+    window.addEventListener(KITCHEN_CHANGED, refreshDashboards);
     return () => {
       listeners.delete(listener);
       document.removeEventListener("visibilitychange", onVisible);
       window.removeEventListener("focus", onVisible);
+      window.removeEventListener(KITCHEN_CHANGED, refreshDashboards);
     };
   }, [live]);
 
@@ -275,6 +278,20 @@ export function KitchensBlock({ ctx }: BlockProps) {
 // ---------------------------------------------------------------------------
 // :::use-soon
 
+/** The waste log, in a sentence: how much was tossed, and what keeps going off. */
+function WasteLine({ waste }: { waste: Dashboard["waste"] }) {
+  if (!waste || (!waste.thisMonth && !waste.lastMonth)) return null;
+  const count = (n: number) => (n === 1 ? "1 thing" : `${n} things`);
+  const often = waste.often.map((entry) => entry.name);
+  return (
+    <p className="vault-food-waste">
+      Tossed {waste.thisMonth ? count(waste.thisMonth) : "nothing"} this month
+      {waste.lastMonth ? ` · ${waste.lastMonth} last month` : ""}.
+      {often.length ? ` ${often.join(", ")} ${often.length === 1 ? "keeps" : "keep"} going to waste.` : ""}
+    </p>
+  );
+}
+
 export function UseSoonBlock({ ctx, attributes }: BlockProps) {
   const loaded = useDashboard(ctx, null);
   const quick = useExtensionAction(ctx, "vault.kitchen.quickStock");
@@ -293,7 +310,10 @@ export function UseSoonBlock({ ctx, attributes }: BlockProps) {
         setToast({ message: outcome.error });
         return;
       }
-      const change = outcome.data as { kitchen: string; before: string; after: string } | null | undefined;
+      const change = outcome.data as
+        | { kitchen: string; before: string; after: string; tossed: { day: string; name: string; kitchen: string } | null }
+        | null
+        | undefined;
       setToast({
         message: outcome.message ?? "Done",
         undo: change
@@ -377,6 +397,7 @@ export function UseSoonBlock({ ctx, attributes }: BlockProps) {
             })
           )}
           <Toast toast={toast} onDone={clearToast} />
+          <WasteLine waste={data.waste} />
         </section>
       )}
     </Shell>

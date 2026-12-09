@@ -1,7 +1,12 @@
 # Extension SDK and Host Plan
 
 > **State, 2026-12-06:** Done. No open steps. Status text elsewhere in this
-> plan is older.
+> plan is older. Later host additions (2026-12-07/09, from the Kitchen plan
+> `docs/32_KITCHEN_PLAN.md` §7): widget containers with `editBody`,
+> `documents.listWithMarkdown` / `read` / `update` for actions,
+> `updateSettings`, the SDK date grammar, `navigateWorkspace`, and
+> `loadWorkspaceAgendaEvents` receiving settings and read-only documents.
+> `extensions/README.md` documents them.
 
 Status as of 2026-09-28: **complete; slices 0-7 implemented.** Slice 3
 revised two parts of the design; see "Amendments from slice 3" at the end of §14. §16 records the

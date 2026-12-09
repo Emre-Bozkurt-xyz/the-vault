@@ -5,6 +5,7 @@ import { z } from "zod";
 import { todayDayKey } from "@/lib/extension-api/dates";
 import { defineServer, type ExtensionAgentActionContext } from "@/lib/extension-api/server";
 
+import { expiryEvents } from "./lib/agenda";
 import { updateBlockAttributes, updateBlockBody } from "./lib/blocks";
 import { cookPlan, leftoverName } from "./lib/cook";
 import { buildDashboard } from "./lib/dashboard";
@@ -15,7 +16,18 @@ import { groupBatches, normalizeName, parseItemLine, type PantryAmount, type Pan
 import { parseQuickAdd } from "./lib/quick-add";
 import { coverageOf, rankRecipes, recipesIn, type Recipe } from "./lib/recipes";
 import { cardIndexOf, stepsForCard } from "./lib/steps";
-import { NEW_RULES_DOC, RULES_TITLE, parseRules, rememberMatch, type ParsedRules } from "./lib/rules";
+import {
+  NEW_RULES_DOC,
+  RULES_TITLE,
+  logWaste,
+  parseRules,
+  parseWaste,
+  rememberMatch,
+  unlogWaste,
+  wasteSummary,
+  type ParsedRules,
+  type WasteEntry,
+} from "./lib/rules";
 import manifest, { kitchenSettingsSchema } from "./manifest";
 
 const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Use YYYY-MM-DD.");
@@ -55,6 +67,43 @@ function rulesDocumentIn(documents: readonly FoodDocument[]): FoodDocument | nul
 function rulesIn(documents: readonly FoodDocument[]): ParsedRules {
   return parseRules(rulesDocumentIn(documents)?.markdown ?? null);
 }
+
+/** Changes the rules note, creating it in the food folder first when there is none. */
+async function updateRulesNote(
+  context: ExtensionAgentActionContext,
+  update: (markdown: string) => string,
+  documents?: readonly FoodDocument[],
+): Promise<string> {
+  const access = context.documents;
+  if (!access?.update || !access.create) throw new Error("Document write access is required.");
+  const note = rulesDocumentIn(documents ?? (await loadDocuments(context)));
+  if (note && !note.canEdit) throw new Error("You cannot edit the kitchen rules note.");
+  const noteId = note
+    ? note.documentId
+    : (await access.create({ title: RULES_TITLE, markdown: NEW_RULES_DOC, folderIds: [settingsOf(context).folderId] }))
+        .documentId;
+  await access.update(noteId, update);
+  return noteId;
+}
+
+/**
+ * Logs tossed things in the rules note (or takes them back, for Undo). A
+ * failed log never fails the toss itself: the pantry change is what matters.
+ */
+async function recordWaste(context: ExtensionAgentActionContext, entries: readonly WasteEntry[], undo = false): Promise<boolean> {
+  if (entries.length === 0) return false;
+  try {
+    await updateRulesNote(context, (markdown) =>
+      undo ? entries.reduce((text, entry) => unlogWaste(text, entry), markdown) : logWaste(markdown, entries),
+    );
+    return true;
+  } catch (error) {
+    console.warn("Kitchen: could not update the waste log", error);
+    return false;
+  }
+}
+
+const wasteEntrySchema = z.object({ day, name: z.string().trim().min(1).max(200), kitchen: z.string().trim().max(200) });
 
 function requireKitchen(kitchens: Kitchen[], ref: string | undefined, current: string | null): Kitchen {
   const kitchen = resolveKitchen(kitchens, ref, current);
@@ -149,6 +198,36 @@ const amountSchema = z.discriminatedUnion("kind", [
 ]);
 
 const refSchema = z.object({ line: z.number().int().min(0), raw: z.string().max(2000) });
+
+const name = z.string().trim().min(1).max(200);
+const datesSchema = z
+  .object({ bought: day, opened: day, exp: day, frozen: day, thawed: day })
+  .partial();
+const draftSchema = z.object({
+  name,
+  amount: amountSchema,
+  dates: datesSchema,
+  out: z.boolean(),
+  buy: z.boolean(),
+  note: z.string().max(500).nullable(),
+  members: z.array(name).max(60).nullable(),
+});
+
+/** The widget's own ops (lib/ops.ts), for edits made outside the editor. */
+const pantryOpSchema = z.discriminatedUnion("op", [
+  z.object({ op: z.literal("add"), location: name, drafts: z.array(draftSchema).min(1).max(100) }),
+  z.object({ op: z.literal("use"), ref: refSchema, by: z.number().positive().max(100000).optional() }),
+  z.object({ op: z.literal("more"), ref: refSchema, by: z.number().positive().max(100000).optional() }),
+  z.object({ op: z.literal("setAmount"), ref: refSchema, amount: amountSchema }),
+  z.object({ op: z.literal("out"), ref: refSchema, buy: z.boolean().optional() }),
+  z.object({ op: z.literal("restock"), ref: refSchema, today: day, bought: day.optional() }),
+  z.object({ op: z.literal("setBuy"), ref: refSchema, buy: z.boolean() }),
+  z.object({ op: z.literal("setDates"), ref: refSchema, dates: datesSchema }),
+  z.object({ op: z.literal("move"), ref: refSchema, location: name, today: day }),
+  z.object({ op: z.literal("rename"), ref: refSchema, name, note: z.string().max(500).nullable().optional() }),
+  z.object({ op: z.literal("remove"), ref: refSchema }),
+  z.object({ op: z.literal("list"), names: z.array(name).min(1).max(60) }),
+]);
 
 type CookChange = { ref: { line: number; raw: string }; set: PantryAmount | null };
 
@@ -321,6 +400,12 @@ async function moveAcross(
 }
 
 export default defineServer(manifest, {
+  async loadWorkspaceAgendaEvents({ from, to, settings, documents }) {
+    const parsed = kitchenSettingsSchema.safeParse(settings);
+    if (!parsed.success || !parsed.data.agendaExpiries || !documents.listWithMarkdown) return [];
+    const list = await documents.listWithMarkdown(parsed.data.folderId ? { folder: parsed.data.folderId } : {});
+    return expiryEvents(kitchensIn(list), from, to, rulesIn(list).shelfLife);
+  },
   actions: [
     {
       id: "vault.kitchen.listKitchens",
@@ -436,7 +521,7 @@ export default defineServer(manifest, {
       id: "vault.kitchen.adjustStock",
       title: "Change a kitchen's stock",
       description:
-        "Apply one or more changes to a kitchen in one call: add groceries, use things up, mark them out or tossed, open, restock, move (to another location or kitchen), or put them on the shopping list. Items are found by name; the oldest batch is used first. New items get today's date as their bought date unless `bought` says otherwise.",
+        "Apply one or more changes to a kitchen in one call: add groceries, use things up, mark them out or tossed (a toss is also logged in the rules note's waste log), open, restock, move (to another location or kitchen), or put them on the shopping list. Items are found by name; the oldest batch is used first. New items get today's date as their bought date unless `bought` says otherwise.",
       scope: "workspace",
       mutates: true,
       permissions: ["document:read", "document:write"],
@@ -462,6 +547,10 @@ export default defineServer(manifest, {
             }
             const changed = await writeKitchen(context, kitchen, (body) => applyPantryOp(body, op));
             results.push(changed ? `${change.action}: ${change.item}` : `No change for "${change.item}".`);
+            if (changed && change.action === "toss") {
+              const tossed = findByName(kitchen, change.item)?.name ?? change.item;
+              await recordWaste(context, [{ day: today, name: tossed, kitchen: kitchen.name }]);
+            }
           }
           kitchens = await loadKitchens(context);
         }
@@ -563,20 +652,9 @@ export default defineServer(manifest, {
       }),
       async handler(input, context) {
         const args = input as { ingredient: string; pantryItem: string; same: boolean };
-        const documents = context.documents;
-        if (!documents?.update || !documents.create) throw new Error("Document write access is required.");
-        const note = rulesDocumentIn(await loadDocuments(context));
-        if (note && !note.canEdit) throw new Error("You cannot edit the kitchen rules note.");
-        const noteId = note
-          ? note.documentId
-          : (
-              await documents.create({
-                title: RULES_TITLE,
-                markdown: NEW_RULES_DOC,
-                folderIds: [settingsOf(context).folderId],
-              })
-            ).documentId;
-        await documents.update(noteId, (markdown) => rememberMatch(markdown, args.ingredient, args.pantryItem, args.same));
+        const noteId = await updateRulesNote(context, (markdown) =>
+          rememberMatch(markdown, args.ingredient, args.pantryItem, args.same),
+        );
         return {
           data: { rulesDocumentId: noteId },
           message: args.same
@@ -758,7 +836,7 @@ export default defineServer(manifest, {
         const others = kitchens.filter((kitchen) => kitchen.id !== self?.id);
         return {
           data: {
-            self: self ? { id: self.id, name: self.name } : null,
+            self: self ? { id: self.id, name: self.name, canEdit: self.canEdit } : null,
             current: current?.id ?? null,
             shelfLife: rulesIn(documents).shelfLife,
             kitchens: others.map((kitchen) => ({
@@ -786,13 +864,14 @@ export default defineServer(manifest, {
         const args = input as { today?: string; kitchen?: string };
         const documents = await loadDocuments(context);
         const rules = rulesIn(documents);
-        const data = buildDashboard({
+        const today = args.today ?? todayDayKey();
+        const dashboard = buildDashboard({
           kitchens: kitchensIn(documents),
           recipes: recipesIn(documents),
           sources: new Map(documents.map((document) => [document.documentId, document.markdown])),
           rules,
           shelfLife: rules.shelfLife,
-          today: args.today ?? todayDayKey(),
+          today,
           current: settingsOf(context).currentKitchen,
           kitchenRef: args.kitchen ?? null,
           isFreezer: (location) => storageOf(location) === "freezer",
@@ -802,7 +881,8 @@ export default defineServer(manifest, {
               ? `/api/assets/${image.asset}/content?doc=${encodeURIComponent(documentId)}&r=thumb`
               : image.url,
         });
-        return { data };
+        const waste = wasteSummary(parseWaste(rulesDocumentIn(documents)?.markdown), today);
+        return { data: { ...dashboard, waste } };
       },
     },
     {
@@ -840,13 +920,15 @@ export default defineServer(manifest, {
         });
         const message =
           args.action === "freeze" ? `${item.name} frozen` : args.action === "toss" ? `Tossed ${item.name}` : `${item.name} used up`;
-        return { data: changed ? { kitchen: kitchen.id, before, after } : null, message: changed ? message : "No change" };
+        const tossed = changed && args.action === "toss" ? { day: args.today, name: item.name, kitchen: kitchen.name } : null;
+        if (tossed) await recordWaste(context, [tossed]);
+        return { data: changed ? { kitchen: kitchen.id, before, after, tossed } : null, message: changed ? message : "No change" };
       },
     },
     {
       id: "vault.kitchen.restoreKitchen",
       title: "Undo a dashboard change",
-      description: "Puts a pantry back as it was before a quickStock change, if nothing else has changed it since.",
+      description: "Puts a pantry back as it was before a quickStock or editPantry change, if nothing else has changed it since.",
       scope: "workspace",
       mutates: true,
       agent: false,
@@ -855,9 +937,11 @@ export default defineServer(manifest, {
         kitchen: z.string().min(1).max(200),
         before: z.string().max(200_000),
         after: z.string().max(200_000),
+        /** A toss being undone: its waste-log line goes too. */
+        tossed: wasteEntrySchema.nullable().optional(),
       }),
       async handler(input, context) {
-        const args = input as { kitchen: string; before: string; after: string };
+        const args = input as { kitchen: string; before: string; after: string; tossed?: WasteEntry | null };
         const kitchens = await loadKitchens(context);
         const kitchen = requireKitchen(kitchens, args.kitchen, null);
         let stale = false;
@@ -869,7 +953,52 @@ export default defineServer(manifest, {
           return args.before;
         });
         if (stale) throw new Error(`${kitchen.name} has changed since; undo it there.`);
+        if (args.tossed) await recordWaste(context, [args.tossed], true);
         return { message: "Undone" };
+      },
+    },
+    {
+      id: "vault.kitchen.logWaste",
+      title: "Log tossed food",
+      description: "For the pantry widget: adds things it tossed to the waste log in the rules note, or takes them back (undo).",
+      scope: "workspace",
+      mutates: true,
+      agent: false,
+      permissions: ["document:read", "document:write"],
+      input: z.object({ entries: z.array(wasteEntrySchema).min(1).max(50), undo: z.boolean().default(false) }),
+      async handler(input, context) {
+        const args = input as { entries: WasteEntry[]; undo: boolean };
+        const logged = await recordWaste(context, args.entries, args.undo);
+        return { data: { logged }, message: logged ? "Logged" : "Not logged" };
+      },
+    },
+    {
+      id: "vault.kitchen.editPantry",
+      title: "Edit a pantry from Read mode",
+      description:
+        "The pantry widget outside the editor: applies its changes to the pantry as it is now. Returns the pantry before and after, for Undo.",
+      scope: "workspace",
+      mutates: true,
+      agent: false,
+      permissions: ["document:read", "document:write"],
+      input: z.object({
+        documentId: z.string().uuid(),
+        index: z.number().int().min(0).default(0),
+        ops: z.array(pantryOpSchema).min(1).max(100),
+      }),
+      async handler(input, context) {
+        const args = input as { documentId: string; index: number; ops: PantryOp[] };
+        const kitchens = await loadKitchens(context);
+        const kitchen = kitchens.find((entry) => entry.documentId === args.documentId && entry.index === args.index);
+        if (!kitchen) throw new Error("This pantry was not found.");
+        let before = "";
+        let after = "";
+        const changed = await writeKitchen(context, kitchen, (body) => {
+          before = body;
+          after = args.ops.reduce((text, op) => applyPantryOp(text, op), body);
+          return after;
+        });
+        return { data: changed ? { kitchen: kitchen.id, before, after } : null, message: changed ? "Saved" : "No change" };
       },
     },
     {

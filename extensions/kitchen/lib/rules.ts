@@ -236,3 +236,109 @@ export function rememberMatch(markdown: string, from: string, to: string, same: 
 export function addStaple(markdown: string, name: string): string {
   return addToSection(markdown, "staples", strip(name));
 }
+
+/*
+ * The waste log (plan §10 slice 9): what was thrown away, one line each under
+ * `## Tossed` in the same note, so agents read it like everything else:
+ *
+ *   ## Tossed
+ *   - 2026-12-09 · Spinach · Ems
+ */
+
+export type WasteEntry = { day: string; name: string; kitchen: string };
+
+const WASTE_HEADING = "Tossed";
+const WASTE_LINE = /^\s*[-*+]\s+(\d{4}-\d{2}-\d{2})\s*·\s*(.+?)\s*(?:·\s*(.+?)\s*)?$/;
+
+function isWasteHeading(text: string): boolean {
+  const heading = HEADING.exec(text);
+  return Boolean(heading && /^toss|^waste|thrown/i.test(heading[1].trim()));
+}
+
+function wasteLine(entry: WasteEntry): string {
+  return `- ${entry.day} · ${strip(entry.name)} · ${strip(entry.kitchen)}`;
+}
+
+export function parseWaste(markdown: string | null | undefined): WasteEntry[] {
+  const entries: WasteEntry[] = [];
+  let inside = false;
+  for (const text of (markdown ?? "").split("\n")) {
+    if (HEADING.test(text)) {
+      inside = isWasteHeading(text);
+      continue;
+    }
+    const match = inside ? WASTE_LINE.exec(text) : null;
+    if (match) entries.push({ day: match[1], name: match[2], kitchen: match[3] ?? "" });
+  }
+  return entries;
+}
+
+/** `markdown` with `entries` at the end of the Tossed section (made when missing). */
+export function logWaste(markdown: string, entries: readonly WasteEntry[]): string {
+  if (entries.length === 0) return markdown;
+  const lines = markdown.split("\n");
+  const start = lines.findIndex(isWasteHeading);
+  const added = entries.map(wasteLine);
+  if (start === -1) {
+    const trimmed = markdown.replace(/\s+$/, "");
+    return `${trimmed}${trimmed ? "\n\n" : ""}## ${WASTE_HEADING}\n${added.join("\n")}\n`;
+  }
+  let end = lines.length;
+  for (let at = start + 1; at < lines.length; at += 1) {
+    if (HEADING.test(lines[at])) {
+      end = at;
+      break;
+    }
+  }
+  let insertAt = start + 1;
+  for (let at = start + 1; at < end; at += 1) {
+    if (ITEM.test(lines[at])) insertAt = at + 1;
+  }
+  lines.splice(insertAt, 0, ...added);
+  return lines.join("\n");
+}
+
+/** Takes back the latest line for `entry` (an Undo), if there is one. */
+export function unlogWaste(markdown: string, entry: WasteEntry): string {
+  const lines = markdown.split("\n");
+  const want = wasteLine(entry);
+  let inside = false;
+  let found = -1;
+  lines.forEach((text, at) => {
+    if (HEADING.test(text)) inside = isWasteHeading(text);
+    else if (inside && text.trim() === want) found = at;
+  });
+  if (found === -1) return markdown;
+  lines.splice(found, 1);
+  return lines.join("\n");
+}
+
+export type WasteSummary = {
+  /** Tossed so far this calendar month, and in the month before. */
+  thisMonth: number;
+  lastMonth: number;
+  /** The most often tossed things over the last three months, most first. */
+  often: Array<{ name: string; count: number }>;
+};
+
+export function wasteSummary(entries: readonly WasteEntry[], today: string): WasteSummary {
+  const month = today.slice(0, 7);
+  const [year, monthNumber] = month.split("-").map(Number);
+  const previous = monthNumber === 1 ? `${year - 1}-12` : `${year}-${String(monthNumber - 1).padStart(2, "0")}`;
+  const startMonth = monthNumber - 2;
+  const since =
+    startMonth > 0 ? `${year}-${String(startMonth).padStart(2, "0")}` : `${year - 1}-${String(startMonth + 12).padStart(2, "0")}`;
+  const counts = new Map<string, { name: string; count: number }>();
+  for (const entry of entries) {
+    if (entry.day.slice(0, 7) < since || entry.day > today) continue;
+    const key = normalizeName(entry.name);
+    const found = counts.get(key);
+    if (found) found.count += 1;
+    else counts.set(key, { name: entry.name, count: 1 });
+  }
+  return {
+    thisMonth: entries.filter((entry) => entry.day.startsWith(month)).length,
+    lastMonth: entries.filter((entry) => entry.day.startsWith(previous)).length,
+    often: [...counts.values()].filter((entry) => entry.count > 1).sort((a, b) => b.count - a.count || a.name.localeCompare(b.name)).slice(0, 3),
+  };
+}

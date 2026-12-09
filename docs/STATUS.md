@@ -2,7 +2,7 @@
 
 A snapshot of where the project is. Overwrite lines as they change; never
 append history here (history is `git log`). Keep it under 120 lines.
-Last updated: 2026-12-07.
+Last updated: 2026-12-09.
 
 ## What exists
 
@@ -14,7 +14,7 @@ Yjs/Hocuspocus collaboration; GitHub and Google sign-in (Auth.js); server-side
 permission helpers; direct, link and public sharing; friends; admin moderation
 and official docs; a `/workspace` shell with tabs and panels; a media library
 on private-by-default R2 assets with folders, a Bin and share links; an
-extension SDK (`extensions/`: calendar, stickers, dictionary, calc, tasks);
+extension SDK (`extensions/`: calendar, stickers, dictionary, calc, tasks, kitchen);
 tasks, an agenda and Markdown boards; code blocks run in a gVisor sandbox; an
 MCP server with its own OAuth server and a knowledge-base tool (`get_context`);
 the Den embed bridge; user CSS snippets; a PWA shell; a Windows desktop app;
@@ -31,7 +31,7 @@ first lines say so).
 | Area | Plan | State |
 |---|---|---|
 | Folder templates and macros | `31_FOLDER_TEMPLATES_PLAN.md` | Shipped 2026-12-06 (slices 1-4) after a green first Playwright pass: a `.template` document per folder (dialog, link-create, MCP `create_document`), shared folders included, macros with `{{cursor}}`, skeleton thumbnails, dot documents hidden. Shipped with it: one folder picker (mini tree with fuzzy search) at every place a folder is chosen. Macro autocomplete after `{{` shipped 2026-12-07 (Playwright green). Left: the rest of the browser check (plan rows 5, 6) |
-| Kitchen (pantry, recipes, meal ideas) | `32_KITCHEN_PLAN.md` | Slices 0–2 shipped 2026-12-07: SDK widget containers and cross-document actions, the pantry model and widget, stock actions for agents. Slice 5 shipped 2026-12-08: the `:::ingredients` card (scaling, units, coverage against a kitchen, match confirmation into the `.kitchen` rules note, missing items to the list) and `matchRecipes`. Slice 6 shipped 2026-12-08 (`2564c8d`): cook mode (steps, timers, wake lock) and "I made this" (deductions, leftovers, cook log), `cookRecipe`. Slice 7 built 2026-12-08 in the worktree branch `worktree-kitchen-dashboard`, not merged or pushed: the Food dashboard blocks `:::kitchens`, `:::use-soon` (Used / Freeze / Toss with Undo), `:::shopping`, `:::cookable`, `:::recipes` (gallery, folder filter), `/food dashboard`; unit and Playwright green. Next: agents (slice 8) |
+| Kitchen (pantry, recipes, meal ideas) | `32_KITCHEN_PLAN.md` | Slices 0–2, 5 and 6 shipped 2026-12-07/08 (pantry widget and stock actions, the `:::ingredients` card and `matchRecipes`, cook mode and "I made this", last `2564c8d`). The rest is built and tested 2026-12-08/09 on branch `kitchen-dashboard`, committed, not merged: the Food dashboard blocks and `/food dashboard`; paste import and "Insert pantry" around a selected list; the pantry editing in Read mode; the waste log; expiries on the Tasks agenda (a general host addition: agenda loaders get settings and read-only documents); the MCP instructions line; the user guide; a phone spec. Next: merge and ship, convert the user's two kitchen documents, then a real chat asking for meal ideas |
 | Agent knowledge base (`.kb`) | `30_AGENT_KNOWLEDGE_BASE_PLAN.md` | Built and deployed 2026-12-06. Left: confirm in real chats that agents call `get_context` and write back unprompted |
 | Performance and resource usage | `25_PERFORMANCE_AND_RESOURCE_USAGE_PLAN.md` | First pass done; tab and navigation pass measured 2026-12-02. Slice 0 baseline not run; slices 1, 5, 6, 7 partly done; slice 4 not started |
 | Code blocks and execution | `22_CODE_BLOCKS_AND_EXECUTION_PLAN.md` | Slices 1-5 run in production under gVisor. Slice 6 left |
@@ -83,6 +83,7 @@ In rough order. The first three are the current priorities.
 - Server: remove the dead `CODE_EXECUTION_USER_IDS` line from
   `.env.production` if it is still there.
 - Den embed bridge: needs a real Den client to test against.
+- Kitchen: when to merge `kitchen-dashboard`; whether to convert Ems and Dans.
 - PWA: install it on a physical iPhone and an Android phone and check the
   standalone look and the safe areas. Build, head tags and manifest are
   verified; no real device has been tried.

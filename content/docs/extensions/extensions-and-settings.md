@@ -64,6 +64,7 @@ each person has switched on for themselves. What the switch controls is whether
 | Dictionary | Define terms as documents and hover to read them | [[guide:dictionary]] |
 | Calc | Inline computed values and currency conversion in prose | [[guide:calc]] |
 | Calendar | A month calendar of tasks and events inside a document | [[guide:calendar]] |
+| Kitchen | Pantries for each home, recipe cards checked against them, shopping lists and meal ideas | [[guide:kitchen]] |
 | Stickers | Place image assets freely on a document page | — |
 
 ## Agent actions

@@ -223,3 +223,9 @@ export function freshnessLabel(freshness: Freshness): string {
   }
 }
 
+/**
+ * A window event the pantry widget fires after a write that went through the
+ * server (a toss's waste-log line, a Read-mode edit): dashboard blocks on the
+ * page reload when they hear it.
+ */
+export const KITCHEN_CHANGED = "vault-kitchen:changed";

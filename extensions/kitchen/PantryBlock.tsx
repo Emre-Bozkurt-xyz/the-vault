@@ -1,6 +1,6 @@
 "use client";
 
-import { Check, Minus, Plus, Search, ShoppingCart, Snowflake, Trash2, X } from "lucide-react";
+import { Check, ClipboardList, Minus, Plus, Search, ShoppingCart, Snowflake, Trash2, X } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
@@ -9,7 +9,17 @@ import { addDaysToDayKey, formatDueLabel, parseNaturalDate, todayDayKey } from "
 import { useExtensionAction } from "@/lib/extension-api/react";
 import { cn } from "@/lib/utils";
 
-import { freshnessLabel, freshnessOf, isUrgent, storageOf, urgencyRank, withUserRules, type Freshness, type ShelfLifeRule } from "./lib/freshness";
+import {
+  KITCHEN_CHANGED,
+  freshnessLabel,
+  freshnessOf,
+  isUrgent,
+  storageOf,
+  urgencyRank,
+  withUserRules,
+  type Freshness,
+  type ShelfLifeRule,
+} from "./lib/freshness";
 import { applyPantryOp, refOf, type ItemRef, type PantryOp } from "./lib/ops";
 import {
   groupBatches,
@@ -19,11 +29,13 @@ import {
   type PantryLevel,
 } from "./lib/pantry";
 import { parseQuickAdd } from "./lib/quick-add";
+import { PasteDialog } from "./PasteDialog";
 import { Ring } from "./Ring";
 
 type OtherKitchen = { id: string; name: string; canEdit: boolean; items: string[] };
 type WidgetContext = {
-  self: { id: string; name: string } | null;
+  /** This pantry as a kitchen; `canEdit` is the server's word, for Read mode. */
+  self: { id: string; name: string; canEdit: boolean } | null;
   current: string | null;
   kitchens: OtherKitchen[];
   /** The user's shelf-life overrides from the rules note. */
@@ -81,22 +93,39 @@ function LevelGauge({ level }: { level: PantryLevel }) {
 
 export default function PantryBlock({ ctx, attributes, body, editBody }: BlockProps) {
   const [today, setToday] = useState(() => todayDayKey());
-  const pantry = useMemo(() => parsePantry(body ?? ""), [body]);
-  const editable = Boolean(editBody);
+  const [context, setContext] = useState<WidgetContext | null>(null);
+  // Outside the editor (Read mode, where blocks get `canEdit: false`) someone
+  // who may edit the kitchen still changes stock: through an action that checks
+  // access itself, shown at once and kept until the page catches up.
+  const remote = !editBody && ctx.enabled && ctx.surface === "workspace" && Boolean(ctx.documentId) && Boolean(context?.self?.canEdit);
+  const [local, setLocal] = useState<{ base: string; body: string } | null>(null);
+  const shown = local && local.base === (body ?? "") ? local.body : body ?? "";
+  // What the next Read-mode change applies to: set at once by each change,
+  // and kept in step with renders (a newer page version replaces it).
+  const shownRef = useRef(shown);
+  useEffect(() => {
+    shownRef.current = shown;
+  }, [shown]);
+  const queue = useRef<Promise<unknown>>(Promise.resolve());
+  const pantry = useMemo(() => parsePantry(shown), [shown]);
+  const editable = Boolean(editBody) || remote;
   const [tab, setTab] = useState<string>("All");
   const [query, setQuery] = useState("");
   // The open item, by line and name: its text changes with every edit made
   // from the dialog, and a move changes its line, so neither alone is stable.
   const [selected, setSelected] = useState<{ line: number; name: string } | null>(null);
-  const [mode, setMode] = useState<null | "shop" | "triage">(null);
+  const [mode, setMode] = useState<null | "shop" | "triage" | "paste">(null);
+  const [pasted, setPasted] = useState("");
   const [showOut, setShowOut] = useState(false);
   const [toast, setToast] = useState<{ text: string; undo?: () => void } | null>(null);
   const toastTimer = useRef<number | null>(null);
-  const [context, setContext] = useState<WidgetContext | null>(null);
 
   const loadContext = useExtensionAction(ctx, "vault.kitchen.widgetContext");
   const setCurrent = useExtensionAction(ctx, "vault.kitchen.setCurrentKitchen");
   const moveToKitchen = useExtensionAction(ctx, "vault.kitchen.moveToKitchen");
+  const editPantry = useExtensionAction(ctx, "vault.kitchen.editPantry");
+  const restoreKitchen = useExtensionAction(ctx, "vault.kitchen.restoreKitchen");
+  const logWaste = useExtensionAction(ctx, "vault.kitchen.logWaste");
 
   // The date rolls over at midnight for a page left open.
   useEffect(() => {
@@ -126,25 +155,68 @@ export default function PantryBlock({ ctx, attributes, body, editBody }: BlockPr
   }, []);
 
   /** Applies ops to the body the editor holds now; the toast can undo them. */
-  const run = useCallback(
-    (ops: PantryOp[], message?: string) => {
-      if (!editBody) return;
-      let before: string | null = null;
-      let after: string | null = null;
-      editBody((current) => {
-        before = current;
-        after = ops.reduce((text, op) => applyPantryOp(text, op), current);
-        return after;
+  function run(ops: PantryOp[], message?: string, onUndo?: () => void) {
+    if (!editBody) {
+      if (remote) runRemote(ops, message, onUndo);
+      return;
+    }
+    const edit = editBody;
+    let before: string | null = null;
+    let after: string | null = null;
+    edit((current) => {
+      before = current;
+      after = ops.reduce((text, op) => applyPantryOp(text, op), current);
+      return after;
+    });
+    if (message) {
+      say(message, () => {
+        edit((current) => (current === after && before !== null ? before : current));
+        setToast(null);
+        onUndo?.();
       });
-      if (message) {
-        say(message, () => {
-          editBody((current) => (current === after && before !== null ? before : current));
-          setToast(null);
-        });
+    }
+  }
+
+  /**
+   * Read mode: the change shows at once, the server applies the same ops to
+   * the pantry as it is now (in order, one at a time), and Undo puts back
+   * what the server saw before, if nothing has changed it since.
+   */
+  function runRemote(ops: PantryOp[], message?: string, onUndo?: () => void) {
+    if (!ctx.documentId) return;
+    const documentId = ctx.documentId;
+    const base = body ?? "";
+    const before = shownRef.current;
+    const after = ops.reduce((text, op) => applyPantryOp(text, op), before);
+    if (after === before) return;
+    shownRef.current = after;
+    setLocal({ base, body: after });
+    const saved = queue.current.then(() => editPantry({ documentId, index: 0, ops }));
+    queue.current = saved.then((outcome) => {
+      if (!outcome.ok) {
+        say(outcome.error);
+        setLocal(null);
       }
-    },
-    [editBody, say],
-  );
+      window.dispatchEvent(new Event(KITCHEN_CHANGED));
+    });
+    if (!message) return;
+    say(message, () => {
+      setToast(null);
+      onUndo?.();
+      shownRef.current = before;
+      setLocal({ base, body: before });
+      queue.current = saved.then(async (outcome) => {
+        const data = outcome.ok ? (outcome.data as { kitchen: string; before: string; after: string } | null) : null;
+        if (!data) return;
+        const undone = await restoreKitchen(data);
+        if (!undone.ok) {
+          say(undone.error);
+          setLocal(null);
+        }
+        window.dispatchEvent(new Event(KITCHEN_CHANGED));
+      });
+    });
+  }
 
   const name = attributes.name?.trim() || context?.self?.name || "Pantry";
   const locations = pantry.locations.map((location) => location.name);
@@ -222,6 +294,18 @@ export default function PantryBlock({ ctx, attributes, body, editBody }: BlockPr
       null
     : null;
   const select = (item: PantryItem) => setSelected({ line: item.line, name: item.name });
+  /** Out, and into the waste log (taken back by Undo). */
+  const toss = (item: PantryItem) => {
+    const entry = { day: today, name: item.name, kitchen: name };
+    const changed = () => window.dispatchEvent(new Event(KITCHEN_CHANGED));
+    run([{ op: "out", ref: refOf(item) }], `Tossed ${item.name}`, () => void logWaste({ entries: [entry], undo: true }).then(changed));
+    void logWaste({ entries: [entry] }).then(changed);
+  };
+
+  const openPaste = (text = "") => {
+    setPasted(text);
+    setMode("paste");
+  };
 
   const counts = `${live.length} items · ${urgent.length} to use soon · ${buyItems.length} to buy`;
 
@@ -289,7 +373,7 @@ export default function PantryBlock({ ctx, attributes, body, editBody }: BlockPr
                     <button
                       type="button"
                       aria-label={`Toss ${row.first.name}`}
-                      onClick={() => run([{ op: "out", ref: refOf(row.first) }], `Tossed ${row.first.name}`)}
+                      onClick={() => toss(row.first)}
                     >
                       <Trash2 aria-hidden="true" />
                     </button>
@@ -348,7 +432,17 @@ export default function PantryBlock({ ctx, attributes, body, editBody }: BlockPr
           ))}
         {visible.length === 0 && !query ? (
           <p className="vault-pantry-empty">
-            {editable ? "Nothing here yet. Type below to add what you have." : "Nothing in stock."}
+            {editable ? (
+              <>
+                Nothing here yet. Type below to add what you have, or{" "}
+                <button type="button" className="vault-pantry-link" onClick={() => openPaste()}>
+                  paste a list
+                </button>
+                .
+              </>
+            ) : (
+              "Nothing in stock."
+            )}
           </p>
         ) : null}
       </div>
@@ -432,6 +526,13 @@ export default function PantryBlock({ ctx, attributes, body, editBody }: BlockPr
                 value={query}
                 onChange={(event) => setQuery(event.target.value)}
                 onKeyDown={onQueryKey}
+                onPaste={(event) => {
+                  // A whole list goes to the paste sheet, where each line can be checked.
+                  const text = event.clipboardData.getData("text");
+                  if (!text.trim().includes("\n")) return;
+                  event.preventDefault();
+                  openPaste(text);
+                }}
                 placeholder="Find or add… e.g. 12 eggs exp dec 20"
                 enterKeyHint="done"
                 autoComplete="off"
@@ -442,6 +543,15 @@ export default function PantryBlock({ ctx, attributes, body, editBody }: BlockPr
                 </button>
               ) : null}
             </label>
+            <button
+              type="button"
+              className="vault-pantry-icon-button"
+              aria-label="Paste a list"
+              title="Paste a list"
+              onClick={() => openPaste()}
+            >
+              <ClipboardList aria-hidden="true" />
+            </button>
             <button
               type="button"
               className="vault-pantry-icon-button vault-pantry-cart"
@@ -475,6 +585,7 @@ export default function PantryBlock({ ctx, attributes, body, editBody }: BlockPr
         otherKitchens={(context?.kitchens ?? []).filter((kitchen) => kitchen.canEdit)}
         onClose={() => setSelected(null)}
         onOp={(op, message) => run([op], message)}
+        onToss={() => selectedItem && toss(selectedItem)}
         onMove={(kitchen) => {
           if (!selectedItem || !ctx.documentId) return;
           const item = selectedItem;
@@ -509,6 +620,19 @@ export default function PantryBlock({ ctx, attributes, body, editBody }: BlockPr
             `${refs.length} put away · bought ${bought === today ? "today" : shortDay(bought, today).toLowerCase()}`,
           );
           setMode(null);
+        }}
+      />
+
+      <PasteDialog
+        open={mode === "paste"}
+        initialText={pasted}
+        kitchen={{ name, locations, items: pantry.items }}
+        today={today}
+        onClose={() => setMode(null)}
+        onSave={(ops, count, dated) => {
+          run(ops, `Added ${count} ${count === 1 ? "item" : "items"}`);
+          // Stock that came in earlier goes straight to dating.
+          setMode(dated ? null : "triage");
         }}
       />
 
@@ -679,6 +803,7 @@ function ItemDialog({
   otherKitchens,
   onClose,
   onOp,
+  onToss,
   onMove,
 }: {
   item: PantryItem | null;
@@ -689,6 +814,7 @@ function ItemDialog({
   otherKitchens: OtherKitchen[];
   onClose: () => void;
   onOp: (op: PantryOp, message?: string) => void;
+  onToss: () => void;
   onMove: (kitchen: OtherKitchen) => void;
 }) {
   const freshness = item ? freshnessOf(item, today, lifeRules) : null;
@@ -826,7 +952,7 @@ function ItemDialog({
                   </button>
                 )}
                 {!item.out ? (
-                  <button type="button" className="vault-pantry-button" onClick={() => { onOp({ op: "out", ref }, `Tossed ${item.name}`); onClose(); }}>
+                  <button type="button" className="vault-pantry-button" onClick={() => { onToss(); onClose(); }}>
                     Tossed
                   </button>
                 ) : null}

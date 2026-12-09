@@ -387,3 +387,82 @@ test.describe("the Food dashboard", () => {
     await expect(page).toHaveURL(new RegExp(`/docs/${pasta}`));
   });
 });
+
+test.describe("moving in, the waste log and Read mode", () => {
+  test("pastes a list, logs a toss and edits the pantry from Read mode", async (
+    { page, seedDoc, seedFolder, setExtension, storedMarkdown },
+    testInfo,
+  ) => {
+    const folder = await seedFolder("move in");
+    const kitchen = await seedDoc(
+      "move-in kitchen",
+      ["# Move-in", "", ':::pantry{name="Move-in"}', "### Fridge", `- 6 Eggs :bought[${localDay(-2)}]`, "- Lettuce", "", "### Freezer", ":::", "", ":::use-soon"].join("\n"),
+      { folderId: folder },
+    );
+    await setExtension("vault.kitchen", true, { folderId: folder, currentKitchen: kitchen });
+    await openDoc(page, kitchen);
+    const pantry = page.locator(".vault-pantry");
+    await expect(pantry).toBeVisible();
+
+    // Paste: headings set the place, what is already here starts unticked.
+    await pantry.getByRole("button", { name: "Paste a list" }).click();
+    const sheet = page.getByRole("dialog");
+    await sheet.getByRole("textbox", { name: "List to add" }).fill("Fridge:\n- 12 eggs\n- Cream (almost out)\nFreezer:\n- Peas\n[[doc:x|Back to Food]]");
+    const rows = sheet.getByRole("list", { name: "Items to add" }).getByRole("listitem");
+    await expect(rows).toHaveCount(3);
+    await expect(rows.first()).toContainText("Already here");
+    await expect(rows.first().getByRole("checkbox")).not.toBeChecked();
+    await expect(rows.nth(1)).toContainText("Low");
+    await expect(rows.nth(2).getByRole("combobox")).toHaveValue("Freezer");
+    await sheet.getByRole("button", { name: "Earlier · date them after" }).click();
+    await page.screenshot({ path: testInfo.outputPath("paste.png") });
+    await sheet.getByRole("button", { name: "Add 2 items" }).click();
+    await expect.poll(() => editorText(page)).toMatch(/- Lettuce\n- Cream :level\[low\]\n\n### Freezer\n- Peas/);
+    // Undated stock goes straight to dating.
+    await expect(page.getByRole("dialog")).toContainText("When did this come in?");
+    await page.keyboard.press("Escape");
+
+    // Tossed from the item sheet: out in the pantry, a line in the waste log.
+    await pantry.getByRole("button", { name: /^Lettuce/ }).click();
+    await page.getByRole("dialog").getByRole("button", { name: "Tossed" }).click();
+    await expect.poll(() => editorText(page)).toContain("- Lettuce :out");
+    // The use-soon block on the page hears about it and reloads.
+    await expect(page.locator(".vault-food-waste")).toHaveText("Tossed 1 thing this month.", { timeout: 15_000 });
+
+    // Read mode: the pantry still edits, through the server, with Undo.
+    await page.locator('button[title="Read mode"]').dispatchEvent("click");
+    const readPantry = page.locator(".vault-pantry");
+    await readPantry.getByRole("button", { name: "One less Eggs" }).click();
+    await expect(readPantry.locator(".vault-pantry-stepper-value").first()).toHaveText("5"); // shown at once
+    await expect.poll(() => storedMarkdown(kitchen), { timeout: 15_000 }).toContain(`- 5 Eggs :bought[${localDay(-2)}]`);
+    await readPantry.getByRole("button", { name: /Cream: Low/ }).click();
+    await expect.poll(() => storedMarkdown(kitchen), { timeout: 15_000 }).toContain("- Cream :out");
+    await readPantry.locator(".vault-pantry-toast").getByRole("button", { name: "Undo" }).click();
+    await expect.poll(() => storedMarkdown(kitchen), { timeout: 15_000 }).toContain("- Cream :level[low]");
+    await page.screenshot({ path: testInfo.outputPath("read-mode.png") });
+  });
+});
+
+test.describe("expiries on the agenda", () => {
+  test("lists what needs using in the Tasks agenda, and stops when turned off", async ({ page, seedDoc, seedFolder, setExtension }) => {
+    const folder = await seedFolder("agenda food");
+    const kitchen = await seedDoc(
+      "agenda kitchen",
+      [':::pantry{name="Agenda kitchen"}', "### Fridge", `- Yogurt :exp[${localDay(-1)}]`, `- Cream :exp[${localDay(3)}]`, `- 2 Lemons :exp[${localDay(45)}]`, ":::"].join("\n"),
+      { folderId: folder },
+    );
+    await setExtension("vault.tasks", true);
+    await setExtension("vault.kitchen", true, { folderId: folder, currentKitchen: kitchen });
+
+    await page.goto("/tasks", { waitUntil: "domcontentloaded" });
+    const agenda = page.getByRole("listbox", { name: "Agenda" });
+    await expect(agenda).toContainText("Yogurt is past its date");
+    await expect(agenda.locator(`#agenda-day-${localDay(3)}`)).toContainText("Cream expires");
+    await expect(agenda).not.toContainText("Lemons");
+
+    await setExtension("vault.kitchen", true, { folderId: folder, currentKitchen: kitchen, agendaExpiries: false });
+    await page.reload({ waitUntil: "domcontentloaded" });
+    await expect(page.getByRole("listbox", { name: "Agenda" }).or(page.getByText("Nothing scheduled"))).toBeVisible();
+    await expect(page.getByText("Agenda kitchen")).toHaveCount(0);
+  });
+});

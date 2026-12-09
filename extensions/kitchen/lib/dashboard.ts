@@ -3,6 +3,7 @@
  * kitchen and recipe, built on the server and shared by the dashboard blocks
  * (`:::kitchens`, `:::use-soon`, `:::shopping`, `:::cookable`, `:::recipes`).
  */
+import type { WasteSummary } from "./rules";
 import type { Freshness, ShelfLifeRule } from "./freshness";
 import { elsewhere, resolveKitchen, stockOf, useSoonOf, type Kitchen } from "./kitchens";
 import type { ItemRef } from "./ops";
@@ -56,6 +57,8 @@ export type Dashboard = {
   shopping: Array<{ kitchenId: string; kitchen: string; documentId: string; items: DashboardShoppingItem[] }>;
   /** Every recipe, ranked for `kitchen` (title order when there is none). */
   recipes: DashboardRecipe[];
+  /** The waste log's summary; the action adds it, `buildDashboard` does not. */
+  waste?: WasteSummary;
 };
 
 const ASSET = /!\[\[asset:([0-9a-f-]{36})(?:\|[^\]]*)?\]\]/i;

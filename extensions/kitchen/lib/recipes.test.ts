@@ -174,3 +174,27 @@ describe("making an ingredient card", () => {
     expect(wrapAsIngredientCard("## Ingredients\n- 1 egg\n")).toBe(":::ingredients\n- 1 egg\n:::");
   });
 });
+
+describe("the waste log", () => {
+  it("adds, reads, takes back and sums tossed things", async () => {
+    const { logWaste, parseWaste, unlogWaste, wasteSummary } = await import("./rules");
+    let note = logWaste(NEW_RULES_DOC, [{ day: "2026-12-02", name: "Spinach", kitchen: "Ems" }]);
+    expect(note.endsWith("## Tossed\n- 2026-12-02 · Spinach · Ems\n")).toBe(true);
+    note = logWaste(note, [
+      { day: "2026-11-20", name: "spinach", kitchen: "Dans" },
+      { day: "2026-12-09", name: "Milk", kitchen: "Ems" },
+    ]);
+    expect(parseRules(note).staples.length).toBeGreaterThan(0);
+    expect(parseWaste(note)).toHaveLength(3);
+    expect(wasteSummary(parseWaste(note), "2026-12-09")).toEqual({
+      thisMonth: 2,
+      lastMonth: 1,
+      often: [{ name: "Spinach", count: 2 }],
+    });
+    note = unlogWaste(note, { day: "2026-12-09", name: "Milk", kitchen: "Ems" });
+    expect(parseWaste(note).map((entry) => entry.name)).toEqual(["Spinach", "spinach"]);
+    expect(wasteSummary([{ day: "2026-01-05", name: "A", kitchen: "" }, { day: "2025-11-30", name: "A", kitchen: "" }], "2026-01-10").often).toEqual([
+      { name: "A", count: 2 },
+    ]);
+  });
+});
