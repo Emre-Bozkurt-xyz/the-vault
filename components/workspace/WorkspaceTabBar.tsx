@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState, type RefObject } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { FileText, Globe2, Home, ImageIcon, LayoutGrid, ListChecks, Paintbrush, Settings, ShieldCheck, X, Plus } from "lucide-react";
@@ -31,6 +31,16 @@ import {
   recordClosedTab,
   takeReopenableTab,
 } from "@/components/workspace/closed-tabs";
+import {
+  forgetRecentTabs,
+  recentOpenTabs,
+  touchRecentTab,
+} from "@/components/workspace/recent-tabs";
+import {
+  TabSwitcherOverlay,
+  useTabSwitcher,
+  type TabSwitcherItem,
+} from "@/components/workspace/TabSwitcher";
 import {
   subscribeToWorkspaceCloseActiveTab,
   subscribeToWorkspaceTabCommand,
@@ -122,6 +132,10 @@ export function WorkspaceTabBar({
     const timeout = window.setTimeout(() => setPendingHref(null), 8000);
     return () => window.clearTimeout(timeout);
   }, [pendingHref]);
+  // The page that arrived is the most recently used tab (Ctrl+Tab's order).
+  useEffect(() => {
+    touchRecentTab(canonicalActiveHref);
+  }, [canonicalActiveHref]);
   // Set when a drag begins so the click that fires right after the drop does
   // not navigate the tab's link. Reset on the next pointer down (a fresh
   // gesture), so a real tap is never swallowed.
@@ -221,6 +235,9 @@ export function WorkspaceTabBar({
       }
 
       const nextTabs = currentTabs.filter((tab) => !isDocumentTabForId(tab, id));
+      forgetRecentTabs(
+        currentTabs.filter((tab) => isDocumentTabForId(tab, id)).map((tab) => tab.href),
+      );
       tabsRef.current = nextTabs;
       setTabs(nextTabs);
       writeWorkspaceTabsCookie(nextTabs);
@@ -240,8 +257,17 @@ export function WorkspaceTabBar({
   }, [canonicalActiveHref, router]);
 
   function navigateToTab(href: string) {
+    // Recorded now, not when the page arrives, so a second Ctrl+Tab pressed
+    // before then already goes back.
+    touchRecentTab(href);
     setPendingHref(href);
     router.push(href);
+  }
+
+  // A click on a tab navigates through its own link.
+  function markTabClicked(href: string) {
+    touchRecentTab(href);
+    setPendingHref(href);
   }
 
   function closeTab(tab: WorkspaceTab) {
@@ -256,6 +282,7 @@ export function WorkspaceTabBar({
     recordClosedTab(tab, index);
 
     const nextTabs = currentTabs.filter((candidate) => candidate.href !== tab.href);
+    forgetRecentTabs([tab.href]);
     tabsRef.current = nextTabs;
     setTabs(nextTabs);
     writeWorkspaceTabsCookie(nextTabs);
@@ -280,8 +307,41 @@ export function WorkspaceTabBar({
     router.push("/workspace");
   }
 
-  // Next / previous tab, wrapping around. With no active tab in the list
-  // (a page that is not a tab), next goes to the first and previous the last.
+  // Ctrl+Tab / Ctrl+Shift+Tab on the desktop: most recently used order, with
+  // the switcher while the modifier is held (TabSwitcher.tsx).
+  const switcher = useTabSwitcher((href) => {
+    if (href !== shownActiveHref) navigateToTab(href);
+  });
+  function startTabSwitch(direction: 1 | -1) {
+    const hrefs = recentOpenTabs(
+      tabsRef.current.map((tab) => tab.href),
+      shownActiveHref,
+    );
+    switcher.start(hrefs, direction);
+  }
+  const switcherItems = useMemo<TabSwitcherItem[]>(() => {
+    if (!switcher.view?.visible) return [];
+    const byHref = new Map(tabs.map((tab) => [tab.href, tab]));
+    // One item per href, in order, so indexes match the switcher's even if a
+    // tab closed (another device removed its document) while it was open.
+    return switcher.view.hrefs.map((href) => {
+      const tab = byHref.get(href);
+      const baseHref = href.split("?")[0] ?? href;
+      return {
+        href,
+        title:
+          (href === shownActiveHref ? undefined : titleByHref?.get(baseHref)) ??
+          tab?.title ??
+          baseHref,
+        folderPath: folderPathByHref?.get(baseHref),
+        icon: <TabIcon type={tab?.type ?? "document"} pageIcon={iconByHref?.get(baseHref)} />,
+      };
+    });
+  }, [switcher.view, tabs, shownActiveHref, titleByHref, folderPathByHref, iconByHref]);
+
+  // Next / previous tab in strip order (Ctrl+PageDown / Ctrl+PageUp on the
+  // desktop), wrapping around. With no active tab in the list (a page that is
+  // not a tab), next goes to the first and previous the last.
   function cycleTab(direction: 1 | -1) {
     const list = tabsRef.current;
     if (list.length === 0) {
@@ -323,6 +383,8 @@ export function WorkspaceTabBar({
   useGlobalShortcuts({
     "global.closeTab": closeActiveTab,
     "global.newTab": openNewTab,
+    "global.switchRecentTab": () => startTabSwitch(1),
+    "global.switchRecentTabBack": () => startTabSwitch(-1),
     "global.nextTab": () => cycleTab(1),
     "global.prevTab": () => cycleTab(-1),
     "global.reopenClosedTab": reopenClosedTab,
@@ -411,7 +473,7 @@ export function WorkspaceTabBar({
                   pageIcon={iconByHref?.get(baseHref)}
                   justDraggedRef={justDraggedRef}
                   onClose={closeTab}
-                  onNavigate={setPendingHref}
+                  onNavigate={markTabClicked}
                 />
               );
             })}
@@ -427,6 +489,12 @@ export function WorkspaceTabBar({
       </DndContext>
       <div data-tab-drag className="vault-tab-drag" data-tauri-drag-region="" />
       <WindowControls />
+      <TabSwitcherOverlay
+        view={switcher.view}
+        items={switcherItems}
+        onHighlight={switcher.highlight}
+        onPick={switcher.pick}
+      />
     </div>
   );
 }
@@ -449,7 +517,6 @@ function SortableTab({
   /** A plain click is about to navigate to this tab. */
   onNavigate: (href: string) => void;
 }) {
-  const Icon = iconByType[tab.type] ?? FileText;
   const {
     attributes,
     listeners,
@@ -557,13 +624,7 @@ function SortableTab({
         }}
         className="flex min-w-0 flex-1 items-center gap-2"
       >
-        {pageIcon ? (
-          <span aria-hidden="true" className="w-3.5 shrink-0 text-center text-[0.8rem] leading-none">
-            {pageIcon}
-          </span>
-        ) : (
-          <Icon className="size-3.5 shrink-0" />
-        )}
+        <TabIcon type={tab.type} pageIcon={pageIcon} />
         <span className="truncate">{tab.title}</span>
       </Link>
       <button
@@ -585,6 +646,19 @@ function SortableTab({
       </button>
     </div>
   );
+}
+
+/** A tab's page icon (frontmatter `icon:`) or the icon of its kind of page. */
+function TabIcon({ type, pageIcon }: { type: WorkspacePageType; pageIcon?: string }): ReactNode {
+  if (pageIcon) {
+    return (
+      <span aria-hidden="true" className="w-3.5 shrink-0 text-center text-[0.8rem] leading-none">
+        {pageIcon}
+      </span>
+    );
+  }
+  const Icon = iconByType[type] ?? FileText;
+  return <Icon className="size-3.5 shrink-0" />;
 }
 
 function mergeActiveTab(tabs: WorkspaceTab[], activeTab: WorkspaceTab) {
