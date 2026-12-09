@@ -430,7 +430,7 @@ kitchen.
 | `adjustStock` | A batch of changes in one call: add (merges or adds a batch), use, set, out, toss, open, move (location or kitchen), with optional dates |
 | `shoppingList` / `setBuy` | Read the list; add or remove items |
 | `matchRecipes` | Recipes ranked for a kitchen: coverage, missing items, use-soon items used |
-| `cookWith` | "What can I make with X?" (added 2026-12-09): X found loosely in every kitchen (a shared word, or the same kind: "fish fillets" finds tilapia), the kitchen with the closest match chosen (current on a tie), its whole stock, the staples, and saved recipes that use X (`lib/ideas.ts`) |
+| `cookWith` | "What can I make with X?" (added 2026-12-09): X found loosely (a shared word, or the same kind: "fish fillets" finds tilapia). Returns the kitchen passed in, else every kitchen that has X (else every kitchen), each with its matches, whole stock and saved recipes that use X, and which is the stored current one. The agent picks the kitchen from the conversation; the action does not (`lib/ideas.ts`) |
 | `cookRecipe` | The "I made this" preview; `apply: true` writes it |
 
 Plus a line in the MCP server instructions, and a `.kb` note (user data, not

@@ -3,7 +3,8 @@
  * agent to invent a dish around one ingredient. Where X is, in every kitchen
  * and how fresh; everything else the chosen kitchen holds; the staples; and
  * the saved recipes that use X, with what each would still need. The agent
- * comes up with the dish; a saved recipe is offered only when it fits.
+ * comes up with the dish (and, from what the user said, which kitchen they
+ * are in); a saved recipe is offered only when it fits.
  *
  * Finding X is loose on purpose: "fish fillets" is the "Tilapia fillet" in
  * the freezer (a shared word, or the same kind of thing).
@@ -25,17 +26,29 @@ export type IdeaItem = {
   frozen: boolean;
 };
 
+export type IdeaRecipe = { documentId: string; title: string; path: string; have: number; needed: number; missing: string[] };
+
+export type IdeaKitchen = {
+  name: string;
+  /** The user's current kitchen setting; it may be stale, so what they say wins. */
+  current: boolean;
+  /** Items here that answer to the ingredient, closest first (none when it is not here). */
+  matches: IdeaItem[];
+  /** Everything in stock, by location, as a person would say it. */
+  stock: Record<string, string[]>;
+  /** Saved recipes that use the ingredient, ranked for this kitchen. */
+  recipes: IdeaRecipe[];
+};
+
 export type Ideas = {
   ingredient: string;
-  /** Every kitchen that has it, with the matching items. */
-  found: Array<{ kitchen: string; items: IdeaItem[] }>;
-  /** The kitchen the rest is about: the one asked for, else the current one if it has X, else the one that has the most of it. */
-  kitchen: string | null;
-  /** Everything else in stock there, by location, as a person would say it. */
-  stock: Record<string, string[]>;
+  /**
+   * The kitchen asked for; else every kitchen that has the ingredient; else
+   * every kitchen. Choosing between them is the agent's call, from what the
+   * user said about where they are.
+   */
+  kitchens: IdeaKitchen[];
   staples: string[];
-  /** Saved recipes that use the ingredient, best covered first. */
-  recipes: Array<{ documentId: string; title: string; path: string; have: number; needed: number; missing: string[] }>;
 };
 
 function amountText(amount: PantryAmount): string | null {
@@ -90,66 +103,65 @@ export function ideasFor(input: {
       frozen: storageOf(item.location) === "freezer",
     };
   };
+  const line = (item: PantryItem): string => {
+    const entry = describe(item);
+    const level = item.amount.kind === "level";
+    const notes = [level && item.amount.kind === "level" && item.amount.level !== "full" ? item.amount.level : null, entry.label].filter(Boolean);
+    return [level ? null : entry.amount, entry.name, notes.length ? `(${notes.join(", ")})` : null].filter(Boolean).join(" ");
+  };
 
-  const holding = input.kitchens.map((kitchen) => {
-    const scored = kitchen.pantry.items
+  const current = resolveKitchen(input.kitchens, null, input.current);
+  const noStaples: KitchenRules = { ...input.rules, staples: [] };
+  const words = coreWords(input.ingredient);
+
+  const all = input.kitchens.map((kitchen) => {
+    const matches = kitchen.pantry.items
       .filter((item) => !item.out)
       .map((item) => ({ item, score: answersTo(item, input.ingredient) }))
       .filter((entry) => entry.score > 0)
-      .sort((a, b) => b.score - a.score);
-    return { kitchen, items: scored.map((entry) => entry.item), best: scored[0]?.score ?? 0 };
+      .sort((a, b) => b.score - a.score)
+      .map((entry) => entry.item);
+    return { kitchen, matches };
   });
-  const found = holding.filter((entry) => entry.items.length > 0);
 
-  // The kitchen asked for; else the one with the closest match (the current
-  // one on a tie, then the one with more of it); else the current one.
   const asked = input.kitchenRef ? resolveKitchen(input.kitchens, input.kitchenRef, null) : null;
-  const current = resolveKitchen(input.kitchens, null, input.current);
-  const best = [...found].sort(
-    (a, b) =>
-      b.best - a.best ||
-      Number(b.kitchen.id === current?.id) - Number(a.kitchen.id === current?.id) ||
-      b.items.length - a.items.length,
-  )[0];
-  const chosen: Kitchen | null = asked ?? best?.kitchen ?? current;
-
-  const stock: Record<string, string[]> = {};
-  for (const item of chosen?.pantry.items ?? []) {
-    if (item.out) continue;
-    const entry = describe(item);
-    const text = [entry.amount && entry.amount !== "full" ? entry.amount : null, entry.name, entry.label ? `(${entry.label})` : null]
-      .filter(Boolean)
-      .join(" ");
-    (stock[item.location ?? "Other"] ??= []).push(text);
-  }
-
-  // Recipes with an ingredient line that is X (or what X was found as).
-  const focus = chosen ? holding.find((entry) => entry.kitchen.id === chosen.id)?.items ?? [] : [];
-  const noStaples: KitchenRules = { ...input.rules, staples: [] };
-  const usesIt = (recipe: Recipe) =>
-    recipe.groups.some((group) =>
-      group.items.some((line) => {
-        const status = matchIngredient(line.name, focus, noStaples).status;
-        if (status === "have" || status === "low") return true;
-        const words = new Set(coreWords(line.name));
-        return coreWords(input.ingredient).some((word) => words.has(word));
-      }),
-    );
-  const ranked = rankRecipes(input.recipes.filter(usesIt), chosen?.pantry.items ?? [], input.rules, input.today, input.shelfLife);
+  const holding = all.filter((entry) => entry.matches.length > 0);
+  const chosen = asked ? all.filter((entry) => entry.kitchen.id === asked.id) : holding.length ? holding : all;
 
   return {
     ingredient: input.ingredient,
-    found: found.map((entry) => ({ kitchen: entry.kitchen.name, items: entry.items.map(describe) })),
-    kitchen: chosen?.name ?? null,
-    stock,
     staples: [...input.rules.staples],
-    recipes: ranked.map((entry) => ({
-      documentId: entry.recipe.documentId,
-      title: entry.recipe.title,
-      path: entry.recipe.path,
-      have: entry.coverage.covered,
-      needed: entry.coverage.needed,
-      missing: entry.missing,
-    })),
+    kitchens: chosen.map(({ kitchen, matches }) => {
+      // Recipes with an ingredient line that is X, or what X was found as here.
+      const usesIt = (recipe: Recipe) =>
+        recipe.groups.some((group) =>
+          group.items.some((ingredient) => {
+            const status = matchIngredient(ingredient.name, matches, noStaples).status;
+            if (status === "have" || status === "low") return true;
+            const own = new Set(coreWords(ingredient.name));
+            return words.some((word) => own.has(word));
+          }),
+        );
+      const stock: Record<string, string[]> = {};
+      for (const item of kitchen.pantry.items) {
+        if (!item.out) (stock[item.location ?? "Other"] ??= []).push(line(item));
+      }
+      return {
+        name: kitchen.name,
+        current: kitchen.id === current?.id,
+        matches: matches.map(describe),
+        stock,
+        recipes: rankRecipes(input.recipes.filter(usesIt), kitchen.pantry.items, input.rules, input.today, input.shelfLife).map(
+          (entry) => ({
+            documentId: entry.recipe.documentId,
+            title: entry.recipe.title,
+            path: entry.recipe.path,
+            have: entry.coverage.covered,
+            needed: entry.coverage.needed,
+            missing: entry.missing,
+          }),
+        ),
+      };
+    }),
   };
 }

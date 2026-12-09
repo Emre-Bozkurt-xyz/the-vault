@@ -75,12 +75,15 @@ function key(name: string): string {
 
 /**
  * The word that says what kind of thing it is: the last core word, outside
- * brackets. "Cans tuna (in olive oil)" is tuna, not oil; "parmesan green
- * beans" are beans, not cheese.
+ * brackets and past words for its form. "Cans tuna (in olive oil)" is tuna,
+ * not oil; "parmesan green beans" are beans, not cheese; "tilapia fillet" is
+ * tilapia.
  */
 export function headOf(name: string): string[] {
   const words = coreWords(name.replace(/\([^)]*\)/g, " ").replace(/\s(?:in|with)\s.*$/i, ""));
-  return words.length ? [words[words.length - 1]] : [];
+  const kinds = words.filter((word) => !FORMS.has(word));
+  const pick = kinds.length ? kinds : words;
+  return pick.length ? [pick[pick.length - 1]] : [];
 }
 
 export function familyOf(words: readonly string[]): string | null {

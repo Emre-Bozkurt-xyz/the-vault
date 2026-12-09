@@ -20,12 +20,12 @@ const kitchens = kitchensIn([
   doc(
     "11111111-1111-4111-8111-111111111111",
     "Dans",
-    "### Fridge\n- Eggs\n- 18% table cream\n- Shredded parmesan\n- 2x Lemons\n- Butter\n\n### Freezer\n- 7x100g Tilapia fillet\n- Battered tilapia fillets\n- Parmesan green beans\n\n### Pantry\n- Spices: Salt, BP, Cayenne powder, Garlic powder\n- 1.5 heads garlic\n- Fettuccine pasta\n- Soy sauce",
+    "### Fridge\n- Eggs\n- 18% table cream\n- Shredded parmesan\n- 2x Lemons\n- Butter\n\n### Freezer\n- 7x100g Tilapia fillet\n- Battered tilapia fillets\n- Parmesan green beans\n- 8x Jumbo chicken sausages\n\n### Pantry\n- Spices: Salt, BP, Cayenne powder, Garlic powder\n- 1.5 heads garlic\n- Fettuccine pasta\n- Soy sauce\n- Short grain rice :level[low]",
   ),
   doc(
     "22222222-2222-4222-8222-222222222222",
     "Ems",
-    "### Fridge\n- Kimchi\n- Eggs\n\n### Pantry\n- 4x80g cans tuna (in olive oil)\n- 900g Fusilli pasta",
+    "### Fridge\n- Kimchi\n- Eggs\n\n### Freezer\n- 10x Jumbo sausages\n\n### Pantry\n- 4x80g cans tuna (in olive oil)\n- 900g Fusilli pasta",
   ),
 ]);
 const recipes = recipesIn([
@@ -60,28 +60,45 @@ describe("matching words that say how much, not what", () => {
 });
 
 describe("ideasFor", () => {
-  it("finds 'fish fillets' as the tilapia, in the kitchen that has it, with the recipe that uses it", () => {
-    const ideas = ideasFor({ ingredient: "fish fillets", kitchens, recipes, rules: EMPTY_RULES, today, kitchenRef: null, current: "22222222-2222-4222-8222-222222222222" });
-    expect(ideas.found.map((entry) => [entry.kitchen, entry.items.map((item) => item.name)])).toEqual([
-      ["Dans", ["Tilapia fillet", "Battered tilapia fillets"]],
-      ["Ems", ["cans tuna (in olive oil)"]],
-    ]);
-    // The current kitchen has only tuna; the fillets are a closer match.
-    expect(ideas.kitchen).toBe("Dans");
-    expect(ideas.recipes.map((recipe) => recipe.title)).toEqual(["Lemon Garlic Tilapia Fettuccine"]);
+  const EMS = "22222222-2222-4222-8222-222222222222";
+  const run = (ingredient: string, kitchenRef: string | null = null) =>
+    ideasFor({ ingredient, kitchens, recipes, rules: EMPTY_RULES, today, kitchenRef, current: EMS });
 
-    const atDans = ideasFor({ ingredient: "fish fillets", kitchens, recipes, rules: EMPTY_RULES, today, kitchenRef: "Dans", current: null });
-    expect(atDans.found[0].items[0]).toMatchObject({ location: "Freezer", amount: "7 × 100 g", frozen: true });
-    expect(atDans.stock.Fridge).toContain("2 Lemons");
-    expect(atDans.stock.Pantry).toContain("Spices: Salt, BP, Cayenne powder, Garlic powder");
-    expect(atDans.recipes.map((recipe) => [recipe.title, recipe.have, recipe.needed, recipe.missing])).toEqual([
+  it("finds 'fish fillets' as the tilapia, and leaves choosing the kitchen to the agent", () => {
+    const ideas = run("fish fillets");
+    expect(ideas.kitchens.map((kitchen) => [kitchen.name, kitchen.current, kitchen.matches.map((item) => item.name)])).toEqual([
+      ["Dans", false, ["Tilapia fillet", "Battered tilapia fillets"]],
+      ["Ems", true, ["cans tuna (in olive oil)"]],
+    ]);
+    const dans = ideas.kitchens[0];
+    expect(dans.matches[0]).toMatchObject({ location: "Freezer", amount: "7 × 100 g", frozen: true });
+    expect(dans.stock.Fridge).toContain("2 Lemons");
+    expect(dans.stock.Pantry).toContain("Spices: Salt, BP, Cayenne powder, Garlic powder");
+    expect(dans.stock.Pantry).toContain("Short grain rice (low)");
+    expect(dans.recipes.map((recipe) => [recipe.title, recipe.have, recipe.needed, recipe.missing])).toEqual([
       ["Lemon Garlic Tilapia Fettuccine", 4, 5, ["white vinegar"]],
     ]);
   });
 
-  it("picks the kitchen that has it over the current one that has only something like it", () => {
-    const ideas = ideasFor({ ingredient: "tilapia", kitchens, recipes, rules: EMPTY_RULES, today, kitchenRef: null, current: "22222222-2222-4222-8222-222222222222" });
-    expect(ideas.kitchen).toBe("Dans");
-    expect(ideas.recipes[0].title).toBe("Lemon Garlic Tilapia Fettuccine");
+  it("gives only the kitchen the user says they are in", () => {
+    const ideas = run("sausages", "Dans");
+    expect(ideas.kitchens.map((kitchen) => [kitchen.name, kitchen.matches.map((item) => item.name)])).toEqual([
+      ["Dans", ["Jumbo chicken sausages"]],
+    ]);
+    // Without one, both kitchens with sausages come back for the agent to choose.
+    expect(run("sausages").kitchens.map((kitchen) => kitchen.name)).toEqual(["Dans", "Ems"]);
+  });
+
+  it("returns every kitchen when none has it, or has only something like it", () => {
+    // Salmon is not here, but other fish is: both kitchens, for the agent to weigh.
+    const ideas = run("salmon steak");
+    expect(ideas.kitchens.map((kitchen) => [kitchen.name, kitchen.matches.length])).toEqual([
+      ["Dans", 2],
+      ["Ems", 1],
+    ]);
+    expect(run("broccoli").kitchens.map((kitchen) => [kitchen.name, kitchen.matches.length])).toEqual([
+      ["Dans", 0],
+      ["Ems", 0],
+    ]);
   });
 });

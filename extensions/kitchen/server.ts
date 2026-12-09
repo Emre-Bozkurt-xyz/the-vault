@@ -619,13 +619,13 @@ export default defineServer(manifest, {
       id: "vault.kitchen.cookWith",
       title: "What to cook with an ingredient",
       description:
-        "For \"what can I make with X?\": where X is in each kitchen (found loosely: \"fish fillets\" finds tilapia fillets) and how fresh, everything else the kitchen with X holds, the staples, and saved recipes that use X with what they still need. Come up with dishes from this stock yourself; offer a saved recipe only when it fits well.",
+        "For \"what can I make with X?\". Returns each kitchen that has X (found loosely: \"fish fillets\" finds tilapia fillets), with where it is and how fresh, that kitchen's whole stock, and saved recipes that use X; every kitchen when none has it. Pass `kitchen` when the user says or implies where they are; without it you get every candidate, marked with the stored current kitchen (which may be stale), so decide from the conversation or ask. Come up with dishes from that stock yourself; offer a saved recipe only when it fits well.",
       scope: "workspace",
       mutates: false,
       permissions: ["document:read"],
       input: z.object({
         ingredient: z.string().trim().min(1).max(200).describe("What to cook with, in the user's words: \"my fish fillets\", \"the spinach\"."),
-        kitchen: kitchenInput.describe("Kitchen name or id. Omit to use the kitchen that has the ingredient (the current one on a tie)."),
+        kitchen: kitchenInput.describe("The kitchen the user is in, by name or id, when they say or it is clear. Omit to get every kitchen that has the ingredient."),
         today: todayInput,
       }),
       async handler(input, context) {
@@ -642,12 +642,15 @@ export default defineServer(manifest, {
           kitchenRef: args.kitchen ?? null,
           current: settingsOf(context).currentKitchen,
         });
-        const where = ideas.found.map((entry) => `${entry.kitchen}: ${entry.items.map((item) => item.name).join(", ")}`).join("; ");
+        const where = ideas.kitchens
+          .filter((kitchen) => kitchen.matches.length)
+          .map((kitchen) => `${kitchen.name}: ${kitchen.matches.map((item) => item.name).join(", ")}`)
+          .join("; ");
         return {
           data: ideas,
-          message: ideas.found.length
-            ? `Found ${args.ingredient} (${where}). Stock and ${ideas.recipes.length} saved recipe(s) for ${ideas.kitchen}.`
-            : `No ${args.ingredient} in any kitchen; stock for ${ideas.kitchen ?? "no kitchen"} included.`,
+          message: where
+            ? `Found ${ideas.ingredient} (${where}). Stock for ${ideas.kitchens.map((kitchen) => kitchen.name).join(" and ")}.`
+            : `No ${ideas.ingredient} in ${args.kitchen ? ideas.kitchens.map((kitchen) => kitchen.name).join(", ") : "any kitchen"}; stock included.`,
         };
       },
     },
