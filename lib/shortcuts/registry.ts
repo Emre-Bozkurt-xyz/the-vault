@@ -73,12 +73,32 @@ export const shortcuts: ShortcutDef[] = [
     desktopBinding: "Mod-t",
   },
   {
+    // Most recently used order, like Alt+Tab: a quick press goes back to the
+    // previous tab; holding the chord's modifier opens the tab switcher
+    // (components/workspace/TabSwitcher.tsx), which releasing it commits.
+    id: "global.switchRecentTab",
+    label: "Switch to recent tab",
+    category: "Global",
+    scope: "global",
+    defaultBinding: null,
+    desktopBinding: "Ctrl-Tab",
+  },
+  {
+    id: "global.switchRecentTabBack",
+    label: "Switch to recent tab (from oldest)",
+    category: "Global",
+    scope: "global",
+    defaultBinding: null,
+    desktopBinding: "Ctrl-Shift-Tab",
+  },
+  {
+    // Tab-strip order. Was Ctrl+Tab until 2026-12-08; now as in VS Code.
     id: "global.nextTab",
     label: "Next tab",
     category: "Global",
     scope: "global",
     defaultBinding: null,
-    desktopBinding: "Ctrl-Tab",
+    desktopBinding: "Ctrl-PageDown",
   },
   {
     id: "global.prevTab",
@@ -86,7 +106,7 @@ export const shortcuts: ShortcutDef[] = [
     category: "Global",
     scope: "global",
     defaultBinding: null,
-    desktopBinding: "Ctrl-Shift-Tab",
+    desktopBinding: "Ctrl-PageUp",
   },
   {
     id: "global.reopenClosedTab",

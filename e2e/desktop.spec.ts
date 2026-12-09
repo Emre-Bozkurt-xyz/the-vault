@@ -19,6 +19,10 @@ const tabCloseButtons = (page: Page) => page.locator("[data-tab-strip] [data-tab
 const tabLink = (page: Page, title: string) =>
   page.locator("[data-tab-strip] a", { hasText: title }).first();
 const captionButtons = (page: Page) => page.locator("[data-tab-strip] [data-window-controls] button");
+const switcher = (page: Page) => page.locator("[data-tab-switcher]");
+const switcherItems = (page: Page) => page.locator("[data-tab-switcher] [data-tab-switcher-item]");
+const selectedItem = (page: Page) =>
+  page.locator("[data-tab-switcher] [data-tab-switcher-item][aria-selected='true']");
 
 async function visit(page: Page, ids: string[]) {
   for (const id of ids) {
@@ -136,19 +140,19 @@ test.describe("desktop shell", () => {
     expect((await strip.locator(".vault-tab-drag").boundingBox())!.width).toBeGreaterThanOrEqual(48);
   });
 
-  test("Ctrl+W, Ctrl+T, Ctrl+Tab and Ctrl+Shift+T drive the tabs", async ({ page, seedDoc }) => {
+  test("Ctrl+W, Ctrl+T, Ctrl+PageDown/PageUp and Ctrl+Shift+T drive the tabs", async ({ page, seedDoc }) => {
     const a = await seedDoc("kbd A", "# A\n");
     const b = await seedDoc("kbd B", "# B\n");
     const c = await seedDoc("kbd C", "# C\n");
     await visit(page, [a, b, c]);
     await expect(tabLink(page, "kbd A")).toBeVisible();
 
-    // Next / previous wrap around (order A, B, C; C is active).
-    await page.keyboard.press("Control+Tab");
+    // Next / previous in strip order wrap around (order A, B, C; C is active).
+    await page.keyboard.press("Control+PageDown");
     await page.waitForURL(`**/docs/${a}`);
-    await page.keyboard.press("Control+Shift+Tab");
+    await page.keyboard.press("Control+PageUp");
     await page.waitForURL(`**/docs/${c}`);
-    await page.keyboard.press("Control+Shift+Tab");
+    await page.keyboard.press("Control+PageUp");
     await page.waitForURL(`**/docs/${b}`);
 
     // Ctrl+W closes the active tab (B); the neighbour to the left takes over.
@@ -173,6 +177,121 @@ test.describe("desktop shell", () => {
     // Ctrl+T opens the new-tab page, like the strip's "+".
     await page.keyboard.press("Control+t");
     await page.waitForURL("**/workspace");
+  });
+
+  test("a quick Ctrl+Tab flips between the two most recent tabs", async ({ page, seedDoc }) => {
+    const a = await seedDoc("mru A", "# A\n");
+    const b = await seedDoc("mru B", "# B\n");
+    const c = await seedDoc("mru C", "# C\n");
+    // Visited A, B, C: most recent first that is C, B, A.
+    await visit(page, [a, b, c]);
+
+    await page.keyboard.press("Control+Tab");
+    await page.waitForURL(`**/docs/${b}`);
+    await page.keyboard.press("Control+Tab");
+    await page.waitForURL(`**/docs/${c}`);
+    await page.keyboard.press("Control+Tab");
+    await page.waitForURL(`**/docs/${b}`);
+    // A quick press draws no switcher.
+    await expect(switcher(page)).toHaveCount(0);
+
+    // Ctrl+Shift+Tab starts from the least recent end (A).
+    await page.keyboard.press("Control+Shift+Tab");
+    await page.waitForURL(`**/docs/${a}`);
+  });
+
+  test("holding Ctrl shows the switcher; Tab moves, releasing switches", async ({ page, seedDoc }) => {
+    const a = await seedDoc("hold A", "# A\n\nAlpha opening line\n");
+    const b = await seedDoc("hold B", "# B\n\nBravo opening line\n");
+    const c = await seedDoc("hold C", "# C\n\nCharlie opening line\n");
+    await visit(page, [a, b, c]);
+
+    await page.keyboard.down("Control");
+    await page.keyboard.press("Tab");
+    await expect(switcher(page)).toBeVisible();
+    // Most recent first, the current tab leading and the previous one highlighted.
+    await expect(switcherItems(page)).toHaveCount(3);
+    await expect(switcherItems(page).nth(0)).toContainText("hold C");
+    await expect(switcherItems(page).nth(0)).toContainText("Current");
+    await expect(selectedItem(page)).toContainText("hold B");
+    // Each card previews its document's opening as text.
+    await expect(switcherItems(page).nth(1)).toContainText("Bravo opening line");
+    await expect(switcherItems(page).nth(2)).toContainText("Alpha opening line");
+
+    await page.keyboard.press("Tab");
+    await expect(selectedItem(page)).toContainText("hold A");
+    await page.keyboard.press("Shift+Tab");
+    await expect(selectedItem(page)).toContainText("hold B");
+    await page.keyboard.press("ArrowRight");
+    await expect(selectedItem(page)).toContainText("hold A");
+    // Tab wraps from the last card to the first.
+    await page.keyboard.press("Tab");
+    await expect(selectedItem(page)).toContainText("hold C");
+    await page.keyboard.press("ArrowLeft");
+    await expect(selectedItem(page)).toContainText("hold A");
+
+    await page.keyboard.up("Control");
+    await page.waitForURL(`**/docs/${a}`);
+    await expect(switcher(page)).toHaveCount(0);
+  });
+
+  test("Escape and the window losing focus cancel the switcher", async ({ page, seedDoc }) => {
+    const a = await seedDoc("cancel A", "# A\n");
+    const b = await seedDoc("cancel B", "# B\n");
+    await visit(page, [a, b]);
+
+    await page.keyboard.down("Control");
+    await page.keyboard.press("Tab");
+    await expect(switcher(page)).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(switcher(page)).toHaveCount(0);
+    await page.keyboard.up("Control");
+    await page.waitForTimeout(400);
+    expect(page.url()).toContain(`/docs/${b}`);
+
+    await page.keyboard.down("Control");
+    await page.keyboard.press("Tab");
+    await expect(switcher(page)).toBeVisible();
+    await page.evaluate(() => window.dispatchEvent(new Event("blur")));
+    await expect(switcher(page)).toHaveCount(0);
+    await page.keyboard.up("Control");
+    await page.waitForTimeout(400);
+    expect(page.url()).toContain(`/docs/${b}`);
+  });
+
+  test("Ctrl+Shift+Tab held starts at the oldest tab; a click on a card switches", async ({ page, seedDoc }) => {
+    const a = await seedDoc("pick A", "# A\n");
+    const b = await seedDoc("pick B", "# B\n");
+    const c = await seedDoc("pick C", "# C\n");
+    await visit(page, [a, b, c]);
+
+    await page.keyboard.down("Control");
+    await page.keyboard.press("Shift+Tab");
+    await expect(switcher(page)).toBeVisible();
+    await expect(selectedItem(page)).toContainText("pick A");
+
+    // Hovering highlights; clicking switches while Ctrl is still down.
+    const cardB = switcherItems(page).filter({ hasText: "pick B" });
+    await cardB.hover();
+    await expect(selectedItem(page)).toContainText("pick B");
+    await cardB.click();
+    await page.waitForURL(`**/docs/${b}`);
+    await expect(switcher(page)).toHaveCount(0);
+    await page.keyboard.up("Control");
+    await page.waitForTimeout(300);
+    expect(page.url()).toContain(`/docs/${b}`);
+  });
+
+  test("closing a tab drops it from the recent order", async ({ page, seedDoc }) => {
+    const a = await seedDoc("forget A", "# A\n");
+    const b = await seedDoc("forget B", "# B\n");
+    const c = await seedDoc("forget C", "# C\n");
+    await visit(page, [a, b, c]);
+    // Close B from the strip while C stays active: the previous tab is now A.
+    await page.locator("[data-tab-strip] [aria-label='Close forget B']").click();
+    await expect(tabLink(page, "forget B")).toHaveCount(0);
+    await page.keyboard.press("Control+Tab");
+    await page.waitForURL(`**/docs/${a}`);
   });
 
   test("Ctrl+Shift+T skips a tab that was opened again by hand", async ({ page, seedDoc }) => {

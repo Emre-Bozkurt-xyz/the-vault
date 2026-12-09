@@ -40,8 +40,16 @@ sit at the right end. Browser shortcuts work here:
 |---|---|
 | `Ctrl` + `W` | Close tab (`Alt` + `W` still works) |
 | `Ctrl` + `T` | New tab |
-| `Ctrl` + `Tab` / `Ctrl` + `Shift` + `Tab` | Next / previous tab |
+| `Ctrl` + `Tab` | Back to the tab you used last; press again to flip back |
+| `Ctrl` + `PageDown` / `Ctrl` + `PageUp` | Next / previous tab in the strip |
 | `Ctrl` + `Shift` + `T` | Reopen the last closed tab |
+
+`Ctrl` + `Tab` works like `Alt` + `Tab` in Windows. Keep `Ctrl` held after
+pressing `Tab` and your recent tabs appear as cards, most recent first, each
+with its folder and first few lines. Press `Tab` (or `Shift` + `Tab`, or the
+arrow keys) to move, and let go of `Ctrl` to switch to the highlighted tab. You
+can also click a card. `Esc` closes the cards without switching.
+`Ctrl` + `Shift` + `Tab` starts from the tab you used longest ago.
 
 Zoom (`Ctrl` + `+`, `-`, `0`), find and `Ctrl` + `R` work as they do in a
 browser. Windows snapping with `Win` + the arrow keys always works. If you want

@@ -27,7 +27,14 @@ describe("resolveKeybindings, web", () => {
     expect(web["global.commandPalette"]).toBe("Mod-k");
   });
   it("has no default for the tab chords browsers reserve", () => {
-    for (const id of ["global.newTab", "global.nextTab", "global.prevTab", "global.reopenClosedTab"]) {
+    for (const id of [
+      "global.newTab",
+      "global.switchRecentTab",
+      "global.switchRecentTabBack",
+      "global.nextTab",
+      "global.prevTab",
+      "global.reopenClosedTab",
+    ]) {
       expect(web[id]).toBeNull();
     }
   });
@@ -41,8 +48,10 @@ describe("resolveKeybindings, desktop", () => {
   it("uses the desktop defaults", () => {
     expect(desktop["global.closeTab"]).toBe("Mod-w");
     expect(desktop["global.newTab"]).toBe("Mod-t");
-    expect(desktop["global.nextTab"]).toBe("Ctrl-Tab");
-    expect(desktop["global.prevTab"]).toBe("Ctrl-Shift-Tab");
+    expect(desktop["global.switchRecentTab"]).toBe("Ctrl-Tab");
+    expect(desktop["global.switchRecentTabBack"]).toBe("Ctrl-Shift-Tab");
+    expect(desktop["global.nextTab"]).toBe("Ctrl-PageDown");
+    expect(desktop["global.prevTab"]).toBe("Ctrl-PageUp");
     expect(desktop["global.reopenClosedTab"]).toBe("Mod-Shift-t");
   });
   it("falls back to the web default where no desktop one is declared", () => {
@@ -120,6 +129,11 @@ describe("tab chords", () => {
     expect(matchesBinding(key({ key: "w", code: "KeyW", ctrlKey: true }), "Mod-w", false)).toBe(true);
     expect(matchesBinding(key({ key: "t", code: "KeyT", metaKey: true }), "Mod-t", true)).toBe(true);
     expect(matchesBinding(key({ key: "w", code: "KeyW", altKey: true }), "Mod-w", false)).toBe(false);
+  });
+  it("Ctrl-PageDown matches Ctrl+PageDown only", () => {
+    expect(matchesBinding(key({ key: "PageDown", code: "PageDown", ctrlKey: true }), "Ctrl-PageDown", false)).toBe(true);
+    expect(matchesBinding(key({ key: "PageDown", code: "PageDown" }), "Ctrl-PageDown", false)).toBe(false);
+    expect(matchesBinding(key({ key: "PageUp", code: "PageUp", ctrlKey: true }), "Ctrl-PageUp", false)).toBe(true);
   });
   it("captures Ctrl+Tab as a chord the matcher accepts", () => {
     const event = key({ key: "Tab", code: "Tab", ctrlKey: true });

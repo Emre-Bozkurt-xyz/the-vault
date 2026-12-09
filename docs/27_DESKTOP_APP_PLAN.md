@@ -262,7 +262,8 @@ Shortcuts (through the existing registry, with an optional `desktopBinding`):
 |---|---|---|
 | Close tab | Alt+W | Ctrl+W (Alt+W still works) |
 | New tab | none | Ctrl+T |
-| Next / previous tab | none | Ctrl+Tab / Ctrl+Shift+Tab |
+| Recent tab (MRU, switcher while held; 2026-12-08) | none | Ctrl+Tab / Ctrl+Shift+Tab |
+| Next / previous tab in strip order | none | Ctrl+PageDown / Ctrl+PageUp (Ctrl+Tab until 2026-12-08) |
 | Reopen closed tab | none | Ctrl+Shift+T |
 
 Kept from the webview: zoom (Ctrl +/-/0), find, print, Ctrl+R to reload.
