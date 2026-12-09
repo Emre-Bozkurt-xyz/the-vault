@@ -141,7 +141,10 @@ widget. `ctx` tells it where:
 
 Render Markdown inside a block with `ExtensionMarkdown` from
 `@/lib/extension-api/react`, passing `links`. Call your own server actions with
-`useExtensionAction(ctx, "vault.stopwatch.someAction")`.
+`useExtensionAction(ctx, "vault.stopwatch.someAction")`. To open another
+document from a block, link to `/docs/<id>` and call `navigateWorkspace(href)`
+(same module) on a plain click: it routes without a reload, also from a
+Live-mode widget, which renders outside Next's router.
 
 The host handles lazy loading, Suspense, source reveal in Live mode, fenced-code
 exclusion, and errors: a block that throws shows its source, never a broken

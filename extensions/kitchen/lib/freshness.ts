@@ -198,3 +198,28 @@ export function isUrgent(state: FreshnessState): boolean {
 export function urgencyRank(freshness: Freshness): number {
   return freshness.daysLeft ?? Number.POSITIVE_INFINITY;
 }
+
+function approx(days: number): string {
+  if (days < 14) return `${days}d`;
+  if (days < 60) return `~${Math.round(days / 7)} wk`;
+  return `~${Math.round(days / 30)} mo`;
+}
+
+/** The short label under an item: "2d left", "check it", "past date". */
+export function freshnessLabel(freshness: Freshness): string {
+  switch (freshness.state) {
+    case "past":
+      return "past date";
+    case "check":
+      return "check it";
+    case "today":
+      return "use today";
+    case "soon":
+      return `${freshness.daysLeft}d left${freshness.estimated ? " est." : ""}`;
+    case "fresh":
+      return freshness.daysLeft === null ? "" : `${approx(freshness.daysLeft)} left`;
+    case "none":
+      return "";
+  }
+}
+

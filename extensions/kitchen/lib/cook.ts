@@ -5,6 +5,8 @@
  * agent with `apply`) says so. Cautious by design: small amounts and
  * unconvertible units suggest keeping the item, never using it up.
  */
+import { formatDueLabel } from "@/lib/extension-api/dates";
+
 import type { Ingredient } from "./ingredients";
 import { refOf, type ItemRef } from "./ops";
 import { PANTRY_LEVELS, type PantryAmount, type PantryItem } from "./pantry";
@@ -130,4 +132,17 @@ export function cookPlan(coverage: Coverage, factor: number): CookLine[] {
 export function leftoverName(title: string): string {
   const clean = title.trim();
   return `Leftover ${clean.charAt(0).toLowerCase()}${clean.slice(1)}`;
+}
+
+/**
+ * The cook log as words: "Made twice · last today", "Made 3 times · last
+ * Sat 5 Dec"; null before the first cook. Relative days read in lower case,
+ * dates as they are.
+ */
+export function madeSummary(made: number, last: string | null | undefined, today: string): string | null {
+  if (!(made > 0)) return null;
+  const times = made === 1 ? "once" : made === 2 ? "twice" : `${made} times`;
+  if (!last) return `Made ${times}`;
+  const day = formatDueLabel(last, today);
+  return `Made ${times} · last ${/^(today|yesterday|tomorrow)$/i.test(day) ? day.toLowerCase() : day}`;
 }

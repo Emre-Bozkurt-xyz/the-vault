@@ -9,7 +9,7 @@ import { addDaysToDayKey, formatDueLabel, parseNaturalDate, todayDayKey } from "
 import { useExtensionAction } from "@/lib/extension-api/react";
 import { cn } from "@/lib/utils";
 
-import { freshnessOf, isUrgent, storageOf, urgencyRank, withUserRules, type Freshness, type ShelfLifeRule } from "./lib/freshness";
+import { freshnessLabel, freshnessOf, isUrgent, storageOf, urgencyRank, withUserRules, type Freshness, type ShelfLifeRule } from "./lib/freshness";
 import { applyPantryOp, refOf, type ItemRef, type PantryOp } from "./lib/ops";
 import {
   groupBatches,
@@ -19,6 +19,7 @@ import {
   type PantryLevel,
 } from "./lib/pantry";
 import { parseQuickAdd } from "./lib/quick-add";
+import { Ring } from "./Ring";
 
 type OtherKitchen = { id: string; name: string; canEdit: boolean; items: string[] };
 type WidgetContext = {
@@ -50,29 +51,6 @@ function shortDay(day: string, today: string): string {
   return formatDueLabel(day, today);
 }
 
-function approx(days: number): string {
-  if (days < 14) return `${days}d`;
-  if (days < 60) return `~${Math.round(days / 7)} wk`;
-  return `~${Math.round(days / 30)} mo`;
-}
-
-function freshnessLabel(freshness: Freshness): string {
-  switch (freshness.state) {
-    case "past":
-      return "past date";
-    case "check":
-      return "check it";
-    case "today":
-      return "use today";
-    case "soon":
-      return `${freshness.daysLeft}d left${freshness.estimated ? " est." : ""}`;
-    case "fresh":
-      return freshness.daysLeft === null ? "" : `${approx(freshness.daysLeft)} left`;
-    case "none":
-      return "";
-  }
-}
-
 function dateLine(item: PantryItem, today: string, batches: number): string {
   const parts: string[] = [];
   const { dates } = item;
@@ -88,35 +66,6 @@ function dateLine(item: PantryItem, today: string, batches: number): string {
 function totalCount(batches: PantryItem[]): number | null {
   if (!batches.every((batch) => batch.amount.kind === "count")) return null;
   return batches.reduce((sum, batch) => sum + (batch.amount.kind === "count" ? batch.amount.count : 0), 0);
-}
-
-/** The freshness ring: empties as the item ages, colour says what to do. */
-function Ring({ freshness, size = 20 }: { freshness: Freshness; size?: number }) {
-  const r = 7.5;
-  const c = 2 * Math.PI * r;
-  const { state } = freshness;
-  const filled = state === "past" || state === "today" ? 1 : (freshness.remaining ?? 0);
-  return (
-    <svg
-      className={cn("vault-pantry-ring", `vault-pantry-ring--${state}`)}
-      width={size}
-      height={size}
-      viewBox="0 0 20 20"
-      aria-hidden="true"
-    >
-      <circle className="vault-pantry-ring-track" cx="10" cy="10" r={r} />
-      {state !== "none" ? (
-        <circle
-          className="vault-pantry-ring-arc"
-          cx="10"
-          cy="10"
-          r={r}
-          strokeDasharray={state === "check" ? "2.5 2.5" : `${(filled * c).toFixed(2)} ${c.toFixed(2)}`}
-          transform="rotate(-90 10 10)"
-        />
-      ) : null}
-    </svg>
-  );
 }
 
 function LevelGauge({ level }: { level: PantryLevel }) {

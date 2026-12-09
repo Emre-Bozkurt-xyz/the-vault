@@ -7,7 +7,8 @@ import { defineServer, type ExtensionAgentActionContext } from "@/lib/extension-
 
 import { updateBlockAttributes, updateBlockBody } from "./lib/blocks";
 import { cookPlan, leftoverName } from "./lib/cook";
-import { type Freshness } from "./lib/freshness";
+import { buildDashboard } from "./lib/dashboard";
+import { storageOf, type Freshness } from "./lib/freshness";
 import { elsewhere, kitchensIn, resolveKitchen, stockOf, useSoonOf, type Kitchen, type StockEntry } from "./lib/kitchens";
 import { applyPantryOp, draftForOtherKitchen, findItem, refOf, type PantryOp } from "./lib/ops";
 import { groupBatches, normalizeName, parseItemLine, type PantryAmount, type PantryItem } from "./lib/pantry";
@@ -770,6 +771,105 @@ export default defineServer(manifest, {
             })),
           },
         };
+      },
+    },
+    {
+      id: "vault.kitchen.dashboard",
+      title: "Food dashboard",
+      description: "For the dashboard blocks: every kitchen's counts, use-soon items, shopping lists, and recipes ranked for one kitchen.",
+      scope: "workspace",
+      mutates: false,
+      agent: false,
+      permissions: ["document:read"],
+      input: z.object({ today: todayInput, kitchen: kitchenInput }),
+      async handler(input, context) {
+        const args = input as { today?: string; kitchen?: string };
+        const documents = await loadDocuments(context);
+        const rules = rulesIn(documents);
+        const data = buildDashboard({
+          kitchens: kitchensIn(documents),
+          recipes: recipesIn(documents),
+          sources: new Map(documents.map((document) => [document.documentId, document.markdown])),
+          rules,
+          shelfLife: rules.shelfLife,
+          today: args.today ?? todayDayKey(),
+          current: settingsOf(context).currentKitchen,
+          kitchenRef: args.kitchen ?? null,
+          isFreezer: (location) => storageOf(location) === "freezer",
+          // Assets go through the content route, which checks access through the recipe document.
+          imageUrl: (documentId, image) =>
+            "asset" in image
+              ? `/api/assets/${image.asset}/content?doc=${encodeURIComponent(documentId)}&r=thumb`
+              : image.url,
+        });
+        return { data };
+      },
+    },
+    {
+      id: "vault.kitchen.quickStock",
+      title: "Use, freeze or toss an item",
+      description: "The dashboard's use-soon buttons: one item in one kitchen is used up, frozen or tossed. Returns the pantry before and after, for Undo.",
+      scope: "workspace",
+      mutates: true,
+      agent: false,
+      permissions: ["document:read", "document:write"],
+      input: z.object({
+        kitchen: z.string().min(1).max(200),
+        ref: refSchema,
+        action: z.enum(["used", "freeze", "toss"]),
+        today: day,
+      }),
+      async handler(input, context) {
+        const args = input as { kitchen: string; ref: { line: number; raw: string }; action: "used" | "freeze" | "toss"; today: string };
+        const kitchens = await loadKitchens(context);
+        const kitchen = requireKitchen(kitchens, args.kitchen, null);
+        const item = findItem(kitchen.pantry.lines.join("\n"), args.ref);
+        if (!item) throw new Error("That item has changed; refresh and try again.");
+        const freezer =
+          kitchen.pantry.locations.map((location) => location.name).find((name) => storageOf(name) === "freezer") ?? "Freezer";
+        const op: PantryOp =
+          args.action === "freeze"
+            ? { op: "move", ref: refOf(item), location: freezer, today: args.today }
+            : { op: "out", ref: refOf(item) };
+        let before = "";
+        let after = "";
+        const changed = await writeKitchen(context, kitchen, (body) => {
+          before = body;
+          after = applyPantryOp(body, op);
+          return after;
+        });
+        const message =
+          args.action === "freeze" ? `${item.name} frozen` : args.action === "toss" ? `Tossed ${item.name}` : `${item.name} used up`;
+        return { data: changed ? { kitchen: kitchen.id, before, after } : null, message: changed ? message : "No change" };
+      },
+    },
+    {
+      id: "vault.kitchen.restoreKitchen",
+      title: "Undo a dashboard change",
+      description: "Puts a pantry back as it was before a quickStock change, if nothing else has changed it since.",
+      scope: "workspace",
+      mutates: true,
+      agent: false,
+      permissions: ["document:read", "document:write"],
+      input: z.object({
+        kitchen: z.string().min(1).max(200),
+        before: z.string().max(200_000),
+        after: z.string().max(200_000),
+      }),
+      async handler(input, context) {
+        const args = input as { kitchen: string; before: string; after: string };
+        const kitchens = await loadKitchens(context);
+        const kitchen = requireKitchen(kitchens, args.kitchen, null);
+        let stale = false;
+        await writeKitchen(context, kitchen, (body) => {
+          if (body !== args.after) {
+            stale = true;
+            return body;
+          }
+          return args.before;
+        });
+        if (stale) throw new Error(`${kitchen.name} has changed since; undo it there.`);
+        return { message: "Undone" };
       },
     },
     {

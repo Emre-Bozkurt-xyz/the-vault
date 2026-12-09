@@ -15,5 +15,11 @@ export default defineRender(manifest, {
       live: "widget",
       load: () => import("./IngredientsBlock"),
     },
+    // The dashboard blocks share one chunk and one data snapshot.
+    kitchens: { form: "leaf", live: "widget", load: () => import("./FoodBlocks").then((m) => ({ default: m.KitchensBlock })) },
+    "use-soon": { form: "leaf", live: "widget", load: () => import("./FoodBlocks").then((m) => ({ default: m.UseSoonBlock })) },
+    shopping: { form: "leaf", live: "widget", load: () => import("./FoodBlocks").then((m) => ({ default: m.ShoppingBlock })) },
+    cookable: { form: "leaf", live: "widget", load: () => import("./FoodBlocks").then((m) => ({ default: m.CookableBlock })) },
+    recipes: { form: "leaf", live: "widget", load: () => import("./FoodBlocks").then((m) => ({ default: m.RecipesBlock })) },
   },
 });

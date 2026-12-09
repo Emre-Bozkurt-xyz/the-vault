@@ -25,7 +25,12 @@ export default defineManifest({
   permissions: ["document:read", "document:write"],
   // Rendering follows content: every reader sees a pantry as an inventory,
   // enabled or not. Editing it needs edit access to the document.
-  syntax: { containers: ["pantry", "ingredients"], widgetContainers: ["pantry", "ingredients"] },
+  syntax: {
+    containers: ["pantry", "ingredients"],
+    widgetContainers: ["pantry", "ingredients"],
+    // The Food dashboard (plan §5.7): each reads the viewer's own kitchens.
+    blocks: ["kitchens", "use-soon", "shopping", "cookable", "recipes"],
+  },
   settings: {
     schema: kitchenSettingsSchema,
     defaults: { folderId: null, currentKitchen: null },
@@ -48,6 +53,7 @@ export default defineManifest({
   commands: [
     { id: "vault.kitchen.insertPantry", label: "Insert pantry" },
     { id: "vault.kitchen.insertIngredients", label: "Make an ingredient card" },
+    { id: "vault.kitchen.insertDashboard", label: "Insert a Food dashboard" },
   ],
   slashCommands: [
     {
@@ -65,6 +71,14 @@ export default defineManifest({
       keywords: "recipe ingredients card kitchen cook servings scale",
       directive: "ingredients",
       run: { command: "vault.kitchen.insertIngredients" },
+    },
+    {
+      id: "vault.kitchen.slash-dashboard",
+      label: "food dashboard",
+      title: "Food dashboard",
+      keywords: "kitchen kitchens use soon cook tonight recipes gallery shopping dashboard",
+      directive: "kitchens",
+      run: { command: "vault.kitchen.insertDashboard" },
     },
   ],
 });

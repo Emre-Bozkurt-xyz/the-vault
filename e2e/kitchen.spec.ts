@@ -252,3 +252,138 @@ test.describe("cook mode", () => {
     await page.screenshot({ path: testInfo.outputPath("cook-phone.png") });
   });
 });
+
+test.describe("the Food dashboard", () => {
+  test("shows every kitchen, what to use, what to buy and what to cook", async (
+    { page, seedDoc, seedFolder, setExtension, storedMarkdown },
+    testInfo,
+  ) => {
+    const folder = await seedFolder("food");
+    const mains = await seedFolder("mains", folder);
+    const sides = await seedFolder("sides", folder);
+    const milk = `- 1L Milk :exp[${localDay(-2)}]`;
+    const home = await seedDoc(
+      "dash home",
+      [
+        ':::pantry{name="Dash home"}',
+        "### Fridge",
+        milk,
+        `- Spinach :exp[${localDay(1)}]`,
+        "- 6 Eggs",
+        "",
+        "### Freezer",
+        "- 500g Peas",
+        "",
+        "### Shelf",
+        "- 500g Pasta",
+        "- Butter :out :buy",
+        ":::",
+      ].join("\n"),
+      { folderId: folder },
+    );
+    await seedDoc("dash away", ':::pantry{name="Dash away"}\n### Shelf\n- Butter\n- Flour :buy\n:::', { folderId: folder });
+    const pasta = await seedDoc(
+      "spinach pasta",
+      `:::ingredients{serves=2 made=2 last=${localDay(-3)}}\n- 200 g pasta\n- 200 g spinach\n- 100 ml cream\n:::`,
+      { folderId: mains },
+    );
+    await seedDoc("omelette", ":::ingredients{serves=1}\n- 3 eggs\n- 1 tbsp butter\n:::", { folderId: sides });
+    const dashboard = await seedDoc(
+      "food",
+      [
+        "# Food",
+        "",
+        ":::kitchens",
+        "",
+        "## Cook tonight",
+        "",
+        ":::cookable",
+        "",
+        "## Use soon",
+        "",
+        ":::use-soon",
+        "",
+        "## Shopping",
+        "",
+        ":::shopping",
+        "",
+        "## Recipes",
+        "",
+        ":::recipes",
+      ].join("\n"),
+      { folderId: folder },
+    );
+    await setExtension("vault.kitchen", true, { folderId: folder, currentKitchen: home });
+
+    await openDoc(page, dashboard);
+    const kitchens = page.getByRole("region", { name: "Kitchens" });
+    const homeCard = kitchens.getByRole("listitem").filter({ hasText: "Dash home" });
+    await expect(homeCard).toContainText("You're here");
+    await expect(homeCard.locator("dd").first()).toHaveText("5");
+    await expect(kitchens.getByRole("listitem").filter({ hasText: "Dash away" })).toContainText("I'm here now");
+
+    const cookable = page.getByRole("region", { name: "Recipes to cook" });
+    await expect(cookable).toContainText("At Dash home");
+    const first = cookable.getByRole("listitem").first();
+    await expect(first).toContainText("E2E spinach pasta");
+    await expect(first).toContainText("2 of 3");
+    await expect(first).toContainText("needs cream");
+    await expect(first).toContainText("Uses spinach");
+
+    const shopping = page.getByRole("region", { name: "Shopping" });
+    await expect(shopping).toContainText("Butter · Dash away has some");
+    await expect(shopping).toContainText("Flour");
+
+    const recipes = page.getByRole("region", { name: "Recipes", exact: true });
+    await expect(recipes.getByRole("listitem")).toHaveCount(2);
+    await expect(recipes.getByRole("listitem").filter({ hasText: "E2E spinach pasta" })).toContainText("made twice · last ");
+    await recipes.getByRole("button", { name: "E2E sides" }).click();
+    await expect(recipes.getByRole("listitem")).toHaveCount(1);
+    await expect(recipes.getByRole("listitem")).toContainText("E2E omelette");
+    await recipes.getByRole("button", { name: "All" }).click();
+    await kitchens.scrollIntoViewIfNeeded();
+    await page.screenshot({ path: testInfo.outputPath("dashboard-top.png") });
+    await recipes.scrollIntoViewIfNeeded();
+    await page.screenshot({ path: testInfo.outputPath("dashboard-recipes.png") });
+
+    // Use soon: Used, then Undo, against the kitchen's own document.
+    const soon = page.getByRole("region", { name: "Use soon" });
+    const milkRow = soon.getByRole("listitem").filter({ hasText: "Milk" });
+    await expect(milkRow).toContainText("past date");
+    await expect(milkRow.getByRole("button", { name: "Freeze Milk" })).toHaveCount(0);
+    await milkRow.getByRole("button", { name: "Used" }).click();
+    await expect(soon.getByRole("status")).toContainText("Milk used up");
+    await expect.poll(() => storedMarkdown(home), { timeout: 15_000 }).toContain(`- Milk :exp[${localDay(-2)}] :out`);
+    await expect(soon.getByRole("listitem").filter({ hasText: "Milk" })).toHaveCount(0);
+    await soon.getByRole("button", { name: "Undo" }).click();
+    await expect.poll(() => storedMarkdown(home), { timeout: 15_000 }).toContain(milk);
+    await expect(soon.getByRole("listitem").filter({ hasText: "Milk" })).toHaveCount(1);
+
+    await soon.getByRole("button", { name: "Freeze Spinach" }).click();
+    await expect.poll(() => storedMarkdown(home), { timeout: 15_000 }).toMatch(/### Freezer\n(- .*\n)*- Spinach .*:frozen\[/);
+
+    // Moving kitchens re-ranks the recipes for the new one.
+    await kitchens.getByRole("listitem").filter({ hasText: "Dash away" }).getByRole("button", { name: "I'm here now" }).click();
+    await expect(kitchens.getByRole("listitem").filter({ hasText: "Dash away" })).toContainText("You're here");
+    await expect(cookable).toContainText("At Dash away");
+    await expect(cookable).not.toContainText("E2E spinach pasta"); // nothing for it there
+
+    // Read mode draws the same blocks.
+    await page.locator('button[title="Read mode"]').dispatchEvent("click");
+    await expect(page.getByRole("region", { name: "Kitchens" })).toContainText("Dash home");
+    await expect(page.getByRole("region", { name: "Recipes to cook" })).toContainText("E2E omelette");
+    await page.locator('button[title="Read mode"]').dispatchEvent("click");
+
+    await page.setViewportSize({ width: 390, height: 844 });
+    await kitchens.scrollIntoViewIfNeeded();
+    await page.screenshot({ path: testInfo.outputPath("dashboard-phone.png") });
+    await soon.scrollIntoViewIfNeeded();
+    await page.screenshot({ path: testInfo.outputPath("dashboard-phone-soon.png") });
+    await recipes.scrollIntoViewIfNeeded();
+    await page.screenshot({ path: testInfo.outputPath("dashboard-phone-recipes.png") });
+
+    // A recipe card opens the recipe.
+    await recipes.getByRole("link", { name: /E2E spinach pasta/ }).click();
+    await expect(page).toHaveURL(new RegExp(`/docs/${pasta}`));
+  });
+});

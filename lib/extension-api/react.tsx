@@ -53,6 +53,11 @@ import {
 export type { ExtensionActionOutcome } from "@/server/extension-actions";
 export type { OverlayAnchor } from "@/lib/extension-api/anchors";
 export { isOverlayAnchor } from "@/lib/extension-api/anchors";
+/**
+ * Opens a workspace page (`/docs/<id>`) without a full reload, also from a
+ * Live-mode widget, which renders outside Next's router.
+ */
+export { navigateWorkspace } from "@/lib/workspace-navigation";
 
 /**
  * Calls one of this extension's own server actions (plan §8). Document-scoped

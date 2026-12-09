@@ -4,12 +4,12 @@ import { Check, Minus, Play, Plus, ShoppingCart } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from "react";
 
 import type { BlockProps } from "@/lib/extension-api";
-import { formatDueLabel, todayDayKey } from "@/lib/extension-api/dates";
+import { todayDayKey } from "@/lib/extension-api/dates";
 import { useExtensionAction } from "@/lib/extension-api/react";
 import { cn } from "@/lib/utils";
 
 import { CookMode, type CookIngredient } from "./CookMode";
-import { cookPlan, leftoverName } from "./lib/cook";
+import { cookPlan, leftoverName, madeSummary } from "./lib/cook";
 import type { ShelfLifeRule } from "./lib/freshness";
 import { formatIngredientAmount, parseIngredients, type Ingredient } from "./lib/ingredients";
 import { matchIngredient, type IngredientMatch, type KitchenRules, type MatchStatus } from "./lib/match";
@@ -288,11 +288,7 @@ export default function IngredientsBlock({ ctx, attributes, body }: BlockProps) 
     ? coverage.groups.flatMap((group) => group.rows).filter((row) => row.match.status === "missing" && row.match.onList).length
     : 0;
   const canCook = ctx.enabled && Boolean(ctx.documentId);
-  const madeCount = Number.parseInt(attributes.made ?? "", 10);
-  const madeLine =
-    madeCount > 0
-      ? `Made ${madeCount === 1 ? "once" : `${madeCount} times`}${attributes.last ? ` · last ${formatDueLabel(attributes.last, todayDayKey()).toLowerCase()}` : ""}`
-      : null;
+  const madeLine = madeSummary(Number.parseInt(attributes.made ?? "", 10), attributes.last, todayDayKey());
   const cookIngredients: CookIngredient[] = groups.flatMap((group) =>
     group.items.map((ingredient) => ({
       key: ingredient.line,

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { formatAttributes, updateBlockAttributes } from "./blocks";
-import { cookPlan, leftoverName } from "./cook";
+import { cookPlan, leftoverName, madeSummary } from "./cook";
 import { parseIngredients } from "./ingredients";
 import { parsePantry } from "./pantry";
 import { coverageOf } from "./recipes";
@@ -121,5 +121,16 @@ describe("the cook log on the card", () => {
     expect(next).toBe(':::ingredients{serves=6 time="45 min" made=1 last=2026-12-08}\n- egg\n:::\nAfter');
     expect(updateBlockAttributes(markdown, "ingredients", 3, (attributes) => attributes)).toBe(markdown);
     expect(formatAttributes({ name: "Dans' kitchen", empty: "" })).toBe(`name="Dans' kitchen"`);
+  });
+});
+
+describe("the cook log in words", () => {
+  it("counts cooks and keeps dates readable", () => {
+    expect(madeSummary(0, null, "2026-12-08")).toBeNull();
+    expect(madeSummary(Number.NaN, "2026-12-08", "2026-12-08")).toBeNull();
+    expect(madeSummary(1, "2026-12-08", "2026-12-08")).toBe("Made once · last today");
+    expect(madeSummary(2, "2026-12-07", "2026-12-08")).toBe("Made twice · last yesterday");
+    expect(madeSummary(5, "2026-11-20", "2026-12-08")).toMatch(/^Made 5 times · last [A-Z]/);
+    expect(madeSummary(3, null, "2026-12-08")).toBe("Made 3 times");
   });
 });

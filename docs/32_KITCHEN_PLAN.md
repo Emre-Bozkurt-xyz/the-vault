@@ -3,9 +3,10 @@
 > **State, 2026-12-08:** In progress. Slices 0–2 shipped 2026-12-07 and
 > tested (host groundwork, the model, the pantry widget and its
 > actions); shopping and date triage mostly. Slice 5 (the ingredient card
-> and the rules note) shipped 2026-12-08. Slice 6 (cook mode and "I made
-> this") built and tested locally 2026-12-08, not pushed. Next: the `Food`
-> dashboard blocks (slice 7). The
+> and the rules note) and slice 6 (cook mode and "I made this") shipped
+> 2026-12-08. Slice 7 (the `Food` dashboard blocks) built and tested
+> 2026-12-08 in the worktree branch `worktree-kitchen-dashboard`, not merged
+> or pushed. Next: agents (slice 8). The
 > clickable mockup is a private canvas
 > (https://claude.ai/artifact/MhMw33qfTKoeDXZywzxSQS). The "Open steps"
 > table at the end is the only record of progress.
@@ -371,6 +372,31 @@ As built (2026-12-08):
 - **`:::recipes`**: a gallery of recipe cards (first image in the document,
   time, servings, coverage badge, last made), filterable by folder.
 
+As built (2026-12-08):
+
+- Five leaf blocks, not four: `:::shopping` (each kitchen's list, with
+  "<other kitchen> has some") is its own block, finishing slice 3's lists.
+  `/food dashboard` (command "Insert a Food dashboard") inserts all five
+  under headings; each also stands alone.
+- Every block on a page reads one snapshot from the UI-only
+  `vault.kitchen.dashboard` action (`lib/dashboard.ts`), shared for a few
+  seconds; a change from any block, or coming back to the tab after 15 s,
+  reloads them all. Kitchens are listed by name.
+- `:::use-soon`'s Used / Freeze / Toss go through UI-only `quickStock`;
+  Undo (`restoreKitchen`) puts the pantry back only if nothing has changed it
+  since. Toss is "out" for now, as on the rail, until the waste log.
+- `:::cookable{kitchen=… limit=…}` defaults to the current kitchen, hides
+  recipes the kitchen has nothing for, and asks "Where are you cooking?"
+  when no kitchen is current. A document with several cards is one recipe,
+  its counts added up.
+- `:::recipes{folder=…}` pins a folder; otherwise chips filter by the folder
+  each recipe sits in. The photo is the first `![[asset:…]]` (through the
+  permission-checked content route, thumbnail rendition) or https image;
+  without one, a calm tint per title.
+- On public pages and with Kitchen off the blocks show a note: they read the
+  viewer's own kitchens, so they never fetch outside the workspace.
+- SDK: `navigateWorkspace` is exported from `@/lib/extension-api/react`.
+
 ## 6. Agent actions
 
 All workspace-scoped, under `vault.kitchen.*`, sharing one parser with the
@@ -447,11 +473,11 @@ built into the host generally, never special-cased for this extension.
 | 0. Host groundwork | Built 2026-12-07 | §7 items 1–4: `syntax.widgetContainers` and `live: "widget"` containers (contract test), `editBody` through a minimal CodeMirror change, extension widgets keeping React state across edits (`updateDOM`), `documents.listWithMarkdown` / `read` / `update`, `updateSettings` for mutating actions, `@/lib/extension-api/dates` with a past direction. Documented in `extensions/README.md` and `docs/reference/editor.md`; `docs/23_EXTENSION_SDK_PLAN.md` not yet updated |
 | 1. Model | Built 2026-12-07 | `extensions/kitchen/lib/` (pantry, freshness, quantity, ingredients, match, quick-add, ops, blocks, kitchens); 36 unit tests on real lines. The `.kitchen` rules note followed in slice 5 |
 | 2. Kitchen page | Built 2026-12-07 | `PantryBlock.tsx`: rings, use-soon rail with Used / Freeze / Toss, location tabs (columns on wide blocks), steppers, level gauge, find-or-add with preview and batches, item dialog (location, amount, dates with natural input, used up, tossed, list, move to another kitchen, remove), Out group, undo toast, "You're here" / "I'm here now". Actions `listKitchens`, `getStock`, `useSoon`, `adjustStock`, `shoppingList`, `setCurrentKitchen`, and UI-only `widgetContext`, `moveToKitchen` (type-checked; not yet run against a real collab session). `e2e/kitchen.spec.ts` green. Left: Read mode interactive (read-only now), a browser check by the user on a phone |
-| 3. Shopping | Mostly built 2026-12-07 | Shopping dialog with cross-kitchen hints, add to list, bought-date chips and Put away; the `shoppingList` action; the cart toggle on Out items. Left: the dashboard's lists (slice 7) |
+| 3. Shopping | Mostly built 2026-12-07 | Shopping dialog with cross-kitchen hints, add to list, bought-date chips and Put away; the `shoppingList` action; the cart toggle on Out items. The dashboard's lists are the `:::shopping` block (slice 7) |
 | 4. Moving in | Partly built 2026-12-07 | Date triage dialog (this week / a few weeks / a month+ / printed date / skip). Left: the paste-import sheet; converting the user's two kitchen documents with them |
 | 5. Ingredient card | Shipped 2026-12-08 | `IngredientsBlock.tsx` (`:::ingredients` widget container): serves stepper (or ×½–×4 without `serves`), As written / Metric / US (kept per browser), kitchen switch (segmented up to three, a menu beyond), coverage bar and counts, have / low / missing / staple / maybe dots, "at <other kitchen>" hints, Yes/No on likely matches, Add N missing to the list, tick-off for the session; works in Read mode. `lib/rules.ts` (the `.kitchen` note), `lib/recipes.ts` (coverage, ranking), the `list` pantry op, `wrapAsIngredientCard`. Command "Make an ingredient card" (wraps a selection, or inserts an empty card), slash `/ingredients`, toolbar button. Actions `matchRecipes`, `addToShoppingList`, `rememberMatch`, UI-only `recipeContext`; shelf-life overrides now apply to every freshness estimate. Unit tests and `e2e/kitchen.spec.ts` green. Left: agent actions against a real MCP chat (slice 8) |
-| 6. Cooking | Built 2026-12-08, not pushed | `CookMode.tsx` (full screen, a step at a time, progress, timers from step text, ingredient sheet sharing the card's ticks, Wake Lock), `MadeThis.tsx` (per-item Keep / less / used up, leftovers), `lib/steps.ts`, `lib/cook.ts`, `updateBlockAttributes` for the cook log. Actions `cookRecipe` (agent: preview, or apply the suggestions with `skip` and `leftovers`), UI-only `recipeDetails` and `applyCook`. Unit tests and `e2e/kitchen.spec.ts` green. Not checked: the timer alarm firing (the test does not wait 3 minutes), Wake Lock on a real phone |
-| 7. Dashboard | Not started | §5.7 blocks on the `Food` page |
+| 6. Cooking | Shipped 2026-12-08 (`2564c8d`) | `CookMode.tsx` (full screen, a step at a time, progress, timers from step text, ingredient sheet sharing the card's ticks, Wake Lock), `MadeThis.tsx` (per-item Keep / less / used up, leftovers), `lib/steps.ts`, `lib/cook.ts`, `updateBlockAttributes` for the cook log. Actions `cookRecipe` (agent: preview, or apply the suggestions with `skip` and `leftovers`), UI-only `recipeDetails` and `applyCook`. Unit tests and `e2e/kitchen.spec.ts` green. Not checked: the timer alarm firing (the test does not wait 3 minutes), Wake Lock on a real phone |
+| 7. Dashboard | Built 2026-12-08 in branch `worktree-kitchen-dashboard`, not merged | `FoodBlocks.tsx` (`:::kitchens`, `:::use-soon`, `:::shopping`, `:::cookable`, `:::recipes`), `lib/dashboard.ts`, `Ring.tsx`; UI-only actions `dashboard`, `quickStock`, `restoreKitchen`; `/food dashboard`. Unit tests and `e2e/kitchen.spec.ts` (5 tests) green. Left: the user's real `Food` page, a recipe photo seen in a browser |
 | 8. Agents | Not started | MCP instructions line, `.kb` note, a real chat asking for meal ideas |
 | 9. Later | Not started | Agenda expiries (§7 item 5), a waste log ("tossed" history and monthly counts) |
 | 10. Verification | Not started | Playwright at phone and desktop widths, user guide in `content/docs/` |
