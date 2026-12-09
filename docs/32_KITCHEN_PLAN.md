@@ -430,11 +430,15 @@ kitchen.
 | `adjustStock` | A batch of changes in one call: add (merges or adds a batch), use, set, out, toss, open, move (location or kitchen), with optional dates |
 | `shoppingList` / `setBuy` | Read the list; add or remove items |
 | `matchRecipes` | Recipes ranked for a kitchen: coverage, missing items, use-soon items used |
+| `cookWith` | "What can I make with X?" (added 2026-12-09): X found loosely in every kitchen (a shared word, or the same kind: "fish fillets" finds tilapia), the kitchen with the closest match chosen (current on a tie), its whole stock, the staples, and saved recipes that use X (`lib/ideas.ts`) |
 | `cookRecipe` | The "I made this" preview; `apply: true` writes it |
 
 Plus a line in the MCP server instructions, and a `.kb` note (user data, not
-code) saying which kitchens exist and whose they are, and telling agents to
-call `useSoon` and `matchRecipes` before suggesting meals. A meal-idea request then reads: what needs using → recipes
+code) saying which kitchens exist and whose they are. The user said on
+2026-12-09 that the usual question is "what can I make with X?", answered
+with a dish the agent invents from that kitchen's stock (`cookWith`); a saved
+recipe comes up only when it fits well. Open "what should I make?" questions
+start from `useSoon` and `matchRecipes`. A meal-idea request then reads: what needs using → recipes
 that use it → missing items → an offer to add them to the list. The agent can
 also suggest dishes that are not in the recipes yet.
 
@@ -507,6 +511,6 @@ built into the host generally, never special-cased for this extension.
 | 5. Ingredient card | Shipped 2026-12-08 | `IngredientsBlock.tsx` (`:::ingredients` widget container): serves stepper (or ×½–×4 without `serves`), As written / Metric / US (kept per browser), kitchen switch (segmented up to three, a menu beyond), coverage bar and counts, have / low / missing / staple / maybe dots, "at <other kitchen>" hints, Yes/No on likely matches, Add N missing to the list, tick-off for the session; works in Read mode. `lib/rules.ts` (the `.kitchen` note), `lib/recipes.ts` (coverage, ranking), the `list` pantry op, `wrapAsIngredientCard`. Command "Make an ingredient card" (wraps a selection, or inserts an empty card), slash `/ingredients`, toolbar button. Actions `matchRecipes`, `addToShoppingList`, `rememberMatch`, UI-only `recipeContext`; shelf-life overrides now apply to every freshness estimate. Unit tests and `e2e/kitchen.spec.ts` green. Left: agent actions against a real MCP chat (slice 8) |
 | 6. Cooking | Shipped 2026-12-08 (`2564c8d`) | `CookMode.tsx` (full screen, a step at a time, progress, timers from step text, ingredient sheet sharing the card's ticks, Wake Lock), `MadeThis.tsx` (per-item Keep / less / used up, leftovers), `lib/steps.ts`, `lib/cook.ts`, `updateBlockAttributes` for the cook log. Actions `cookRecipe` (agent: preview, or apply the suggestions with `skip` and `leftovers`), UI-only `recipeDetails` and `applyCook`. Unit tests and `e2e/kitchen.spec.ts` green. Not checked: the timer alarm firing (the test does not wait 3 minutes), Wake Lock on a real phone |
 | 7. Dashboard | Shipped 2026-12-09 (`3dcb7c7`) | `FoodBlocks.tsx` (`:::kitchens`, `:::use-soon`, `:::shopping`, `:::cookable`, `:::recipes`), `lib/dashboard.ts`, `Ring.tsx`; UI-only actions `dashboard`, `quickStock`, `restoreKitchen`; `/food dashboard`. Left: the user's real `Food` page, a recipe photo seen in a browser |
-| 8. Agents | Shipped 2026-12-09 (`6b8f793`) | The Kitchen line in the MCP instructions; the `.kb/me/Kitchens` note. Run against production through MCP on 2026-12-09: `listKitchens` finds both kitchens (41 and 29 items), `useSoon` none (nothing dated yet), `matchRecipes` no recipes (none has an ingredient card yet). Left: a real chat asking for meal ideas once recipes have cards |
+| 8. Agents | Shipped 2026-12-09 (`6b8f793`); `cookWith` built 2026-12-09 | The Kitchen line in the MCP instructions (now leading with `cookWith`); the `.kb/me/Kitchens` note. Every recipe in `Food` got an ingredient card on 2026-12-09, which showed matching gaps now fixed: mixed fractions ("1 1/2 tbsp"), amount and packaging words ("garlic cloves" finds "1.5 heads garlic", "dark soy" finds "Soy sauce"), substitutes judged by what an item is ("cans tuna (in olive oil)" is not an oil; "parmesan" is not "Parmesan green beans"), a fish family, more pasta shapes. Left: a real chat asking "what can I make with …"
 | 9. Waste log and agenda | Built 2026-12-09 (`6b8f793`, shipped) | The waste log in the rules note (§3.3), its line under `:::use-soon`; agenda expiries (§7 item 5) with the `agendaExpiries` setting. Unit tests (`lib/agenda.test.ts`, the waste log in `lib/recipes.test.ts`) and e2e green |
 | 10. Verification | Built 2026-12-09 (`6b8f793`, shipped) | `e2e/kitchen.phone.spec.ts` (Pixel 7, touch: pantry and its sheet, paste, dashboard, cook mode) beside the desktop `e2e/kitchen.spec.ts` (7 tests); the user guide `content/docs/extensions/kitchen.md`, listed in "Extensions and settings" |

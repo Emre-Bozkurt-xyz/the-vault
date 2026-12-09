@@ -139,7 +139,10 @@ off in Kitchen's settings with **Expiries on the agenda**.
 
 ## With an assistant
 
-When an assistant is connected to Vault, ask it "what should I cook
-tonight?". It checks what needs using, ranks your recipes, can suggest dishes
-that aren't recipes yet, and offers to add what's missing to your list. You
-can also hand it a receipt and it adds the groceries in one go.
+When an assistant is connected to Vault, ask it what to make with something
+you have: "what can I make with my fish fillets?". It finds them in whichever
+kitchen has them, looks at everything else that kitchen holds, and comes up
+with a dish from that. It brings up one of your saved recipes only when it
+fits well. "What should I make tonight?" works too, starting from what needs
+using. It can add what's missing to your list, and you can hand it a receipt
+to add the groceries in one go.

@@ -87,7 +87,8 @@ const VULGAR: Record<string, number> = {
   "⅜": 0.375, "⅝": 0.625, "⅞": 0.875, "⅕": 0.2, "⅙": 1 / 6,
 };
 
-const NUMBER = String.raw`(?:\d+(?:[.,]\d+)?(?:\s*[¼½¾⅓⅔⅛⅜⅝⅞⅕⅙])?|\d+\s+\d+\/\d+|\d+\/\d+|[¼½¾⅓⅔⅛⅜⅝⅞⅕⅙])`;
+// Mixed fractions first, or "1 1/2" would read as 1 followed by "1/2".
+const NUMBER = String.raw`(?:\d+\s+\d+\/\d+|\d+\/\d+|\d+(?:[.,]\d+)?(?:\s*[¼½¾⅓⅔⅛⅜⅝⅞⅕⅙])?|[¼½¾⅓⅔⅛⅜⅝⅞⅕⅙])`;
 
 /** A number as recipes write it: `2`, `1.5`, `1,5`, `1½`, `1 1/2`, `3/4`, `½`. */
 export function parseNumber(text: string): number | null {

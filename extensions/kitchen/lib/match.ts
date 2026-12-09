@@ -30,12 +30,19 @@ const DESCRIPTORS = new Set([
   "boneless", "skinless", "ripe", "cold", "warm", "softened", "melted", "room", "temperature",
   "packed", "loosely", "about", "plus", "more", "the", "a", "an", "of", "and", "or", "for",
   "to", "taste", "optional", "organic", "good", "quality", "ground",
+  // Strength and packaging: "dark soy" is soy sauce, "1.5 heads garlic" is garlic.
+  "dark", "light", "head", "heads", "clove", "cloves", "can", "cans", "tin", "tins", "bag", "bags",
+  "pack", "packs", "packet", "packets", "bottle", "bottles", "jar", "jars", "bunch", "bunches",
+  "pinch", "dash", "handful", "slice", "slices", "some", "lot",
 ]);
+
+/** Last words that say the form something comes in, not what it is. */
+const FORMS = new Set(["sauce", "powder", "flake", "paste", "fillet", "juice", "leaf", "seed", "puree", "stock", "mix"]);
 
 /** Kinds of thing, for suggesting a substitute: cheddar is a cheese. */
 const FAMILIES: Record<string, readonly string[]> = {
   cheese: ["cheese", "cheddar", "mozzarella", "gruyere", "colby", "jack", "parmesan", "feta", "brie", "gouda", "emmental", "halloumi"],
-  pasta: ["pasta", "cavatappi", "fusilli", "penne", "macaroni", "rigatoni", "spaghetti", "linguine", "farfalle", "orzo", "noodles"],
+  pasta: ["pasta", "cavatappi", "fusilli", "penne", "macaroni", "rigatoni", "spaghetti", "linguine", "fettuccine", "tagliatelle", "farfalle", "orzo", "ziti", "lasagna", "noodles"],
   rice: ["rice", "basmati", "jasmine", "arborio"],
   oil: ["oil"],
   vinegar: ["vinegar"],
@@ -43,6 +50,7 @@ const FAMILIES: Record<string, readonly string[]> = {
   sugar: ["sugar"],
   onion: ["onion", "onions", "shallot", "shallots", "scallion", "scallions"],
   chicken: ["chicken", "thigh", "thighs", "breast", "breasts", "drumsticks", "wings"],
+  fish: ["fish", "tilapia", "salmon", "cod", "haddock", "basa", "pollock", "trout", "halibut", "tuna", "mackerel", "sardine", "seabass", "bass", "snapper"],
   cream: ["cream"],
 };
 
@@ -65,7 +73,17 @@ function key(name: string): string {
   return coreWords(name).join(" ");
 }
 
-function familyOf(words: readonly string[]): string | null {
+/**
+ * The word that says what kind of thing it is: the last core word, outside
+ * brackets. "Cans tuna (in olive oil)" is tuna, not oil; "parmesan green
+ * beans" are beans, not cheese.
+ */
+export function headOf(name: string): string[] {
+  const words = coreWords(name.replace(/\([^)]*\)/g, " ").replace(/\s(?:in|with)\s.*$/i, ""));
+  return words.length ? [words[words.length - 1]] : [];
+}
+
+export function familyOf(words: readonly string[]): string | null {
   for (const [family, members] of Object.entries(FAMILIES)) {
     if (words.some((word) => members.includes(word) || members.includes(`${word}s`))) return family;
   }
@@ -134,7 +152,13 @@ export function matchIngredient(
         const words = key(candidate).split(" ").filter(Boolean);
         if (words.length === 0) return false;
         const theirsInOurs = words.every((word) => wantedWords.includes(word));
-        const oursInTheirs = wantedWords.every((word) => words.includes(word));
+        // "flour" is "all-purpose flour" and "cayenne" is "cayenne powder", but
+        // "parmesan" is not "parmesan green beans": their last word must be ours,
+        // only say what form it comes in, or name the kind it is ("Fettuccine pasta").
+        const head = words[words.length - 1];
+        const oursInTheirs =
+          wantedWords.every((word) => words.includes(word)) &&
+          (wantedWords.includes(head) || FORMS.has(head) || (familyOf([head]) !== null && familyOf([head]) === familyOf(wantedWords)));
         return theirsInOurs || oursInTheirs;
       }),
     );
@@ -142,11 +166,11 @@ export function matchIngredient(
 
   const isRejected = (name: string) =>
     rules.rejected.some((entry) => key(entry.from) === wanted && key(entry.to) === key(name));
-  const family = familyOf(wantedWords);
+  const family = familyOf(headOf(ingredient));
   if (family) {
     const suggestion = items
       .filter((item) => !item.out)
-      .find((item) => familyOf(key(item.name).split(" ")) === family && !isRejected(item.name));
+      .find((item) => familyOf(headOf(item.name)) === family && !isRejected(item.name));
     if (suggestion) return { status: "maybe", item: suggestion, suggestion: suggestion.name, onList: suggestion.buy };
   }
 

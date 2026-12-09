@@ -10,6 +10,7 @@ import { updateBlockAttributes, updateBlockBody } from "./lib/blocks";
 import { cookPlan, leftoverName } from "./lib/cook";
 import { buildDashboard } from "./lib/dashboard";
 import { storageOf, type Freshness } from "./lib/freshness";
+import { ideasFor } from "./lib/ideas";
 import { elsewhere, kitchensIn, resolveKitchen, stockOf, useSoonOf, type Kitchen, type StockEntry } from "./lib/kitchens";
 import { applyPantryOp, draftForOtherKitchen, findItem, refOf, type PantryOp } from "./lib/ops";
 import { groupBatches, normalizeName, parseItemLine, type PantryAmount, type PantryItem } from "./lib/pantry";
@@ -611,6 +612,42 @@ export default defineServer(manifest, {
         return {
           data: { kitchen: kitchen.name, today, recipes, total: ranked.length },
           message: `${ranked.length} recipe(s) with ingredient cards, ranked for ${kitchen.name}.`,
+        };
+      },
+    },
+    {
+      id: "vault.kitchen.cookWith",
+      title: "What to cook with an ingredient",
+      description:
+        "For \"what can I make with X?\": where X is in each kitchen (found loosely: \"fish fillets\" finds tilapia fillets) and how fresh, everything else the kitchen with X holds, the staples, and saved recipes that use X with what they still need. Come up with dishes from this stock yourself; offer a saved recipe only when it fits well.",
+      scope: "workspace",
+      mutates: false,
+      permissions: ["document:read"],
+      input: z.object({
+        ingredient: z.string().trim().min(1).max(200).describe("What to cook with, in the user's words: \"my fish fillets\", \"the spinach\"."),
+        kitchen: kitchenInput.describe("Kitchen name or id. Omit to use the kitchen that has the ingredient (the current one on a tie)."),
+        today: todayInput,
+      }),
+      async handler(input, context) {
+        const args = input as { ingredient: string; kitchen?: string; today?: string };
+        const documents = await loadDocuments(context);
+        const rules = rulesIn(documents);
+        const ideas = ideasFor({
+          ingredient: args.ingredient.replace(/^(?:my|the|our|some)\s+/i, ""),
+          kitchens: kitchensIn(documents),
+          recipes: recipesIn(documents),
+          rules,
+          shelfLife: rules.shelfLife,
+          today: args.today ?? todayDayKey(),
+          kitchenRef: args.kitchen ?? null,
+          current: settingsOf(context).currentKitchen,
+        });
+        const where = ideas.found.map((entry) => `${entry.kitchen}: ${entry.items.map((item) => item.name).join(", ")}`).join("; ");
+        return {
+          data: ideas,
+          message: ideas.found.length
+            ? `Found ${args.ingredient} (${where}). Stock and ${ideas.recipes.length} saved recipe(s) for ${ideas.kitchen}.`
+            : `No ${args.ingredient} in any kitchen; stock for ${ideas.kitchen ?? "no kitchen"} included.`,
         };
       },
     },
