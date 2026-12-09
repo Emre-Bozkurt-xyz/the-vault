@@ -40,6 +40,29 @@ import { wikiDocKey } from "@/lib/wiki-links";
  */
 const showDelayMs = 200;
 
+/**
+ * Where the pointer last was, so a card can tell a real move over it from the
+ * pointermove a browser fires when the card appears under a resting pointer
+ * (same position). `movementX/Y` cannot tell: synthetic moves report 0.
+ */
+let lastPointer: { x: number; y: number } | null = null;
+
+function pointerMoved(event: { clientX: number; clientY: number }) {
+  const moved = !lastPointer || lastPointer.x !== event.clientX || lastPointer.y !== event.clientY;
+  lastPointer = { x: event.clientX, y: event.clientY };
+  return moved;
+}
+
+if (typeof window !== "undefined") {
+  window.addEventListener(
+    "pointermove",
+    (event) => {
+      lastPointer = { x: event.clientX, y: event.clientY };
+    },
+    { passive: true },
+  );
+}
+
 export type TabSwitcherView = {
   hrefs: string[];
   index: number;
@@ -312,7 +335,7 @@ function TabSwitcherCard({
       // Only a real move highlights, not the card appearing under a resting
       // pointer.
       onPointerMove={(event) => {
-        if (!selected && (event.movementX !== 0 || event.movementY !== 0)) onHighlight();
+        if (pointerMoved(event) && !selected) onHighlight();
       }}
       onClick={onPick}
       className={cn(

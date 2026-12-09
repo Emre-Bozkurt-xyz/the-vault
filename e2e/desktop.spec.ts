@@ -288,7 +288,8 @@ test.describe("desktop shell", () => {
     const c = await seedDoc("forget C", "# C\n");
     await visit(page, [a, b, c]);
     // Close B from the strip while C stays active: the previous tab is now A.
-    await page.locator("[data-tab-strip] [aria-label='Close forget B']").click();
+    // Seeded titles carry the suite's "E2E " prefix.
+    await page.locator("[data-tab-strip] [aria-label$='forget B'][aria-label^='Close']").click();
     await expect(tabLink(page, "forget B")).toHaveCount(0);
     await page.keyboard.press("Control+Tab");
     await page.waitForURL(`**/docs/${a}`);
