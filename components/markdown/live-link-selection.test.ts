@@ -114,7 +114,7 @@ describe("editing over a selection around a rendered link", () => {
     });
   });
 
-  it("deleting the whole label removes the link", () => {
+  it("deleting the whole label (a selection, not Backspace) removes the link", () => {
     const state = editor(EditorSelection.range(labelFrom, labelTo));
     expect(after(state, remove(state))).toMatchObject({ doc: "Source: \n\n## Ingredients", head: from });
   });
@@ -131,6 +131,35 @@ describe("editing over a selection around a rendered link", () => {
       doc: "Source: x [sta](https://x.test/p)\n\n## Ingredients",
       head: from + 2,
     });
+  });
+
+  it("typing over exactly the link renames it, keeping its address", () => {
+    for (const [anchor, head] of [
+      [labelFrom, labelTo],
+      [from, to],
+      [to, from],
+    ]) {
+      const state = editor(EditorSelection.range(anchor, head));
+      expect(after(state, type(state, "p"))).toMatchObject({
+        doc: "Source: [p](https://x.test/p)\n\n## Ingredients",
+        head: labelFrom + 1,
+      });
+    }
+
+    // A pasted label too; a wiki link without an alias gains one.
+    const wiki = EditorState.create({
+      doc: "see [[Target]] now",
+      selection: EditorSelection.range(4, 14),
+      extensions: [liveRevealField, createLiveLinkSelectionExtension()],
+    });
+    expect(after(wiki, { ...wiki.replaceSelection("Other"), userEvent: "input.paste" })).toMatchObject({
+      doc: "see [[Target|Other]] now",
+      head: 18,
+    });
+
+    // Past the link, it is replaced like any text.
+    const wider = editor(EditorSelection.range(2, labelTo));
+    expect(after(wider, type(wider, "p")).doc).toBe("Sop\n\n## Ingredients");
   });
 
   it("leaves a link alone once its source is showing", () => {

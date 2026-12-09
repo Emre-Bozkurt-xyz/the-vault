@@ -100,6 +100,7 @@ import {
   liveRevealPoints,
   emptyLinkAt,
   renderedInlineObjectsAt,
+  settleLiveObjects,
   type LiveAssetGroupSelection,
   type LiveBlock,
 } from "@/components/markdown/live-blocks";
@@ -111,6 +112,7 @@ import {
   outsideEdgeOffset,
   rememberImageSize,
   stepAroundInlineObjects,
+  wikiLinkVisibleRange,
 } from "@/components/markdown/live-objects";
 import {
   MarkdownToolbar,
@@ -132,6 +134,7 @@ import { createBlockHandleExtension, type BlockMenuRequest } from "@/components/
 import { isBoardDocument, parseBoard } from "@/lib/board/markdown-board";
 import { htmlPasteFor, insertHtmlPaste, notePlainPasteShortcut } from "@/components/markdown/paste-html";
 import { linkSelectionWithPastedUrl } from "@/components/markdown/paste-link";
+import { createLinkPanelExtension, openLinkPanel } from "@/components/markdown/link-panel";
 import {
   bareUrlRanges,
   createLiveLinkOpenExtension,
@@ -1442,6 +1445,10 @@ export function MarkdownEditor({
         // Its Enter/Backspace bindings are registered below instead, so the
         // list behavior can be adjusted (it would otherwise run first).
         addKeymap: false,
+        // Vault's own (`linkSelectionWithPastedUrl`, in the paste handler
+        // below) links pasted URLs; this one ran first and left the caret in
+        // the new link's source.
+        pasteURLAsLink: false,
         codeLanguages: fencedCodeLanguage,
         htmlTagLanguage: html({
           matchClosingTags: false,
@@ -1475,6 +1482,14 @@ export function MarkdownEditor({
       anchorSurface.extension,
       boardFlashExtension(),
       rememberEditorSelection(documentId),
+      createLinkPanelExtension({
+        loadDocuments: async () => {
+          const fresh = await fetchWikiLinkCompletionMap(wikiLinkMapStore.get(), embedSessionToken);
+          wikiLinkMapStore.set(fresh);
+          return linkPanelDocuments(fresh);
+        },
+        documentTitle: (key) => wikiLinkMapStore.get()[wikiKeyForTarget(key)]?.label ?? null,
+      }),
       createLiveLinkOpenExtension({
         onOpen: (target, options) => void openLink(target, options),
         isUnresolved: isUnresolvedTitle,
@@ -2040,7 +2055,7 @@ export function MarkdownEditor({
     }
 
     if (format === "link") {
-      toggleLink(view);
+      editorCommandById["editor.link"](view);
       return;
     }
 
@@ -3362,7 +3377,10 @@ const editorCommandById: Record<string, (view: EditorView) => void> = {
   "editor.bold": (view) => toggleInlineFormat(view, "bold"),
   "editor.italic": (view) => toggleInlineFormat(view, "italic"),
   "editor.inlineCode": (view) => toggleInlineFormat(view, "code"),
-  "editor.link": toggleLink,
+  // The link panel; the old in-source template where it cannot open.
+  "editor.link": (view) => {
+    if (!openLinkPanel(view)) toggleLink(view);
+  },
   "editor.heading1": (view) => toggleLinePrefix(view, "# ", "heading1"),
   "editor.heading2": (view) => toggleLinePrefix(view, "## ", "heading2"),
   "editor.heading3": (view) => toggleLinePrefix(view, "### ", "heading3"),
@@ -3964,6 +3982,54 @@ class ListMarkerWidget extends WidgetType {
 
     return marker;
   }
+}
+
+/**
+ * A link whose label was emptied to be retyped (`[](url)`, `[[target|]]`,
+ * 2026-12-08): a link icon stands in for its opening syntax, so the caret
+ * inside the empty label sits visibly apart from the caret before the link.
+ */
+class EmptyLinkStartWidget extends WidgetType {
+  eq() {
+    return true;
+  }
+
+  toDOM() {
+    const icon = document.createElement("span");
+    icon.className = "vault-cm-empty-link-start";
+    icon.setAttribute("aria-hidden", "true");
+    return icon;
+  }
+}
+
+/** The empty label's placeholder. A press on it puts the caret in the label. */
+class EmptyLinkSlotWidget extends WidgetType {
+  eq() {
+    return true;
+  }
+
+  toDOM(view: EditorView) {
+    const slot = document.createElement("span");
+    slot.className = "vault-cm-empty-link-slot";
+    slot.textContent = "link text";
+    slot.addEventListener("mousedown", (event) => {
+      if (event.button !== 0 || view.state.readOnly) return;
+      event.preventDefault();
+      view.dispatch({ selection: EditorSelection.cursor(view.posAtDOM(slot)), userEvent: "select.pointer" });
+      view.focus();
+    });
+    return slot;
+  }
+}
+
+const emptyLinkStart = Decoration.replace({ widget: new EmptyLinkStartWidget() });
+const emptyLinkSlot = Decoration.widget({ widget: new EmptyLinkSlotWidget(), side: 1 });
+
+/** Hides an emptied link's syntax and draws its icon and placeholder. */
+function addEmptyLinkDecorations(ranges: RangeLike[], from: number, labelAt: number, to: number) {
+  ranges.push(emptyLinkStart.range(from, labelAt));
+  ranges.push(emptyLinkSlot.range(labelAt));
+  ranges.push(hiddenMarkdown.range(labelAt, to));
 }
 
 class HorizontalRuleWidget extends WidgetType {
@@ -5612,16 +5678,22 @@ function addWikiLinkDecorations(
       continue;
     }
 
-    const [target = "", label = ""] = match[1].split("|", 2);
-    const visibleText = label.trim() || target.trim();
-    const visibleStartInMatch = match[0].indexOf(visibleText);
+    // Mirrors `findInlineObjects` in live-objects.ts.
+    const [target = ""] = match[1].split("|", 2);
 
-    if (!visibleText || visibleStartInMatch < 0) {
+    if (target.trim() && match[1] === `${target}|`) {
+      addEmptyLinkDecorations(ranges, from, to - 2, to);
       continue;
     }
 
-    const visibleFrom = from + visibleStartInMatch;
-    const visibleTo = visibleFrom + visibleText.length;
+    const visible = wikiLinkVisibleRange(match[1]);
+
+    if (!visible) {
+      continue;
+    }
+
+    const visibleFrom = from + 2 + visible.from;
+    const visibleTo = from + 2 + visible.to;
 
     ranges.push(previewWikiLink.range(visibleFrom, visibleTo));
     ranges.push(hiddenMarkdown.range(from, visibleFrom));
@@ -5881,7 +5953,7 @@ async function applyAssetCompletion({
     view.dispatch({
       changes: { from, to, insert: text },
       selection: EditorSelection.cursor(cursor),
-      annotations: pickedCompletion.of(completion),
+      annotations: [pickedCompletion.of(completion), settleLiveObjects.of(true)],
     });
     view.focus();
   } catch (error) {
@@ -6254,9 +6326,25 @@ function createWikiCompletionApply(insertText: string, hasClosingMarker: boolean
     view.dispatch({
       changes: { from, to, insert: text },
       selection: EditorSelection.cursor(cursor),
-      annotations: pickedCompletion.of(completion),
+      annotations: [pickedCompletion.of(completion), settleLiveObjects.of(true)],
     });
   };
+}
+
+/** The documents the link panel can point at, from the `[[` completion map. */
+function linkPanelDocuments(wikiLinks: WikiLinkResolutionMap) {
+  return Object.entries(wikiLinks)
+    .filter(
+      ([key, resolution]) =>
+        isWikiCompletionDocumentKey(key) &&
+        resolution.status === "resolved" &&
+        matchesWikiResolutionCompletionQuery(key, resolution, ""),
+    )
+    .map(([key, resolution]) => ({
+      key,
+      title: resolution.label?.trim() || "Untitled document",
+      detail: wikiCompletionDocumentDetail(key, resolution),
+    }));
 }
 
 function isWikiCompletionDocumentKey(key: string) {
@@ -6463,6 +6551,25 @@ function addLinkDecorations(
     ranges.push(previewLink.range(labelStart, labelEnd));
     ranges.push(hiddenMarkdown.range(from, labelStart));
     ranges.push(hiddenMarkdown.range(labelEnd, to));
+  }
+
+  // `[](url)`: a link whose label was emptied to be retyped (not an image).
+  for (const match of text.matchAll(/(?<![![])\[]\(([^)\n]+)\)/g)) {
+    if (match.index === undefined) {
+      continue;
+    }
+
+    const from = lineFrom + match.index;
+    const to = from + match[0].length;
+
+    if (
+      hasActivePositionInRange(revealPoints, from, to) ||
+      overlapsAnyRange(from, to, protectedRanges)
+    ) {
+      continue;
+    }
+
+    addEmptyLinkDecorations(ranges, from, from + 1, to);
   }
 }
 

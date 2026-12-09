@@ -106,14 +106,16 @@ test.describe("links in Live mode", () => {
     await expect(page.locator(".cm-line", { hasText: "End with" }).first()).not.toContainText("https://");
   });
 
-  test("Ctrl+Backspace after a link removes the label's last word, then the link", async ({ page, seedDoc }) => {
+  test("Ctrl+Backspace after a link removes the label's last word, then empties it, then the link", async ({ page, seedDoc }) => {
     await openDoc(page, await seedDoc("link word backspace", DOC));
     const text = await editorText(page);
     await setCaret(page, text.indexOf(LINE) + LINE.length);
     await page.keyboard.press("Control+Backspace");
     expect(await lineWith(page, "End with")).toBe("End with [a ](https://example.com/end)");
     await expect(page.locator(".cm-line", { hasText: "End with" }).first()).not.toContainText("https://");
-    // The last word of the label takes the link with it.
+    // The last word leaves the link, empty, for a new label; then it goes.
+    await page.keyboard.press("Control+Backspace");
+    expect(await lineWith(page, "End with")).toBe("End with [](https://example.com/end)");
     await page.keyboard.press("Control+Backspace");
     expect(await lineWith(page, "End with")).toBe("End with ");
 
@@ -127,11 +129,30 @@ test.describe("links in Live mode", () => {
     await setCaret(page, (await editorText(page)).indexOf("[](") + 1);
     await page.keyboard.press("Backspace");
     expect(await lineWith(page, "Empty")).toBe("Empty  here.");
+  });
 
-    // Emptying a rendered link's label from its end takes the link too.
+  // 2026-12-08: deleting a label's last letter keeps the link, so it can be renamed.
+  test("a link's label deleted letter by letter stays a link, ready for a new label", async ({ page, seedDoc }) => {
+    await openDoc(page, await seedDoc("link retype label", DOC));
+    const line = page.locator(".cm-line", { hasText: "End with" }).first();
     await setCaret(page, (await editorText(page)).indexOf(LINE) + LINE.length);
     for (let i = 0; i < "a link".length; i += 1) await page.keyboard.press("Backspace");
-    expect(await lineWith(page, "End with")).toBe("End with ");
+    expect(await lineWith(page, "End with")).toBe("End with [](https://example.com/end)");
+    // Drawn as an empty slot, not as its source.
+    await expect(line.locator(".vault-cm-empty-link-slot")).toBeVisible();
+    await expect(line).not.toContainText("https://");
+
+    await page.keyboard.type("new name");
+    expect(await lineWith(page, "End with")).toBe("End with [new name](https://example.com/end)");
+    await expect(line.locator(".vault-cm-preview-link")).toHaveText("new name");
+    await expect(line).not.toContainText("https://");
+
+    // Emptied again and left: the empty link stays, and a click puts the caret back in it.
+    for (let i = 0; i < "new name".length; i += 1) await page.keyboard.press("Backspace");
+    await page.keyboard.press("Home");
+    await line.locator(".vault-cm-empty-link-slot").click();
+    await page.keyboard.type("back");
+    expect(await lineWith(page, "End with")).toBe("End with [back](https://example.com/end)");
   });
 
   test("an edit over part of a link's label keeps it a link; over all of it, removes the link", async ({ page, seedDoc }) => {
@@ -149,6 +170,105 @@ test.describe("links in Live mode", () => {
     expect(await selectedText(page)).toBe("d [mid link](https://example.com/mid)");
     await page.keyboard.press("Backspace");
     expect(await lineWith(page, "Mi")).toBe("Mi after.");
+  });
+
+  // 2026-12-08: typing over exactly a link's label renames the link.
+  test("typing over a selected link label renames the link", async ({ page, seedDoc }) => {
+    await openDoc(page, await seedDoc("link rename by typing", DOC));
+    await setCaret(page, (await editorText(page)).indexOf("[mid link]"));
+    for (let i = 0; i < "mid link".length; i += 1) await page.keyboard.press("Shift+ArrowRight");
+    await page.keyboard.type("renamed");
+    expect(await lineWith(page, "Mid")).toBe("Mid [renamed](https://example.com/mid) after.");
+    const line = page.locator(".cm-line", { hasText: "Mid" }).first();
+    await expect(line.locator(".vault-cm-preview-link")).toHaveText("renamed");
+    await expect(line).not.toContainText("https://");
+  });
+});
+
+/**
+ * Finishing a link (2026-12-08): however a link is completed, it shows
+ * rendered at once with the link toolbar, not as source until the caret
+ * leaves; and the Link button opens a panel instead of writing a template.
+ */
+test.describe("finishing links in Live mode", () => {
+  const tools = '[aria-label="Link tools"]';
+
+  test("typing a link's closing ) renders it", async ({ page, seedDoc }) => {
+    await openDoc(page, await seedDoc("link typed", "# Typed\n\nStart\n"));
+    await setCaret(page, (await editorText(page)).indexOf("Start") + "Start".length);
+    await page.keyboard.type(" [site](https://example.com/typed)");
+    expect(await lineWith(page, "Start")).toBe("Start [site](https://example.com/typed)");
+    const line = page.locator(".cm-line", { hasText: "Start" }).first();
+    await expect(line).not.toContainText("https://");
+    await expect(page.locator(tools)).toBeVisible();
+    await page.keyboard.type(" more");
+    expect(await lineWith(page, "Start")).toBe("Start [site](https://example.com/typed) more");
+  });
+
+  test("an accepted [[ completion renders the link", async ({ page, seedDoc }) => {
+    const target = await seedDoc("Completion target page", "# Target\n");
+    await openDoc(page, await seedDoc("link completed", "# Completed\n\nSee\n"));
+    await setCaret(page, (await editorText(page)).indexOf("See") + "See".length);
+    await page.keyboard.type(" [[Completion target");
+    await expect(page.locator(".cm-tooltip-autocomplete")).toContainText("Completion target page");
+    await page.keyboard.press("Enter");
+    expect(await lineWith(page, "See")).toBe(`See [[doc:${target}|E2E Completion target page]]`);
+    const line = page.locator(".cm-line", { hasText: "See" }).first();
+    await expect(line).not.toContainText("doc:");
+    await expect(page.locator(tools)).toBeVisible();
+  });
+
+  test("a URL pasted over words links them, rendered", async ({ page, seedDoc }) => {
+    await openDoc(page, await seedDoc("link pasted", "# Pasted\n\nRead the docs today\n"));
+    const start = (await editorText(page)).indexOf("the docs");
+    await setCaret(page, start);
+    for (let i = 0; i < "the docs".length; i += 1) await page.keyboard.press("Shift+ArrowRight");
+    await page.evaluate(() => {
+      const data = new DataTransfer();
+      data.setData("text/plain", "https://example.com/pasted");
+      document.querySelector(".cm-content")!.dispatchEvent(new ClipboardEvent("paste", { clipboardData: data, bubbles: true, cancelable: true }));
+    });
+    expect(await lineWith(page, "Read")).toBe("Read [the docs](https://example.com/pasted) today");
+    await expect(page.locator(".cm-line", { hasText: "Read" }).first()).not.toContainText("https://");
+  });
+
+  test("the link panel links selected words to a web address", async ({ page, seedDoc }) => {
+    await openDoc(page, await seedDoc("link panel url", "# Panel\n\nRead the docs today\n"));
+    const start = (await editorText(page)).indexOf("the docs");
+    await setCaret(page, start);
+    for (let i = 0; i < "the docs".length; i += 1) await page.keyboard.press("Shift+ArrowRight");
+    await page.keyboard.press("Control+Shift+K");
+    const panel = page.getByRole("dialog", { name: "Insert link" });
+    await expect(panel.getByRole("textbox").first()).toHaveValue("the docs");
+    await page.keyboard.type("example.com/panel");
+    await page.keyboard.press("Enter");
+    await expect(panel).toHaveCount(0);
+    expect(await lineWith(page, "Read")).toBe("Read [the docs](https://example.com/panel) today");
+    await expect(page.locator(".cm-line", { hasText: "Read" }).first()).not.toContainText("https://");
+    expect((await selection(page)).head).toBe(start + "[the docs](https://example.com/panel)".length);
+  });
+
+  test("the link panel finds a document by title, and edits a link", async ({ page, seedDoc }) => {
+    const target = await seedDoc("Panel target notes", "# Target\n");
+    await openDoc(page, await seedDoc("link panel doc", "# Panel\n\nSee here\n"));
+    await setCaret(page, (await editorText(page)).indexOf("See") + "See ".length);
+    await page.keyboard.press("Control+Shift+K");
+    const panel = page.getByRole("dialog", { name: "Insert link" });
+    await page.keyboard.type("my notes");
+    await page.keyboard.press("Tab");
+    await page.keyboard.type("Panel target");
+    await expect(panel.getByRole("option", { name: /Panel target notes/ })).toBeVisible();
+    await page.keyboard.press("Enter");
+    expect(await lineWith(page, "See")).toBe(`See [[doc:${target}|my notes]]here`);
+
+    // Edit link from the toolbar: change its text, keep its target.
+    await setCaret(page, (await editorText(page)).indexOf("my notes") + 2);
+    await page.locator(tools).getByRole("button", { name: "Edit link" }).click();
+    const edit = page.getByRole("dialog", { name: "Edit link" });
+    await expect(edit.getByRole("textbox").nth(1)).toHaveValue("E2E Panel target notes");
+    await edit.getByRole("textbox").first().fill("the notes");
+    await edit.getByRole("button", { name: "Save" }).click();
+    expect(await lineWith(page, "See")).toBe(`See [[doc:${target}|the notes]]here`);
   });
 });
 

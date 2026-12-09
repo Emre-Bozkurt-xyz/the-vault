@@ -34,6 +34,7 @@ import {
   type LiveImageBlock,
 } from "@/components/markdown/live-blocks";
 import type { LiveLinkTarget } from "@/components/markdown/live-link-open";
+import { isLinkPanelOpen, linkPanelChanged, openLinkPanel } from "@/components/markdown/link-panel";
 import { formatExternalImageSource } from "@/components/markdown/live-objects";
 import {
   formatAssetEmbedSource,
@@ -81,7 +82,7 @@ type ToolsTarget =
   | { kind: "link"; link: LinkTarget };
 
 function describeTarget(state: EditorState): ToolsTarget | null {
-  if (state.readOnly) return null;
+  if (state.readOnly || isLinkPanelOpen(state)) return null;
 
   const block = selectedLiveBlock(state);
   if (block) return { kind: "block", block };
@@ -99,8 +100,12 @@ function describeTarget(state: EditorState): ToolsTarget | null {
     return null;
   }
 
+  // In the label, or just past the link (where a finished link leaves the
+  // caret, 2026-12-08). Not just before it: ↑/↓ down a list of links would
+  // open a toolbar on every line.
   const offset = selection.head - target.lineFrom;
-  if (offset < target.object.labelFrom || offset > target.object.labelTo) return null;
+  const justPast = selection.head === target.to;
+  if (!justPast && (offset < target.object.labelFrom || offset > target.object.labelTo)) return null;
 
   return {
     kind: "link",
@@ -164,6 +169,7 @@ const liveObjectToolsField = StateField.define<ToolsState>({
     if (
       !transaction.docChanged &&
       !transaction.selection &&
+      !linkPanelChanged(transaction.startState, transaction.state) &&
       transaction.startState.field(liveRevealField, false) ===
         transaction.state.field(liveRevealField, false)
     ) {
@@ -462,7 +468,8 @@ function ImageTools({
 // --- links ------------------------------------------------------------------
 
 function markdownLinkParts(source: string) {
-  const match = source.match(/^\[([^\]\n]+)]\(([^)\n]+)\)$/);
+  // `*`: an emptied label (`[](url)`) still has its address to show.
+  const match = source.match(/^\[([^\]\n]*)]\(([^)\n]+)\)$/);
   if (!match) return null;
   const destination = match[2];
   const titled = destination.match(/^(\S+)(\s+"[^"\n]*")$/);
@@ -483,7 +490,6 @@ function LinkTools({
   link: LinkTarget;
   config: LiveObjectToolsConfig | null;
 }) {
-  const [editingUrl, setEditingUrl] = useState(false);
   const [copied, setCopied] = useState(false);
   const label = view.state.doc.sliceString(link.labelFrom, link.labelTo);
 
@@ -493,6 +499,10 @@ function LinkTools({
       selection: EditorSelection.cursor(view.state.selection.main.head),
     });
     view.focus();
+  };
+  // Text and target together, in the link panel.
+  const editLink = () => {
+    openLinkPanel(view);
   };
   const unlink = () => {
     view.dispatch({
@@ -530,6 +540,9 @@ function LinkTools({
         >
           <ExternalLink />
         </ToolButton>
+        <ToolButton label="Edit link" onClick={editLink}>
+          <Pencil />
+        </ToolButton>
         <Divider />
         <ToolButton label="Remove link" onClick={unlink}>
           <Unlink />
@@ -544,72 +557,46 @@ function LinkTools({
   const parts = markdownLinkParts(link.source);
   if (!parts) return null;
 
-  const setUrl = (value: string) => {
-    const url = value.trim();
-    if (!url) return;
-    const destination = `${/[\s()]/.test(url) ? `<${url}>` : url}${parts.title}`;
-    const start = link.labelTo + 2;
-    view.dispatch({
-      changes: { from: start, to: link.to - 1, insert: destination },
-      selection: view.state.selection,
-    });
-    view.focus();
-  };
-
   return (
     <div className="vault-object-tools" role="toolbar" aria-label="Link tools">
-      {editingUrl ? (
-        <TextField
-          label="Link URL"
-          initial={parts.url}
-          onSubmit={(value) => {
-            setEditingUrl(false);
-            setUrl(value);
-          }}
-          onCancel={() => setEditingUrl(false)}
-        />
-      ) : (
-        <>
-          <a
-            className="vault-object-tools-url"
-            href={parts.url}
-            title={parts.url}
-            onClick={(event) => {
-              event.preventDefault();
-              config?.onOpenLink({ kind: "url", url: parts.url }, { newTab: true });
-            }}
-          >
-            {parts.url.replace(/^https?:\/\/(www\.)?/i, "")}
-          </a>
-          <ToolButton label="Edit URL" onClick={() => setEditingUrl(true)}>
-            <Pencil />
-          </ToolButton>
-          <ToolButton
-            label="Open link"
-            onClick={() => config?.onOpenLink({ kind: "url", url: parts.url }, { newTab: true })}
-          >
-            <ExternalLink />
-          </ToolButton>
-          <ToolButton
-            label={copied ? "Copied" : "Copy URL"}
-            onClick={() => {
-              void navigator.clipboard?.writeText(parts.url).then(() => {
-                setCopied(true);
-                window.setTimeout(() => setCopied(false), 1200);
-              });
-            }}
-          >
-            {copied ? <Check /> : <Copy />}
-          </ToolButton>
-          <Divider />
-          <ToolButton label="Remove link" onClick={unlink}>
-            <Unlink />
-          </ToolButton>
-          <ToolButton label="Edit source" onClick={editSource}>
-            <Code />
-          </ToolButton>
-        </>
-      )}
+      <a
+        className="vault-object-tools-url"
+        href={parts.url}
+        title={parts.url}
+        onClick={(event) => {
+          event.preventDefault();
+          config?.onOpenLink({ kind: "url", url: parts.url }, { newTab: true });
+        }}
+      >
+        {parts.url.replace(/^https?:\/\/(www\.)?/i, "")}
+      </a>
+      <ToolButton label="Edit link" onClick={editLink}>
+        <Pencil />
+      </ToolButton>
+      <ToolButton
+        label="Open link"
+        onClick={() => config?.onOpenLink({ kind: "url", url: parts.url }, { newTab: true })}
+      >
+        <ExternalLink />
+      </ToolButton>
+      <ToolButton
+        label={copied ? "Copied" : "Copy URL"}
+        onClick={() => {
+          void navigator.clipboard?.writeText(parts.url).then(() => {
+            setCopied(true);
+            window.setTimeout(() => setCopied(false), 1200);
+          });
+        }}
+      >
+        {copied ? <Check /> : <Copy />}
+      </ToolButton>
+      <Divider />
+      <ToolButton label="Remove link" onClick={unlink}>
+        <Unlink />
+      </ToolButton>
+      <ToolButton label="Edit source" onClick={editSource}>
+        <Code />
+      </ToolButton>
     </div>
   );
 }

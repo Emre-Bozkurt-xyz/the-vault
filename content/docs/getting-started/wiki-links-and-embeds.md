@@ -69,11 +69,13 @@ To see a preview without leaving the page, point at the link:
 
 The card shows the start of the linked document, or a website's title, description and image. You can move the pointer into the card to scroll it, and it has its own **Open** link.
 
-Because a click follows the link, edit a link in Live mode with the keyboard (move the caret into it with the arrow keys) or Alt+click it: either way the link toolbar appears, with the address, **Remove link** and **Edit source**. Dragging across a link still selects text.
+Because a click follows the link, edit a link in Live mode with the keyboard (move the caret into it with the arrow keys) or Alt+click it: either way the link toolbar appears, with the address, **Edit link**, **Remove link** and **Edit source**. It also appears right after you finish a link: accepting a `[[` suggestion, pasting a web address over selected words, or typing the closing `)` shows the link as a link at once, with the caret just after it. Dragging across a link still selects text.
 
-A selection around a link holds what you see. Select part of a link's text and delete or type over it, and the link stays a link with the shorter text. Select all of its text and the whole link goes, address included. A selection that starts right after a link does not touch it.
+To add a link without typing its Markdown, select some words and press the toolbar's **Link** button or Ctrl+Shift+K. In the panel, type or paste a web address, or type a few words of a document's title and pick it from the list, then press Enter. On an existing link, the same panel (or **Edit link** in the link toolbar) changes its text or where it points.
 
-With the caret right after a link, Backspace removes the last letter of its text and Ctrl+Backspace (Option+Backspace on a Mac) the last word. When no text is left, the link is removed with its address: that also holds for a link you are editing as source once it reads `[](address)` and you press Backspace between the brackets.
+A selection around a link holds what you see. Select part of a link's text and delete or type over it, and the link stays a link with the shorter text. Select all of its text and type, and you rename the link: it keeps its address. Select all of its text and delete it, and the whole link goes, address included. A selection that starts right after a link does not touch it.
+
+With the caret right after a link, Backspace removes the last letter of its text and Ctrl+Backspace (Option+Backspace on a Mac) the last word. When no text is left the link stays, as an empty slot with a link icon, so you can type its new text straight away. Press Backspace again to remove it, address and all; that also holds for a link you are editing as source once it reads `[](address)` and you press Backspace between the brackets.
 
 A link to a document tagged `definition` previews that definition, so you can read a term without leaving the sentence. This needs the Dictionary extension enabled for writing, but the cards appear for every reader. See [[guide:dictionary]].
 

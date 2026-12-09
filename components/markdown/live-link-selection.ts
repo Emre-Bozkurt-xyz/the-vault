@@ -10,6 +10,7 @@ import { EditorView } from "@codemirror/view";
 
 import { renderedInlineObjectsAt } from "@/components/markdown/live-blocks";
 import {
+  labelRenameForSelection,
   selectedPiecesAroundInlineObjects,
   selectionAroundInlineObjects,
   type InlineObject,
@@ -35,6 +36,10 @@ import {
  * - copying, cutting or dragging takes the same pieces.
  *
  * A link whose source is showing is plain text and is left alone.
+ *
+ * Typing or pasting over a selection that is exactly one link renames it
+ * instead (2026-12-08, `labelRenameForSelection`): the text becomes its label
+ * and the link keeps its address, as in Google Docs or Notion.
  */
 
 /** The rendered objects on the lines holding the two ends, in document positions. */
@@ -97,10 +102,25 @@ function replacesSelection(transaction: Transaction) {
   );
 }
 
+/** Typing or pasting: text written over a selection, which may rename a link. */
+function writesText(transaction: Transaction) {
+  const event = transaction.annotation(Transaction.userEvent);
+  return event === "input" || (event !== undefined && /^input\.(?:type|paste)(?:\.|$)/.test(event));
+}
+
 const editsKeepHiddenSyntax = EditorState.transactionFilter.of((transaction) => {
   if (!transaction.docChanged || !replacesSelection(transaction)) {
     return transaction;
   }
+
+  // From an empty selection the edit names its own range (Backspace beside a
+  // link takes exactly a label character, or the whole label), not what a
+  // selection showed.
+  if (transaction.startState.selection.ranges.every((range) => range.empty)) {
+    return transaction;
+  }
+
+  const writing = writesText(transaction);
 
   const state = transaction.startState;
   const changes: ChangeSpec[] = [];
@@ -115,7 +135,17 @@ const editsKeepHiddenSyntax = EditorState.transactionFilter.of((transaction) => 
       return;
     }
 
-    const { pieces, caret } = selectedPiecesAroundInlineObjects(renderedObjectsAround(state, fromA, toA), fromA, toA);
+    const objects = renderedObjectsAround(state, fromA, toA);
+    const rename = writing ? labelRenameForSelection(objects, fromA, toA, inserted.toString()) : null;
+
+    if (rename) {
+      adjusted = true;
+      changes.push(rename);
+      carets.push({ at: rename.from, length: rename.insert.length });
+      return;
+    }
+
+    const { pieces, caret } = selectedPiecesAroundInlineObjects(objects, fromA, toA);
     carets.push({ at: caret, length: inserted.length });
 
     if (pieces.length === 1 && pieces[0].from === fromA && pieces[0].to === toA && caret === fromA) {

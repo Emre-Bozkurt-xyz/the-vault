@@ -10,9 +10,11 @@ import {
   paragraphBesideBlock,
   revealLiveSource,
   selectedLiveBlock,
+  settleLiveObjects,
 } from "@/components/markdown/live-blocks";
 import {
   deletionAroundInlineObjects,
+  labelRenameForSelection,
   emptyLinkAround,
   findInlineObjectAt,
   findInlineObjects,
@@ -160,7 +162,7 @@ describe("Live reveal: rendered by default, source on intent", () => {
     expect(isBlockActive(state, getMarkdownLiveBlocks(state)[0])).toBe(false);
   });
 
-  it("keeps a link rendered while its label is edited, and reveals one being written", () => {
+  it("keeps a link rendered while its label is edited, and renders one the moment it is complete", () => {
     const line = "go [here](https://x.test) now";
     let state = editor(line, 6);
     state = apply(state, {
@@ -176,15 +178,43 @@ describe("Live reveal: rendered by default, source on intent", () => {
       selection: EditorSelection.cursor(typing.doc.length + 1),
       userEvent: "input.type",
     });
-    expect(isLiveSourceRevealed(typing, 3, typing.doc.length)).toBe(true);
+    // Typing its closing `)` finishes it: rendered, caret just past it.
+    expect(isLiveSourceRevealed(typing, 3, typing.doc.length)).toBe(false);
 
-    // Typing on past it hides the syntax again.
-    typing = apply(typing, {
-      changes: { from: typing.doc.length, insert: " " },
-      selection: EditorSelection.cursor(typing.doc.length + 1),
+    // Written inside a link (its address), the source shows until the
+    // author types past the closing `)`.
+    const open = "go [here](https://x.test)";
+    let editing = editor(open, open.length - 1);
+    editing = apply(editing, {
+      changes: { from: open.length - 1, insert: "/a" },
+      selection: EditorSelection.cursor(open.length + 1),
       userEvent: "input.type",
     });
-    expect(isLiveSourceRevealed(typing, 3, typing.doc.length - 1)).toBe(false);
+    expect(isLiveSourceRevealed(editing, 3, editing.doc.length)).toBe(true);
+    editing = apply(editing, {
+      selection: EditorSelection.cursor(editing.doc.length),
+      userEvent: "input.type",
+    });
+    expect(isLiveSourceRevealed(editing, 3, editing.doc.length)).toBe(false);
+  });
+
+  it("an edit marked as settling links shows them rendered", () => {
+    // `[[` with its `]]` closed for it, then a title typed: source shows.
+    let state = editor("see [[]] now", 6);
+    state = apply(state, {
+      changes: { from: 6, insert: "Tar" },
+      selection: EditorSelection.cursor(9),
+      userEvent: "input.type",
+    });
+    expect(isLiveSourceRevealed(state, 4, 11)).toBe(true);
+    // The accepted completion.
+    state = apply(state, {
+      changes: { from: 6, to: 9, insert: "doc:1|Target" },
+      selection: EditorSelection.cursor(20),
+      annotations: settleLiveObjects.of(true),
+    });
+    expect(state.doc.toString()).toBe("see [[doc:1|Target]] now");
+    expect(isLiveSourceRevealed(state, 4, 20)).toBe(false);
   });
 
   it("deletes a block with one of its line breaks", () => {
@@ -243,7 +273,41 @@ describe("caret rules around rendered links", () => {
     expect(deletionAroundInlineObjects(objects, 35, true)).toEqual({ kind: "delete", from: 12, to: 13 });
     expect(deletionAroundInlineObjects(objects, 5, true)).toEqual({ kind: "from", offset: 4 });
     expect(deletionAroundInlineObjects(objects, 8, true)).toBeNull();
-    expect(deletionAroundInlineObjects(findInlineObjects("[x](u)"), 6, true)).toEqual({ kind: "delete", from: 0, to: 6 });
+    // The last character goes, and the link stays, empty, to be retyped.
+    expect(deletionAroundInlineObjects(findInlineObjects("[x](u)"), 6, true)).toEqual({ kind: "delete", from: 1, to: 2 });
+    expect(deletionAroundInlineObjects(findInlineObjects("[[t|x]]"), 7, true)).toEqual({ kind: "delete", from: 4, to: 5 });
+    // A wiki link's target is no label to retype: its last character takes the link.
+    expect(deletionAroundInlineObjects(findInlineObjects("[[x]]"), 5, true)).toEqual({ kind: "delete", from: 0, to: 5 });
+  });
+
+  it("a link with an empty label is a slot: one stop, deleted whole", () => {
+    const empty = findInlineObjects("go [](u) now"); // 3..8, slot at 4
+    expect(empty).toEqual([{ kind: "link", from: 3, to: 8, labelFrom: 4, labelTo: 4 }]);
+    expect(findInlineObjects("go [[t|]] now")).toEqual([
+      { kind: "wikiLink", from: 3, to: 9, labelFrom: 7, labelTo: 7, aliased: true },
+    ]);
+    expect(findInlineObjects("![](u)")).toEqual([]);
+
+    expect(stepAroundInlineObjects(empty, 3, true)).toBe(4);
+    expect(stepAroundInlineObjects(empty, 4, true)).toBe(8);
+    expect(stepAroundInlineObjects(empty, 8, false)).toBe(4);
+    expect(stepAroundInlineObjects(empty, 4, false)).toBe(3);
+    // A click in the slot stays there.
+    expect(outsideEdgeOffset(empty, 4)).toBeNull();
+
+    for (const backward of [true, false]) {
+      expect(deletionAroundInlineObjects(empty, 4, backward)).toEqual({ kind: "delete", from: 3, to: 8 });
+      expect(wordDeletionAroundInlineObjects(empty, "go [](u) now", 4, backward)).toEqual({ from: 3, to: 8 });
+    }
+    expect(deletionAroundInlineObjects(empty, 8, true)).toEqual({ kind: "delete", from: 3, to: 8 });
+    expect(deletionAroundInlineObjects(empty, 3, false)).toEqual({ kind: "delete", from: 3, to: 8 });
+  });
+
+  it("a wiki alias's position is found after the bar, even when it repeats the target", () => {
+    expect(findInlineObjects("[[note|note]]")).toEqual([
+      { kind: "wikiLink", from: 0, to: 13, labelFrom: 7, labelTo: 11, aliased: true },
+    ]);
+    expect(findInlineObjects("[[ spaced ]]")).toEqual([{ kind: "wikiLink", from: 0, to: 12, labelFrom: 3, labelTo: 9 }]);
   });
 
   it("Ctrl+Backspace after a link removes the label's last word, Ctrl+Delete before it the first", () => {
@@ -256,10 +320,29 @@ describe("caret rules around rendered links", () => {
     expect(wordDeletionAroundInlineObjects(objects, text, 35, false)).toBeNull();
   });
 
-  it("a word deletion that would empty the label removes the link", () => {
-    const one = "go [here](u) now"; // 3..12
-    expect(wordDeletionAroundInlineObjects(findInlineObjects(one), one, 12, true)).toEqual({ from: 3, to: 12 });
-    expect(wordDeletionAroundInlineObjects(findInlineObjects(one), one, 3, false)).toEqual({ from: 3, to: 12 });
+  it("a word deletion that empties the label keeps the link, empty", () => {
+    const one = "go [here](u) now"; // 3..12, label 4..8
+    expect(wordDeletionAroundInlineObjects(findInlineObjects(one), one, 12, true)).toEqual({ from: 4, to: 8 });
+    expect(wordDeletionAroundInlineObjects(findInlineObjects(one), one, 3, false)).toEqual({ from: 4, to: 8 });
+    // A wiki link's target goes with its link.
+    const wiki = "go [[here]] now"; // 3..11
+    expect(wordDeletionAroundInlineObjects(findInlineObjects(wiki), wiki, 11, true)).toEqual({ from: 3, to: 11 });
+  });
+
+  it("typing over exactly one link renames it", () => {
+    const line = "go [here](u) [[Target]] [[doc:1|Title]] now";
+    const objects = findInlineObjects(line); // 3..12 (4..8), 13..23 (15..21), 24..39 (32..37)
+    expect(labelRenameForSelection(objects, 3, 12, "there")).toEqual({ from: 4, to: 8, insert: "there" });
+    expect(labelRenameForSelection(objects, 4, 8, "there")).toEqual({ from: 4, to: 8, insert: "there" });
+    // A wiki link without an alias gains one, so its target stays.
+    expect(labelRenameForSelection(objects, 13, 23, "X")).toEqual({ from: 21, to: 21, insert: "|X" });
+    expect(labelRenameForSelection(objects, 24, 39, "Y")).toEqual({ from: 32, to: 37, insert: "Y" });
+    // More than the link, a line break or a bracket: not a rename.
+    expect(labelRenameForSelection(objects, 2, 12, "x")).toBeNull();
+    expect(labelRenameForSelection(objects, 3, 12, "a\nb")).toBeNull();
+    expect(labelRenameForSelection(objects, 3, 12, "a]b")).toBeNull();
+    expect(labelRenameForSelection(objects, 24, 39, "a|b")).toBeNull();
+    expect(labelRenameForSelection(objects, 3, 12, "")).toBeNull();
   });
 
   it("a word deletion takes trailing spaces and stops at punctuation, as in plain text", () => {

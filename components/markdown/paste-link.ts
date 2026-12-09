@@ -1,5 +1,7 @@
 import type { EditorView } from "@codemirror/view";
 
+import { settleLiveObjects } from "@/components/markdown/live-blocks";
+
 const urlPattern = /^(https?:\/\/|mailto:)[^\s<>]+$/i;
 
 /**
@@ -31,6 +33,8 @@ export function linkSelectionWithPastedUrl(view: EditorView, pasted: string): bo
     changes: { from: main.from, to: main.to, insert },
     selection: { anchor: main.from + insert.length },
     userEvent: "input.paste",
+    // The new link shows rendered at once, not as the source just pasted.
+    annotations: settleLiveObjects.of(true),
     scrollIntoView: true,
   });
   return true;

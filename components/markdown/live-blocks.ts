@@ -1,5 +1,6 @@
 import { syntaxTree } from "@codemirror/language";
 import {
+  Annotation,
   type ChangeSet,
   EditorSelection,
   Prec,
@@ -416,6 +417,13 @@ export function getLiveBlockLineNumbers(state: EditorState): ReadonlySet<number>
 /** Show the source of the object containing this document position. */
 export const revealLiveSource = StateEffect.define<number>();
 
+/**
+ * On an edit that finishes links (an accepted `[[` completion, a URL pasted
+ * over words, the link panel): show the links it touched rendered, with no
+ * source left showing from the typing that led up to it (2026-12-08).
+ */
+export const settleLiveObjects = Annotation.define<true>();
+
 export type LiveObjectAt =
   | { kind: "block"; from: number; to: number; block: LiveBlock }
   | {
@@ -552,6 +560,52 @@ function isLabelEdit(transaction: Transaction, after: LiveObjectAt) {
   );
 }
 
+/**
+ * The links an edit finished, which show rendered even though the caret is
+ * still on them: the ones a `settleLiveObjects` edit touched, or the link whose
+ * closing `)` or `]]` the author just typed (or typed over), leaving the caret
+ * just past it. Its source showed while it was being written; once it is
+ * complete it renders, with the link toolbar under it.
+ */
+function settledLinks(transaction: Transaction): Array<{ from: number; to: number }> {
+  const state = transaction.state;
+  const links: Array<{ from: number; to: number }> = [];
+  const addLinkAt = (position: number) => {
+    const target = liveObjectAt(state, position);
+    if (target?.kind === "inline" && target.object.kind !== "image" && !links.some((link) => link.from === target.from)) {
+      links.push({ from: target.from, to: target.to });
+    }
+  };
+
+  if (transaction.annotation(settleLiveObjects)) {
+    transaction.changes.iterChangedRanges((_fromA, _toA, fromB, toB) => {
+      addLinkAt(fromB);
+      if (toB !== fromB) addLinkAt(toB);
+    });
+    return links;
+  }
+
+  const selection = state.selection.main;
+
+  if (!transaction.isUserEvent("input") || !selection.empty || state.selection.ranges.length > 1) {
+    return links;
+  }
+
+  const target = liveObjectAt(state, selection.head);
+
+  if (target?.kind !== "inline" || target.object.kind === "image" || selection.head !== target.to) {
+    return links;
+  }
+
+  const before = transaction.changes.mapPos(transaction.startState.selection.main.head, -1);
+
+  if (before > target.from && before < target.to) {
+    links.push({ from: target.from, to: target.to });
+  }
+
+  return links;
+}
+
 export const liveRevealField = StateField.define<readonly number[]>({
   create: () => [],
   update(points, transaction) {
@@ -581,6 +635,14 @@ export const liveRevealField = StateField.define<readonly number[]>({
       if (edited && editTouchesInside(transaction, edited) && !isLabelEdit(transaction, edited)) {
         next.push(head);
       }
+    }
+
+    const settled = settledLinks(transaction);
+
+    if (settled.length) {
+      const remaining = next.filter((point) => !settled.some((link) => point >= link.from && point <= link.to));
+      next.length = 0;
+      next.push(...remaining);
     }
 
     for (const range of state.selection.ranges) {

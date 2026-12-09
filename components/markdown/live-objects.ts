@@ -29,12 +29,24 @@ export type InlineObject = {
   to: number;
   labelFrom: number;
   labelTo: number;
+  /** A wiki link with an alias (`[[target|label]]`): its label is not its target. */
+  aliased?: boolean;
 };
+
+/**
+ * Whether the object's label can be emptied and the link kept: a Markdown
+ * link's or a wiki alias, not a wiki link's target (an empty one is no link).
+ */
+export function keepsEmptyLabel(object: InlineObject) {
+  return object.kind === "link" || (object.kind === "wikiLink" && object.aliased === true);
+}
 
 // Mirrors the Live preview pass in MarkdownEditor (`addLinkDecorations`,
 // `addWikiLinkDecorations`, `addWikiImageDecorations`): an object is found here
 // exactly when that pass would hide its syntax.
 const markdownLinkPattern = /\[([^\]\n]+)]\(([^)\n]+)\)/g;
+// A link whose label was deleted to be retyped (`[](url)`), not an image.
+const emptyMarkdownLinkPattern = /(?<![![])\[]\(([^)\n]+)\)/g;
 const wikiLinkPattern = /(?<!!)\[\[([^\]\n]+)\]\]/g;
 const wikiImagePattern = /!\[\[([^\]\n]+)\]\]/g;
 const inlineCodePattern = /`([^`\n]+)`/g;
@@ -75,25 +87,56 @@ export function findInlineObjects(text: string): InlineObject[] {
     objects.push({ kind: "link", from, to, labelFrom: from + 1, labelTo: from + 1 + match[1].length });
   }
 
+  for (const match of text.matchAll(emptyMarkdownLinkPattern)) {
+    if (match.index === undefined) continue;
+    const from = match.index;
+    const to = from + match[0].length;
+    if (overlapsCode(from, to)) continue;
+    objects.push({ kind: "link", from, to, labelFrom: from + 1, labelTo: from + 1 });
+  }
+
   for (const match of text.matchAll(wikiLinkPattern)) {
     if (match.index === undefined) continue;
     const from = match.index;
     const to = from + match[0].length;
     if (overlapsCode(from, to)) continue;
-    const [target = "", label = ""] = match[1].split("|", 2);
-    const visible = label.trim() || target.trim();
-    const visibleStart = visible ? match[0].indexOf(visible) : -1;
-    if (visibleStart < 0) continue;
+    const [target = ""] = match[1].split("|", 2);
+    if (target.trim() && match[1] === `${target}|`) {
+      // `[[target|]]`: an alias emptied to be retyped, an empty slot before `]]`.
+      objects.push({ kind: "wikiLink", from, to, labelFrom: to - 2, labelTo: to - 2, aliased: true });
+      continue;
+    }
+    const visible = wikiLinkVisibleRange(match[1]);
+    if (!visible) continue;
     objects.push({
       kind: "wikiLink",
       from,
       to,
-      labelFrom: from + visibleStart,
-      labelTo: from + visibleStart + visible.length,
+      labelFrom: from + 2 + visible.from,
+      labelTo: from + 2 + visible.to,
+      ...(visible.aliased ? { aliased: true } : {}),
     });
   }
 
   return objects.sort((a, b) => a.from - b.from);
+}
+
+/**
+ * Where a wiki link's visible text lies in its body (the text between `[[`
+ * and `]]`): the alias when it has one, else the target, trimmed. Null when
+ * there is nothing to show. An emptied alias (`target|`) is handled by the
+ * caller as an empty slot.
+ */
+export function wikiLinkVisibleRange(body: string): { from: number; to: number; aliased: boolean } | null {
+  const bar = body.indexOf("|");
+  const aliased = bar >= 0 && body.slice(bar + 1).trim() !== "";
+  const start = aliased ? bar + 1 : 0;
+  const end = aliased ? body.length : bar >= 0 ? bar : body.length;
+  const part = body.slice(start, end);
+  const trimmed = part.trim();
+  if (!trimmed) return null;
+  const from = start + (part.length - part.trimStart().length);
+  return { from, to: from + trimmed.length, aliased };
 }
 
 /** The inline object whose span contains `offset` (inclusive of both ends). */
@@ -148,6 +191,16 @@ export function stepAroundInlineObjects(objects: readonly InlineObject[], offset
       continue;
     }
 
+    if (labelFrom === labelTo) {
+      // An empty label is one stop, like a one-character label: the slot.
+      if (forward) {
+        if (offset < from || offset >= to) continue;
+        return offset < labelFrom ? labelFrom : to;
+      }
+      if (offset <= from || offset > to) continue;
+      return offset > labelTo ? labelTo : from;
+    }
+
     if (forward) {
       if (offset < from || offset >= to) continue;
       if (offset < labelFrom) return labelFrom + 1 >= labelTo ? to : labelFrom + 1;
@@ -175,6 +228,8 @@ export function outsideEdgeOffset(objects: readonly InlineObject[], offset: numb
       if (offset > object.from && offset < object.to) return object.to;
       continue;
     }
+    // An empty label's slot is where its new label is typed.
+    if (object.labelFrom === object.labelTo && offset === object.labelFrom) return null;
     if (offset >= object.labelTo && offset < object.to) return object.to;
     if (offset > object.from && offset <= object.labelFrom) return object.from;
   }
@@ -190,8 +245,11 @@ export type InlineDeletion =
 /**
  * What Backspace (`backward`) or Delete does at `offset` beside a rendered
  * object, or null for the ordinary deletion. Backspace just after a link
- * removes the label's last character (the whole link when it is the last one),
- * never the hidden `)`; an image goes as one unit.
+ * removes the label's last character, never the hidden `)`; an image goes as
+ * one unit. Removing a label's last character keeps the link, empty, so the
+ * author can type a new label (2026-12-08); a link with an empty label goes
+ * whole. A wiki link without an alias shows its target, and an empty target
+ * is no link, so its last character takes the link with it.
  */
 export function deletionAroundInlineObjects(
   objects: readonly InlineObject[],
@@ -208,7 +266,11 @@ export function deletionAroundInlineObjects(
       continue;
     }
 
-    const single = labelTo - labelFrom <= 1;
+    // In an empty label's slot, either key takes the link.
+    if (labelFrom === labelTo && offset === labelFrom) return { kind: "delete", from, to };
+
+    // Whether this deletion takes the link whole rather than one character.
+    const single = labelTo === labelFrom || (labelTo - labelFrom === 1 && !keepsEmptyLabel(object));
 
     if (backward) {
       if (offset > labelTo && offset <= to) {
@@ -235,8 +297,9 @@ const wordCharacter = /[\p{L}\p{N}_]/u;
  * What Ctrl+Backspace (`backward`) or Ctrl+Delete removes beside a rendered
  * link, or null for the ordinary deletion: the last (or first) word of its
  * label, with the spaces between that word and the caret, as a word deletion
- * in plain text does. The whole link goes when that is the whole label; an
- * image goes as one unit.
+ * in plain text does. When that is the whole label the link stays, empty
+ * (as with Backspace, `deletionAroundInlineObjects`); an empty link, or a wiki
+ * link's last word of target, goes whole. An image goes as one unit.
  */
 export function wordDeletionAroundInlineObjects(
   objects: readonly InlineObject[],
@@ -252,7 +315,9 @@ export function wordDeletionAroundInlineObjects(
       continue;
     }
 
+    if (labelFrom === labelTo && offset === labelFrom) return { from, to };
     if (backward ? !(offset > labelTo && offset <= to) : !(offset >= from && offset < labelFrom)) continue;
+    if (labelFrom === labelTo) return { from, to };
 
     const step = backward ? -1 : 1;
     const at = (edge: number) => text[backward ? edge - 1 : edge] ?? "";
@@ -263,11 +328,44 @@ export function wordDeletionAroundInlineObjects(
     const word = wordCharacter.test(at(edge));
     while (inLabel() && !/\s/.test(at(edge)) && wordCharacter.test(at(edge)) === word) edge += step;
 
-    if (!inLabel()) return { from, to };
+    if (!inLabel()) return keepsEmptyLabel(object) ? { from: labelFrom, to: labelTo } : { from, to };
     return backward ? { from: edge, to: labelTo } : { from: labelFrom, to: edge };
   }
 
   return null;
+}
+
+/**
+ * Typing (or pasting) over a selection that holds exactly one link, its whole
+ * label and nothing else, renames it (2026-12-08): the text becomes the label
+ * and the link keeps its address. A wiki link without an alias gains one, so
+ * its target stays. Returns the change, or null when this is not a rename (the
+ * selection reaches past the link, or the text could not be a label).
+ * Offsets share the objects' coordinates.
+ */
+export function labelRenameForSelection(
+  objects: readonly InlineObject[],
+  from: number,
+  to: number,
+  inserted: string,
+): { from: number; to: number; insert: string } | null {
+  if (!inserted || /[\n[\]]/.test(inserted)) return null;
+
+  const object = objects.find(
+    (candidate) =>
+      candidate.kind !== "image" &&
+      ((from === candidate.from && to === candidate.to) ||
+        (from === candidate.labelFrom && to === candidate.labelTo && from < to)),
+  );
+
+  if (!object) return null;
+
+  if (object.kind === "wikiLink" && !object.aliased) {
+    return inserted.includes("|") ? null : { from: object.to - 2, to: object.to - 2, insert: `|${inserted}` };
+  }
+
+  if (object.kind === "wikiLink" && inserted.includes("|")) return null;
+  return { from: object.labelFrom, to: object.labelTo, insert: inserted };
 }
 
 /**

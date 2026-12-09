@@ -1583,6 +1583,100 @@
   }
   .vault-object-tools-field input:focus { border-color: var(--ring); }
 
+  /* The link panel (`link-panel.tsx`): text, where it goes, and documents
+     matching what is typed there. */
+  .vault-link-panel {
+    display: grid;
+    gap: 0.35rem;
+    width: min(24rem, calc(100vw - 1.5rem));
+    padding: 0.55rem;
+    font-size: 0.8rem;
+  }
+  .vault-link-panel-row {
+    display: grid;
+    grid-template-columns: 2.6rem 1fr;
+    align-items: center;
+    gap: 0.4rem;
+  }
+  .vault-link-panel-row > span {
+    color: var(--muted-foreground);
+    font-size: 0.72rem;
+    font-weight: 500;
+  }
+  .vault-link-panel-row input {
+    min-width: 0;
+    height: 1.85rem;
+    padding: 0 0.5rem;
+    border: 1px solid color-mix(in oklab, var(--border) 85%, transparent);
+    border-radius: 0.375rem;
+    background: var(--background);
+    color: var(--foreground);
+    outline: none;
+  }
+  .vault-link-panel-row input:focus { border-color: var(--ring); }
+  .vault-link-panel-suggestions {
+    display: grid;
+    margin-left: 3rem;
+    padding: 0.15rem;
+    border: 1px solid color-mix(in oklab, var(--border) 85%, transparent);
+    border-radius: 0.375rem;
+  }
+  .vault-link-panel-suggestions li {
+    display: flex;
+    align-items: center;
+    gap: 0.4rem;
+    min-width: 0;
+    padding: 0.3rem 0.4rem;
+    border-radius: 0.3rem;
+    cursor: pointer;
+  }
+  .vault-link-panel-suggestions li[aria-selected="true"] { background: var(--muted); }
+  .vault-link-panel-suggestions svg {
+    flex: none;
+    width: 0.9rem;
+    height: 0.9rem;
+    color: var(--muted-foreground);
+  }
+  .vault-link-panel-title {
+    flex: 1;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .vault-link-panel-detail {
+    flex: none;
+    color: var(--muted-foreground);
+    font-size: 0.7rem;
+  }
+  .vault-link-panel-problem {
+    margin: 0 0 0 3rem;
+    color: var(--destructive);
+    font-size: 0.72rem;
+  }
+  .vault-link-panel-actions {
+    display: flex;
+    align-items: center;
+    gap: 0.25rem;
+    padding-top: 0.1rem;
+  }
+  .vault-link-panel-actions .vault-object-tool-text {
+    display: inline-flex;
+    gap: 0.3rem;
+    width: auto;
+  }
+  .vault-link-panel-spacer { flex: 1; }
+  .vault-link-panel-apply {
+    height: 1.75rem;
+    padding: 0 0.75rem;
+    border-radius: 0.375rem;
+    background: var(--primary);
+    color: var(--primary-foreground);
+    font-size: 0.75rem;
+    font-weight: 600;
+  }
+  .vault-link-panel-apply:hover { opacity: 0.9; }
+  .vault-link-panel-apply:focus-visible { outline: 2px solid var(--ring); outline-offset: 1px; }
+
   /* A native select, restyled: same font as the rest of the toolbar (the
      options used to fall back to the platform serif), no box, a drawn caret. */
   .vault-code-language-select {
@@ -5410,6 +5504,30 @@
     font-weight: 500;
     text-decoration: underline;
     text-underline-offset: 0.2rem;
+  }
+
+  /* A link whose label was emptied to be retyped: a link icon, then a
+     placeholder the caret sits before (`EmptyLinkSlotWidget`). */
+  .vault-markdown-editor-live .cm-content .vault-cm-empty-link-start {
+    display: inline-block;
+    width: 0.85em;
+    height: 0.85em;
+    margin-inline: 0.05em 0.15em;
+    vertical-align: -0.08em;
+    background-color: var(--muted-foreground);
+    -webkit-mask: var(--vault-link-icon) center / contain no-repeat;
+    mask: var(--vault-link-icon) center / contain no-repeat;
+    --vault-link-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M9 17H7A5 5 0 0 1 7 7h2'/%3E%3Cpath d='M15 7h2a5 5 0 1 1 0 10h-2'/%3E%3Cline x1='8' x2='16' y1='12' y2='12'/%3E%3C/svg%3E");
+  }
+
+  .vault-markdown-editor-live .cm-content .vault-cm-empty-link-slot {
+    color: var(--muted-foreground);
+    font-weight: 500;
+    text-decoration: underline dashed;
+    text-decoration-color: color-mix(in oklab, var(--muted-foreground) 60%, transparent);
+    text-underline-offset: 0.2rem;
+    cursor: text;
+    user-select: none;
   }
 
   .vault-markdown-editor-live .cm-content .vault-cm-math-inline-preview {

@@ -27,9 +27,13 @@ link to nothing creates the document, the preview card opens only with
 Ctrl held, and a web card stays open when its picture loads and it moves to
 the link's other side; selections around a link: a drag from a link's end to
 the next line then Backspace keeps the link, typing over part of a label keeps
-it a link, deleting a whole label removes it, Ctrl+Backspace after a link
-removes the label's last word, and Backspace inside `[](url)` removes it
-whole; `live-links.phone.spec.ts`: a tap opens a link in a line and in a
+it a link, deleting a whole label removes it, typing over a whole label
+renames it, Ctrl+Backspace after a link removes the label's last word, then
+empties it, Backspace inside `[](url)` removes it whole, and a label deleted
+letter by letter stays an empty slot to retype; finishing links, 2026-12-08:
+a typed closing `)`, an accepted `[[` completion and a URL pasted over words
+render at once, and the link panel links words to an address, finds a
+document by title and edits a link; `live-links.phone.spec.ts`: a tap opens a link in a line and in a
 table, a tap beside it selects the table), block handle and slash menu, rendered
 table/callout clicks, typing and phone-keyboard composition, tab scroll/caret
 memory, early typing across the collab swap, and the board (quick add, filter,
