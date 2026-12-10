@@ -27,11 +27,18 @@ import {
   multiply,
   negate,
   percent,
-  power,
   roundTo,
   subtract,
   type Decimal,
 } from "./decimal";
+import {
+  exponentialOf,
+  logarithm,
+  naturalLog,
+  power,
+  squareRoot,
+  type MathOutcome,
+} from "./elementary";
 import { currencyMinorUnits } from "@/lib/extension-api/fx";
 import type { FxConversion } from "./fx";
 import { parse, type CalcNode } from "./parser";
@@ -61,10 +68,43 @@ const FUNCTION_ARITY: Record<string, { min: number; max: number }> = {
   max: { min: 1, max: Infinity },
   round: { min: 1, max: 2 },
   abs: { min: 1, max: 1 },
+  sqrt: { min: 1, max: 1 },
+  ln: { min: 1, max: 1 },
+  exp: { min: 1, max: 1 },
+  log: { min: 1, max: 2 },
 };
+
+/** What each operation says when its result is not a real number. */
+const DOMAIN_MESSAGES = {
+  "^": "A negative number to this fractional power has no real value.",
+  sqrt: "sqrt needs a number that is not negative.",
+  ln: "ln needs a number above zero.",
+  exp: "exp has no real value here.",
+  log: "log needs a number above zero, and a base above zero other than 1.",
+} as const;
 
 function money(amount: Decimal, currency: string | null): CalcValue {
   return { amount, currency };
+}
+
+/** A plain-number result from `elementary.ts`, or its failure as a calc error. */
+function fromMath(
+  outcome: MathOutcome,
+  operation: keyof typeof DOMAIN_MESSAGES,
+  position: number,
+): CalcOutcome<CalcValue> {
+  if (outcome.ok) {
+    return ok(money(outcome.value, null));
+  }
+
+  switch (outcome.reason) {
+    case "domain":
+      return fail("domain", DOMAIN_MESSAGES[operation], position);
+    case "too-large":
+      return fail("limit-exceeded", "Result is too large.", position);
+    case "divide-by-zero":
+      return fail("divide-by-zero", "Division by zero.", position);
+  }
 }
 
 /**
@@ -349,32 +389,7 @@ function evaluateBinary(
         );
       }
 
-      if (!isInteger(b.amount)) {
-        return fail(
-          "bad-call",
-          "Exponent must be a whole number.",
-          node.position,
-        );
-      }
-
-      const exponent = decimalToNumber(b.amount);
-      const magnitude = power(a.amount, Math.abs(exponent));
-
-      if (!magnitude) {
-        return fail("limit-exceeded", "Result is too large.", node.position);
-      }
-
-      if (exponent >= 0) {
-        return ok(money(magnitude, null));
-      }
-
-      const reciprocal = divide({ mantissa: 1n, scale: 0 }, magnitude);
-
-      if (!reciprocal) {
-        return fail("divide-by-zero", "Division by zero.", node.position);
-      }
-
-      return ok(money(reciprocal, null));
+      return fromMath(power(a.amount, b.amount), "^", node.position);
     }
   }
 }
@@ -444,6 +459,34 @@ function evaluateCall(
 
     case "abs":
       return ok(money(absolute(values[0].amount), values[0].currency));
+
+    case "sqrt":
+    case "ln":
+    case "exp":
+    case "log": {
+      // A root or logarithm of money has no unit calc can express.
+      const priced = values.find((argument) => argument.currency !== null);
+
+      if (priced) {
+        return fail(
+          "unit-mismatch",
+          `"${node.name}" takes plain numbers, not ${priced.currency}.`,
+          node.position,
+        );
+      }
+
+      const [x, base] = values.map((argument) => argument.amount);
+      const outcome =
+        node.name === "sqrt"
+          ? squareRoot(x)
+          : node.name === "ln"
+            ? naturalLog(x)
+            : node.name === "exp"
+              ? exponentialOf(x)
+              : logarithm(x, base);
+
+      return fromMath(outcome, node.name, node.position);
+    }
 
     case "round": {
       const target = values[0];

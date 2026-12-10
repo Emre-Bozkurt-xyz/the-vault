@@ -9,7 +9,6 @@ import {
   divide,
   exceedsMagnitudeLimit,
   multiply,
-  power,
   roundTo,
   subtract,
   type Decimal,
@@ -124,26 +123,6 @@ describe("roundTo", () => {
   it("does not pad when asked for more places than it has", () => {
     // Padding is a display concern; the value itself stays normalized.
     expect(str(roundTo(d("1.5"), 4))).toBe("1.5");
-  });
-});
-
-describe("power", () => {
-  it("raises to a non-negative integer power", () => {
-    expect(str(power(d("2"), 10))).toBe("1024");
-    expect(str(power(d("1.1"), 2))).toBe("1.21");
-  });
-
-  it("treats anything to the zero as one", () => {
-    expect(str(power(d("1200.55"), 0))).toBe("1");
-  });
-
-  it("refuses a fractional or negative exponent", () => {
-    expect(power(d("2"), 0.5)).toBeNull();
-    expect(power(d("2"), -1)).toBeNull();
-  });
-
-  it("bails out instead of allocating an unbounded bigint", () => {
-    expect(power(d("9"), 999_999)).toBeNull();
   });
 });
 

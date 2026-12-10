@@ -42,9 +42,11 @@ import { locateCalcOccurrences } from "./live";
  * a new operand is offered after a finished one (`rent CAD`, `1200 CAD rent`).
  * Operators themselves are single characters with nothing to complete.
  *
- * After a finished operand with no word started, the menu stays shut unless
- * asked for (Ctrl+Space): typing a space after `rent` is how every `rent + …`
- * begins, and popping `in`/`to` open there would be noise.
+ * Wherever the cursor is, the menu stays shut until a word is started, unless
+ * asked for (Ctrl+Space). Digits are not a word: typing `1200` or `total = `
+ * opens nothing, and the currencies appear once a letter follows the amount.
+ * A list popping open at every operand boundary was noise while writing
+ * numbers.
  *
  * ## Scope is positional, like the evaluator's
  *
@@ -78,6 +80,10 @@ const CALC_FUNCTIONS: Array<{ name: string; signature: string }> = [
   { name: "max", signature: "max(a, b, …)" },
   { name: "abs", signature: "abs(x)" },
   { name: "round", signature: "round(x, places?)" },
+  { name: "sqrt", signature: "sqrt(x)" },
+  { name: "ln", signature: "ln(x)" },
+  { name: "exp", signature: "exp(x)" },
+  { name: "log", signature: "log(x, base?)" },
 ];
 
 type CalcCursorContext = {
@@ -212,12 +218,15 @@ export function createCalcCompletionSource(
       return null;
     }
 
+    // Nothing opens until a word is started: typing `1200` or `total = ` must
+    // not pop a list the author did not ask for. Ctrl+Space still opens it.
+    if (cursor.token === "" && !context.explicit) {
+      return null;
+    }
+
     const expected = expectationAfter(cursor.before);
 
-    if (
-      expected === null ||
-      (expected === "operator" && cursor.token === "" && !context.explicit)
-    ) {
+    if (expected === null) {
       return null;
     }
 

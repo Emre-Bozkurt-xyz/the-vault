@@ -29,6 +29,9 @@ function completeAt(
   return source(new CompletionContext(state, pos, explicit)) as CompletionResult | null;
 }
 
+/** Ctrl+Space: the menu was asked for rather than opened by typing. */
+const ASKED = { explicit: true };
+
 const labels = (result: CompletionResult | null) =>
   (result?.options ?? []).map((option) => option.label);
 
@@ -85,13 +88,13 @@ describe("names in scope", () => {
   ].join("\n");
 
   it("offers names bound above the statement being edited", () => {
-    expect(labels(completeAt(doc))).toEqual(
+    expect(labels(completeAt(doc, ASKED))).toEqual(
       expect.arrayContaining(["rent", "domains"]),
     );
   });
 
   it("shows what each name is worth as the hint", () => {
-    expect(detailFor(completeAt(doc), "rent")).toBe("CA$1,200.00");
+    expect(detailFor(completeAt(doc, ASKED), "rent")).toBe("CA$1,200.00");
   });
 
   /**
@@ -108,8 +111,8 @@ describe("names in scope", () => {
       ":::",
     ].join("\n");
 
-    expect(labels(completeAt(withLater))).toContain("rent");
-    expect(labels(completeAt(withLater))).not.toContain("tax");
+    expect(labels(completeAt(withLater, ASKED))).toContain("rent");
+    expect(labels(completeAt(withLater, ASKED))).not.toContain("tax");
   });
 
   it("does not offer the name being defined on the current line", () => {
@@ -132,8 +135,8 @@ describe("names in scope", () => {
       ":::",
     ].join("\n");
 
-    expect(labels(completeAt(broken))).toContain("rent");
-    expect(labels(completeAt(broken))).not.toContain("broken");
+    expect(labels(completeAt(broken, ASKED))).toContain("rent");
+    expect(labels(completeAt(broken, ASKED))).not.toContain("broken");
   });
 
   it("sees names bound by a block above an inline occurrence", () => {
@@ -149,7 +152,7 @@ describe("names in scope", () => {
   });
 
   it("ranks names above currencies and functions", () => {
-    const result = completeAt(doc);
+    const result = completeAt(doc, ASKED);
     const rent = result?.options.find((option) => option.label === "rent");
     const sum = result?.options.find((option) => option.label === "sum");
 
@@ -178,20 +181,20 @@ describe("only what the grammar accepts at the cursor", () => {
       ["inside a call, after `,`", "total = sum(rent, ‸"],
       ["after a unary minus", "total = -‸"],
     ])("offers names and functions %s", (_where, statement) => {
-      const result = inBlock(statement);
+      const result = inBlock(statement, ASKED);
       expect(labels(result)).toEqual(expect.arrayContaining(["rent", "sum"]));
     });
 
     it("offers no currencies, even for an uppercase word", () => {
       // `5 * CAD` does not parse — a code needs an amount in front of it.
       expect(labels(inBlock("fee = 5 * CA‸"))).not.toContain("CAD");
-      expect(labels(inBlock("total = ‸"))).not.toContain("CAD");
+      expect(labels(inBlock("total = ‸", ASKED))).not.toContain("CAD");
     });
   });
 
   describe("where a unit goes", () => {
     it("offers currencies alone after a bare amount", () => {
-      const result = inBlock("fee = 1200 ‸");
+      const result = inBlock("fee = 1200 ‸", ASKED);
       expect(labels(result)).toContain("CAD");
       expect(labels(result)).not.toContain("rent");
       expect(labels(result)).not.toContain("sum");
@@ -199,10 +202,11 @@ describe("only what the grammar accepts at the cursor", () => {
 
     it("offers them for the word being typed right after the amount", () => {
       expect(labels(inBlock("fee = 1200 CA‸"))).toContain("CAD");
+      expect(labels(inBlock("fee = 1200 c‸"))).toContain("CAD");
     });
 
     it("names each currency, so a code is recognisable before it is known", () => {
-      expect(detailFor(inBlock("total = rent in ‸"), "CAD")).toBe(
+      expect(detailFor(inBlock("total = rent in ‸", ASKED), "CAD")).toBe(
         "Canadian Dollar",
       );
     });
@@ -210,14 +214,14 @@ describe("only what the grammar accepts at the cursor", () => {
 
   describe("where a conversion target goes", () => {
     it("offers currencies alone after `in`", () => {
-      const result = inBlock("total = rent in ‸");
+      const result = inBlock("total = rent in ‸", ASKED);
       expect(labels(result)).toContain("USD");
       expect(labels(result)).not.toContain("rent");
       expect(labels(result)).not.toContain("sum");
     });
 
     it("offers currencies alone after `to`", () => {
-      expect(labels(inBlock("total = rent to ‸"))).toContain("EUR");
+      expect(labels(inBlock("total = rent to ‸", ASKED))).toContain("EUR");
     });
   });
 
@@ -274,6 +278,35 @@ describe("only what the grammar accepts at the cursor", () => {
 
       expect(completeAt(inline)).toBeNull();
       expect(labels(completeAt(inline, { explicit: true }))).toEqual(["in", "to"]);
+    });
+  });
+
+  /**
+   * Typing digits, or reaching an operand boundary, is not a request for a list.
+   * A menu that popped up at every `=` and every number was noise while writing
+   * expressions; it opens once a letter is typed, or on Ctrl+Space.
+   */
+  describe("until a word is started", () => {
+    it.each([
+      ["while typing a number", "fee = 12‸"],
+      ["right after a number", "fee = 1200‸"],
+      ["after a number and a space", "fee = 1200 ‸"],
+      ["after a decimal", "p = 2.14‸"],
+      ["after `=`", "total = ‸"],
+      ["after an operator", "total = rent * ‸"],
+      ["after `(`", "total = (‸"],
+      ["after `in`", "total = rent in ‸"],
+    ])("stays shut %s", (_where, statement) => {
+      expect(inBlock(statement)).toBeNull();
+    });
+
+    it("stays shut in a fresh inline expression", () => {
+      expect(completeAt("Total: :calc[‸]")).toBeNull();
+      expect(completeAt("Total: :calc[1200‸]")).toBeNull();
+    });
+
+    it("opens once a letter is typed", () => {
+      expect(labels(inBlock("total = rent * r‸"))).toContain("rent");
     });
   });
 

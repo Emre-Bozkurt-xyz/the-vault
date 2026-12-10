@@ -87,12 +87,30 @@ What each unit combination does:
 
 ## Functions
 
-`sum`, `min`, `max`, `abs`, `round`, and `any` are available:
+`sum`, `avg`, `min`, `max`, `abs` and `round` work on amounts and plain numbers:
 
 ```md
 :calc[sum(rent * 3, domains, transfer)]
 :calc[round(rent / 3, 2)]
 ```
+
+`sqrt(x)`, `ln(x)`, `exp(x)` and `log(x, base)` work on plain numbers; `log`
+without a base is base 10. Powers take any exponent, so compounding reads the
+way you would write it:
+
+```md
+:calc[weekly = 1.07^(1 / 52)]
+:calc[2^0.5]
+```
+
+## Precision
+
+Calc never uses floating-point numbers, so `0.1 + 0.2` is exactly `0.3`.
+Adding, subtracting and multiplying are exact. Every other result is either
+exact (`4^0.5` is `2`) or rounded once, correctly, to 20 decimal places: a
+division like `1 / 3`, a fractional power, a root or a logarithm. A negative
+number has a fractional power only when it is an odd root: `(-32)^0.2` is `-2`,
+while `(-8)^0.5` has no real value and says so.
 
 There are no functions you can define yourself. Names hold values, and a document
 that needs more than that wants a code block, not a calculator.

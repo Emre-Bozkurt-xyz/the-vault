@@ -1,6 +1,7 @@
 # Vault Calc Extension Plan
 
-> **State, 2026-12-06:** Done. No open steps. Status text elsewhere in this
+> **State, 2026-12-10:** Done. No open steps. Fractional powers and `sqrt`,
+> `ln`, `exp`, `log` added 2026-12-10 (§9f). Status text elsewhere in this
 > plan is older.
 
 ## 1. Goal
@@ -301,7 +302,8 @@ Money in IEEE 754 is wrong where it matters (`0.1 + 0.2 !== 0.3`), and a finance
 report is exactly the document that surfaces it. The operation set here is tiny;
 `+`, `-`, `*` are *exactly* provable with `bigint` (they only align or add
 scales), and that is where money bugs actually live. Division is the sole lossy
-op, pinned to `DIVISION_SCALE = 20` with half-even rounding.
+op, pinned to `DIVISION_SCALE = 20` with half-even rounding. (Powers, roots and
+logarithms joined it on 2026-12-10 under the same rule; see §9f.)
 
 Half-even ("banker's") rounding is the reporting convention because
 half-away-from-zero biases a column of totals upward.
@@ -642,9 +644,11 @@ typed and reads the parser's expectation off the last complete token:
 | `in` / `to` | a conversion target | currencies |
 | a name, a unit, `)`, `%` | an operator | `in` / `to` (inserted with a trailing space) |
 
-Operators are single characters with nothing to complete. After a finished
-operand with no word started the menu stays shut unless asked for (Ctrl+Space),
-since a space after `rent` is how every `rent + …` begins. Text that does not
+Operators are single characters with nothing to complete. Since 2026-12-10 the
+menu stays shut until a word is started, wherever the cursor is, unless asked
+for (Ctrl+Space). Digits are not a word, so `1200` or `total = ` opens nothing
+and the currencies appear once a letter follows an amount: a list popping open
+at every operand boundary was noise while typing numbers. Text that does not
 tokenize (a stray character) opens nothing. Using the real tokenizer means
 `rent2 ` is a name, not an amount, with no separate boundary rule.
 
@@ -681,6 +685,35 @@ fenced code, where the syntax is quoted rather than meant.
 Gated on the calc extension but **not** on the slash-menu setting: these are the
 document's own names, and an author who never opens an insert menu still needs
 them spelled correctly.
+
+## 9f. Powers, roots and logarithms (2026-12-10)
+
+`^` used to refuse any exponent that was not a whole number, so compounding
+(`2.14^(0.02 / 52)`) failed. `extensions/calc/lib/elementary.ts` now gives
+`^` any decimal exponent and adds `sqrt`, `ln`, `exp` and `log(x, base?)`,
+all on the same `bigint` decimals, with no floating point and no dependency.
+
+The rule is the one division already followed: **a result is exact, or the
+exact value rounded once, half-even.** Whole powers are exact while the exact
+mantissa stays under 400 digits and are then rounded once to `MAX_SCALE` (28),
+multiplication's precision; a negative whole power is one division by that
+exact power. Everything else rounds to `DIVISION_SCALE` (20); `sqrt` uses an
+exact integer square root.
+
+`ln` reduces to [1, 2) by powers of 10 and 2 and sums the `atanh` series; `exp`
+reduces modulo `ln 2` and sums Taylor. Both run in fixed point with 10 guard
+digits past the target plus headroom for what magnifies error (a result of up
+to 31 digits, the exponent's size, a log base near 1). A result is accepted only
+when both ends of its error interval round alike; otherwise it recomputes with
+20 more digits, up to four times (Ziv's strategy). Checked against Python's
+`decimal` at 120 digits on 3,319 random cases with no mismatch, about 0.06 ms
+each.
+
+A negative base has a fractional power only when the exponent, reduced to
+lowest terms, has an odd denominator: `(-32)^0.2` is `-2`, and `(-8)^0.5` is the
+new `domain` error. `1/3` reaches `^` as a 20-place decimal, whose denominator is
+even, so `(-8)^(1/3)` is a `domain` error too. The functions take plain numbers
+only; a root or logarithm of money has no unit.
 
 ## 10. Open Questions
 

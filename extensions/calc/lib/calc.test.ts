@@ -138,6 +138,16 @@ describe("arithmetic and precedence", () => {
   it("supports a negative exponent as a reciprocal", () => {
     expect(value("2^-1")).toBe("0.5");
   });
+
+  it("supports a fractional exponent", () => {
+    expect(value("4^0.5")).toBe("2");
+    expect(value("2^0.5")).toBe("1.4142135623730950488");
+    expect(value("(-32)^0.2")).toBe("-2");
+  });
+
+  it("reports a power with no real value as a domain error", () => {
+    expect(errorCode("(-8)^0.5")).toBe("domain");
+  });
 });
 
 describe("unit algebra", () => {
@@ -253,6 +263,26 @@ describe("functions", () => {
   it("reports an unknown function and a bad argument count", () => {
     expect(errorCode("median(1, 2)")).toBe("bad-call");
     expect(errorCode("abs(1, 2)")).toBe("bad-call");
+    expect(errorCode("log(1, 2, 3)")).toBe("bad-call");
+  });
+
+  it("takes roots, logarithms and exponentials of plain numbers", () => {
+    expect(value("sqrt(144)")).toBe("12");
+    expect(value("ln(1)")).toBe("0");
+    expect(value("exp(1)")).toBe("2.71828182845904523536");
+    expect(value("log(1000)")).toBe("3");
+    expect(value("log(8, 2)")).toBe("3");
+  });
+
+  it("refuses them for money, which would have no unit", () => {
+    expect(errorCode("sqrt(4 CAD)")).toBe("unit-mismatch");
+    expect(errorCode("log(100, 10 CAD)")).toBe("unit-mismatch");
+  });
+
+  it("reports their domain errors", () => {
+    expect(errorCode("sqrt(-4)")).toBe("domain");
+    expect(errorCode("ln(0)")).toBe("domain");
+    expect(errorCode("log(10, 1)")).toBe("domain");
   });
 });
 
@@ -281,6 +311,27 @@ describe("errors are values, not exceptions", () => {
 });
 
 describe("evaluateDocument", () => {
+  it("evaluates a compounding block with a fractional power", () => {
+    // From the Vault TODO, 2026-12-10: `p` failed with "Exponent must be a
+    // whole number" before fractional powers existed. Expected digits are
+    // Python `decimal`'s, with calc's own intermediate roundings.
+    const { results } = evaluateDocument(
+      [
+        "move=8*250",
+        "notion = move * 1060",
+        "imargin = notion * 0.15",
+        "boundary=imargin * 0.75",
+        "p = (boundary - (imargin * 2.14^(0.02 / 52)) )/move - 1060",
+      ].map((source, index) => ({ id: String(index), source })),
+    );
+
+    const p = results.get("4");
+
+    expect(p?.ok && decimalToString(p.value.amount)).toBe(
+      "-1099.79653301047918859254",
+    );
+  });
+
   it("binds names top to bottom and reads them downstream", () => {
     const { results, bindings } = evaluateDocument([
       { id: "a", source: "rent = 1200 CAD" },

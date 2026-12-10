@@ -32,8 +32,10 @@ export type CalcErrorCode =
   | "unit-mismatch"
   /** Needed an FX rate that the provider does not carry for that date. */
   | "missing-rate"
-  /** Division by zero. */
+  /** Division by zero, including zero to a negative power. */
   | "divide-by-zero"
+  /** No real-number result: `sqrt(-4)`, `ln(0)`, `(-8)^0.5`. */
+  | "domain"
   /** Unknown function name, or wrong argument count. */
   | "bad-call"
   /** Expression exceeded a size, depth, or magnitude guard. */

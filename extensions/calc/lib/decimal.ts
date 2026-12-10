@@ -4,8 +4,10 @@
  * Money in IEEE 754 is wrong in ways that matter here (`0.1 + 0.2 !== 0.3`), and
  * a finance report is exactly the document where that surfaces. A value is
  * `mantissa / 10^scale`, so `+`, `-` and `*` are *exact* — they only ever add or
- * align scales. Division is the sole lossy operation and is pinned to
- * {@link DIVISION_SCALE} digits with half-even rounding.
+ * align scales. Division is the sole lossy operation here and is pinned to
+ * {@link DIVISION_SCALE} digits with half-even rounding. Powers, roots, `ln`,
+ * `exp` and `log` live in `elementary.ts` on these same values, under the same
+ * promise: exact, or the exact value rounded once.
  *
  * Deliberately framework-free and dependency-free: this module runs unchanged in
  * RSC render, in the CodeMirror live decoration, and in an agent action.
@@ -181,39 +183,6 @@ export function divide(a: Decimal, b: Decimal): Decimal | null {
       : quotient;
 
   return roundTo({ mantissa: sticky, scale: guardScale }, DIVISION_SCALE);
-}
-
-/** Raises to a non-negative integer power via binary exponentiation. */
-export function power(base: Decimal, exponent: number): Decimal | null {
-  if (!Number.isInteger(exponent) || exponent < 0) {
-    return null;
-  }
-
-  let result = ONE;
-  let factor = base;
-  let remaining = exponent;
-
-  while (remaining > 0) {
-    if (remaining % 2 === 1) {
-      result = multiply(result, factor);
-
-      if (exceedsMagnitudeLimit(result)) {
-        return null;
-      }
-    }
-
-    remaining = Math.floor(remaining / 2);
-
-    if (remaining > 0) {
-      factor = multiply(factor, factor);
-
-      if (exceedsMagnitudeLimit(factor)) {
-        return null;
-      }
-    }
-  }
-
-  return result;
 }
 
 /** Interprets the value as a percentage, i.e. divides by 100. */
