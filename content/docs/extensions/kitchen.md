@@ -146,3 +146,8 @@ with a dish from that. It brings up one of your saved recipes only when it
 fits well. "What should I make tonight?" works too, starting from what needs
 using. It can add what's missing to your list, and you can hand it a receipt
 to add the groceries in one go.
+
+To keep a recipe, share it with the assistant (a link, a caption, a
+screenshot or the text) and say which folder it goes in. It saves it laid
+out like your other recipes, with an ingredient card and numbered steps that
+cook mode follows, and tells you how much of it each kitchen already has.

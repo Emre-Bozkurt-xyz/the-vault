@@ -12,7 +12,8 @@ import {
   folders,
   tags,
 } from "@/db/schema";
-import { buildFolderPaths } from "@/lib/folder-paths";
+import { buildFolderPaths, resolveFolderRef } from "@/lib/folder-paths";
+import { localTimestampOf, placeAtCursor } from "@/lib/template-macros";
 import { withLiveDocumentText } from "@/lib/collab-write";
 import type { ExtensionAgentFolderDocument } from "@/lib/extensions/types";
 import { replaceYTextMinimal } from "@/lib/mcp/document-edits";
@@ -25,6 +26,12 @@ import { canEditFolderContents, getDocumentAccess } from "@/lib/permissions";
 import { getDocumentForUser } from "@/server/documents-data";
 import { syncDocumentMetadata } from "@/server/content-metadata";
 import { publishDocumentsChanged } from "@/server/workspace-tree-live";
+import {
+  authorNameForUser,
+  fillFolderTemplateMacros,
+  resolveFolderTemplateForUser,
+} from "@/server/folder-templates-data";
+import { listAccessibleFoldersForUser } from "@/server/folders-data";
 
 /**
  * Document services for extensions (`docs/23_EXTENSION_SDK_PLAN.md` §8), for
@@ -142,23 +149,51 @@ export async function createDocumentForUser(
     title: string;
     markdown: string;
     folderIds?: ReadonlyArray<string | null | undefined>;
+    folder?: string;
+    inTemplate?: boolean;
   },
-): Promise<{ documentId: string; title: string }> {
+): Promise<{ documentId: string; title: string; path: string }> {
   const title = titleSchema.parse(input.title);
   let folderId: string | null = null;
+  const visible = await listAccessibleFoldersForUser(userId);
 
-  for (const candidate of input.folderIds ?? []) {
-    const parsed = folderIdSchema.safeParse(candidate);
-    if (parsed.success && (await canEditFolderContents(userId, parsed.data))) {
-      folderId = parsed.data;
-      break;
+  if (input.folder) {
+    // Only folders the user can see resolve, so the error never reveals others.
+    const resolved = resolveFolderRef(visible, input.folder);
+    if (!resolved.ok) throw new Error(resolved.error);
+    if (!(await canEditFolderContents(userId, resolved.folder.id))) {
+      throw new Error("You cannot add documents to that folder.");
+    }
+    folderId = resolved.folder.id;
+  } else {
+    for (const candidate of input.folderIds ?? []) {
+      const parsed = folderIdSchema.safeParse(candidate);
+      if (parsed.success && (await canEditFolderContents(userId, parsed.data))) {
+        folderId = parsed.data;
+        break;
+      }
+    }
+  }
+
+  let markdown = input.markdown;
+  if (input.inTemplate && folderId) {
+    const template = await resolveFolderTemplateForUser(userId, folderId);
+    if (template) {
+      const filled = await fillFolderTemplateMacros(template.markdown, {
+        userId,
+        author: await authorNameForUser(userId),
+        title,
+        folderId,
+        now: localTimestampOf(new Date()),
+      });
+      markdown = placeAtCursor(filled, input.markdown);
     }
   }
 
   const [created] = await db.transaction(async (tx) => {
     const [row] = await tx
       .insert(documents)
-      .values({ ownerId: userId, folderId, title, markdown: input.markdown })
+      .values({ ownerId: userId, folderId, title, markdown })
       .returning({ id: documents.id });
     await tx.insert(documentPermissions).values({
       documentId: row.id,
@@ -171,11 +206,12 @@ export async function createDocumentForUser(
   // Populates `document_tags` and metadata, so the new document resolves with
   // its tags (e.g. as a definition, and therefore previews) without waiting
   // for its first save.
-  await syncDocumentMetadata({ documentId: created.id, markdown: input.markdown });
+  await syncDocumentMetadata({ documentId: created.id, markdown });
   // The file tree hears about it live; no layout re-render needed.
   await publishDocumentsChanged([created.id]);
 
-  return { documentId: created.id, title };
+  const folderPath = folderId ? visible.find((folder) => folder.id === folderId)?.path ?? null : null;
+  return { documentId: created.id, title, path: folderPath ? `${folderPath}/${title}` : title };
 }
 
 /**

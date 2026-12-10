@@ -268,3 +268,15 @@ export function editorPosition(text: string, index: number): { offset: number; l
   const pairs = (slice: string) => slice.split("\r\n").length - 1;
   return { offset: index - pairs(text.slice(0, index)), length: text.length - pairs(text) };
 }
+
+/**
+ * `content` placed in a filled template at its cursor (or after the end when
+ * it has none), as a block of its own: a blank line separates it from text
+ * on the line before. Used when content is created inside a folder's template.
+ */
+export function placeAtCursor(filled: MacroResult, content: string): string {
+  const at = filled.cursor ?? filled.text.length;
+  const before = filled.text.slice(0, at).trimEnd();
+  const after = filled.text.slice(at).trim();
+  return `${[before, content.trim(), after].filter(Boolean).join("\n\n")}\n`;
+}

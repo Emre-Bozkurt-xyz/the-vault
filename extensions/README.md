@@ -257,6 +257,12 @@ Beyond state, the context offers, each gated by the action's permissions:
 - `documents.update(id, update)` (with `document:write`): read-modify-write on
   the live document; `update` gets the text collaborators see and returns the
   new text, applied as a minimal change. Throws when the user cannot edit.
+- `documents.create({ title, markdown, folder?, inTemplate? })` (with
+  `document:write`): a new document the user owns. `folder` is an id or a
+  display path ("Food/Mains") and throws unless the user can see it and add
+  to it; `inTemplate` starts from the folder template that applies, with
+  `markdown` placed at its `{{cursor}}`. Returns its id and path. Kitchen's
+  `saveRecipe` uses both.
 - `updateSettings(patch)` (mutating actions of an extension with settings):
   merges into the acting user's own settings for this extension, validated by
   the manifest schema, and tells their open tabs. For a choice made in the

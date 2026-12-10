@@ -11,6 +11,7 @@ import { cookPlan, leftoverName } from "./lib/cook";
 import { buildDashboard } from "./lib/dashboard";
 import { storageOf, type Freshness } from "./lib/freshness";
 import { ideasFor } from "./lib/ideas";
+import { recipeFolder, recipeMarkdown, type RecipeDraft } from "./lib/save-recipe";
 import { elsewhere, kitchensIn, resolveKitchen, stockOf, useSoonOf, type Kitchen, type StockEntry } from "./lib/kitchens";
 import { applyPantryOp, draftForOtherKitchen, findItem, refOf, type PantryOp } from "./lib/ops";
 import { groupBatches, normalizeName, parseItemLine, type PantryAmount, type PantryItem } from "./lib/pantry";
@@ -651,6 +652,89 @@ export default defineServer(manifest, {
           message: where
             ? `Found ${ideas.ingredient} (${where}). Stock for ${ideas.kitchens.map((kitchen) => kitchen.name).join(" and ")}.`
             : `No ${ideas.ingredient} in ${args.kitchen ? ideas.kitchens.map((kitchen) => kitchen.name).join(", ") : "any kitchen"}; stock included.`,
+        };
+      },
+    },
+    {
+      id: "vault.kitchen.saveRecipe",
+      title: "Save a recipe",
+      description:
+        "Saves a recipe the user shared (a link, a caption, a photo, pasted text) as a document laid out like their own: intro, source, an ingredient card, numbered steps (cook mode follows them), tips. Put each ingredient on its own line with its amount first, as written in the source; one step per item. Returns the new document and how much of it each kitchen has. Refuses a title the food folder already has.",
+      scope: "workspace",
+      mutates: true,
+      permissions: ["document:read", "document:write"],
+      input: z.object({
+        title: z.string().trim().min(1).max(200),
+        folder: z
+          .string()
+          .trim()
+          .max(300)
+          .optional()
+          .describe('A folder in the food folder by name ("Mains", "Sides", "Seasonings") or a full path ("Food/Desserts"). Omit for the food folder itself.'),
+        intro: z.string().trim().max(1000).optional().describe("One or two sentences: what it is, servings, about how long."),
+        source: z.string().trim().max(1000).optional().describe("The link it came from, or a few words saying where."),
+        serves: z.number().int().min(1).max(99).optional(),
+        time: z.string().trim().max(40).optional().describe('Total time as a person says it: "35 min".'),
+        ingredients: z
+          .array(
+            z.object({
+              group: z.string().trim().max(80).optional().describe('A part of the recipe: "Sauce". Omit for a single list.'),
+              items: z.array(z.string().trim().min(1).max(300)).min(1).max(80),
+            }),
+          )
+          .min(1)
+          .max(12),
+        steps: z.array(z.string().trim().min(1).max(2000)).max(60).default([]),
+        tips: z.array(z.string().trim().min(1).max(1000)).max(30).optional(),
+        today: todayInput,
+      }),
+      async handler(input, context) {
+        const args = input as RecipeDraft & { folder?: string; today?: string };
+        const create = context.documents?.create;
+        if (!create) throw new Error("Document write access is required.");
+        const documents = await loadDocuments(context);
+        const place = recipeFolder(
+          args.folder,
+          documents.map((document) => document.folderPath).filter((path): path is string => Boolean(path)),
+        );
+        if (!place.ok) throw new Error(place.error);
+        // The same title in that folder (or anywhere in the food folder) is
+        // most likely the same recipe: point at it instead of a second copy.
+        const same = documents.find(
+          (document) =>
+            normalizeName(document.title) === normalizeName(args.title) &&
+            (!place.folder || normalizeName(document.folderPath ?? "") === normalizeName(place.folder)),
+        );
+        if (same) {
+          throw new Error(`"${same.path}" already exists (document ${same.documentId}). Edit it, or save under another title.`);
+        }
+
+        const markdown = recipeMarkdown(args);
+        const foodFolder = settingsOf(context).folderId;
+        const created = await create({
+          title: args.title,
+          markdown,
+          ...(place.folder ? { folder: place.folder } : foodFolder ? { folder: foodFolder } : {}),
+          inTemplate: true,
+        });
+
+        const today = args.today ?? todayDayKey();
+        const rules = rulesIn(documents);
+        const recipe = recipesIn([{ documentId: created.documentId, title: created.title, path: created.path, markdown }]);
+        const kitchens = kitchensIn(documents).map((kitchen) => {
+          const [ranked] = rankRecipes(recipe, kitchen.pantry.items, rules, today, rules.shelfLife);
+          return {
+            kitchen: kitchen.name,
+            have: ranked?.coverage.covered ?? 0,
+            needed: ranked?.coverage.needed ?? 0,
+            missing: ranked?.missing ?? [],
+            maybe: ranked?.maybe ?? [],
+          };
+        });
+        const summary = kitchens.map((entry) => `${entry.kitchen} has ${entry.have} of ${entry.needed}`).join("; ");
+        return {
+          data: { documentId: created.documentId, path: created.path, kitchens },
+          message: `Saved ${created.path}.${summary ? ` ${summary}.` : ""}`,
         };
       },
     },

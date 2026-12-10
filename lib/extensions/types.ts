@@ -150,13 +150,19 @@ export type ExtensionAgentDocumentsApi = {
   ) => Promise<{ documentId: string; title: string } | null>;
   /**
    * Creates a document the user owns, in the first of `folderIds` they may add
-   * to (each is permission-checked), else at their vault root.
+   * to (each is permission-checked), else at their vault root. `folder` (an id
+   * or a display path such as "Food/Mains") names one folder instead, and
+   * throws when the user cannot see it or add to it. With `inTemplate`, a
+   * folder template that applies (the nearest `.template` the user can read)
+   * is filled and `markdown` placed at its `{{cursor}}`.
    */
   create?: (input: {
     title: string;
     markdown: string;
     folderIds?: ReadonlyArray<string | null | undefined>;
-  }) => Promise<{ documentId: string; title: string }>;
+    folder?: string;
+    inTemplate?: boolean;
+  }) => Promise<{ documentId: string; title: string; path: string }>;
   /**
    * Documents the user can open, with their Markdown: all of them, or those
    * under `folder` (an id or a display path such as "Food/Pantry"),

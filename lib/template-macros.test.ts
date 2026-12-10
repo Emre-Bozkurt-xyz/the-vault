@@ -227,3 +227,15 @@ describe("editorPosition", () => {
     expect(editorPosition("a\rb", 2)).toEqual({ offset: 2, length: 3 });
   });
 });
+
+describe("placeAtCursor", () => {
+  it("puts content at the cursor as its own block", async () => {
+    const { placeAtCursor } = await import("./template-macros");
+    expect(placeAtCursor({ text: "[[doc:x|Back to Food]]\n", cursor: 23 }, "Serves 2.\n\n## Ingredients")).toBe(
+      "[[doc:x|Back to Food]]\n\nServes 2.\n\n## Ingredients\n",
+    );
+    expect(placeAtCursor({ text: "# T\n\n\n\n## Notes\n", cursor: 5 }, "Body")).toBe("# T\n\nBody\n\n## Notes\n");
+    expect(placeAtCursor({ text: "Header", cursor: null }, "Body\n")).toBe("Header\n\nBody\n");
+    expect(placeAtCursor({ text: "", cursor: 0 }, "Body")).toBe("Body\n");
+  });
+});
