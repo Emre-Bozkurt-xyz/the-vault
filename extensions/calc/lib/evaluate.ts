@@ -74,6 +74,33 @@ const FUNCTION_ARITY: Record<string, { min: number; max: number }> = {
   log: { min: 1, max: 2 },
 };
 
+/**
+ * Built-in constants, to 50 places: well past any result's 20 or 28, so
+ * `2 * pi` and `e^2` round as if the constant were exact (rounding `e` to 28
+ * places first made `e^2` wrong in its last digit). A name the document binds
+ * itself wins over a constant, so an existing `e = …` keeps working.
+ */
+const PI: Decimal = {
+  mantissa: 314159265358979323846264338327950288419716939937511n,
+  scale: 50,
+};
+
+export const CALC_CONSTANTS: ReadonlyMap<string, { value: Decimal; description: string }> =
+  new Map([
+    [
+      "e",
+      {
+        value: {
+          mantissa: 271828182845904523536028747135266249775724709369996n,
+          scale: 50,
+        },
+        description: "Euler's number",
+      },
+    ],
+    ["pi", { value: PI, description: "π" }],
+    ["π", { value: PI, description: "pi" }],
+  ]);
+
 /** What each operation says when its result is not a real number. */
 const DOMAIN_MESSAGES = {
   "^": "A negative number to this fractional power has no real value.",
@@ -225,6 +252,12 @@ function evaluateNode(
       const bound = scope.get(node.name);
 
       if (!bound) {
+        const constant = CALC_CONSTANTS.get(node.name);
+
+        if (constant) {
+          return ok(money(constant.value, null));
+        }
+
         return fail(
           "unknown-name",
           `"${node.name}" is not defined above this point.`,

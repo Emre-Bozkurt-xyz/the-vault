@@ -274,6 +274,15 @@ describe("functions", () => {
     expect(value("log(8, 2)")).toBe("3");
   });
 
+  it("knows e and pi, and results built from them round as if they were exact", () => {
+    expect(value("e")).toBe("2.71828182845904523536028747135266249775724709369996");
+    expect(value("pi")).toBe("3.14159265358979323846264338327950288419716939937511");
+    expect(value("π")).toBe(value("pi"));
+    expect(value("2 * π")).toBe("6.2831853071795864769252867666");
+    expect(value("ln(e)")).toBe("1");
+    expect(valueWithUnit("pi * 2 CAD")).toBe("6.2831853071795864769252867666 CAD");
+  });
+
   it("refuses them for money, which would have no unit", () => {
     expect(errorCode("sqrt(4 CAD)")).toBe("unit-mismatch");
     expect(errorCode("log(100, 10 CAD)")).toBe("unit-mismatch");
@@ -330,6 +339,24 @@ describe("evaluateDocument", () => {
     expect(p?.ok && decimalToString(p.value.amount)).toBe(
       "-1099.79653301047918859254",
     );
+  });
+
+  it("lets a document's own name win over a constant", () => {
+    const { results } = evaluateDocument([
+      { id: "before", source: "growth = e^2" },
+      { id: "bind", source: "e = 5" },
+      { id: "after", source: "e * 2" },
+    ]);
+
+    const before = results.get("before");
+    const after = results.get("after");
+
+    expect(results.get("bind")?.ok).toBe(true);
+    expect(before?.ok && decimalToString(before.value.amount)).toBe(
+      // The true e², to 28 places (Python `decimal`).
+      "7.3890560989306502272304274606",
+    );
+    expect(after?.ok && decimalToString(after.value.amount)).toBe("10");
   });
 
   it("binds names top to bottom and reads them downstream", () => {

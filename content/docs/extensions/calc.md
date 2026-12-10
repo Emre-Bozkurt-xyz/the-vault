@@ -103,6 +103,10 @@ way you would write it:
 :calc[2^0.5]
 ```
 
+`e` and `pi` (or `π`) are built in: `:calc[area = pi * 3^2]`,
+`:calc[growth = e^(0.05 * 10)]`. A name your document binds itself wins, so a
+document that already says `e = 5` keeps meaning 5.
+
 ## Precision
 
 Calc never uses floating-point numbers, so `0.1 + 0.2` is exactly `0.3`.

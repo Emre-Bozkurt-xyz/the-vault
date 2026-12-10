@@ -715,6 +715,13 @@ new `domain` error. `1/3` reaches `^` as a 20-place decimal, whose denominator i
 even, so `(-8)^(1/3)` is a `domain` error too. The functions take plain numbers
 only; a root or logarithm of money has no unit.
 
+Constants `e`, `pi` and `π` (`CALC_CONSTANTS` in `evaluate.ts`) are stored to
+50 places, well past any result's 20 or 28, so `2 * pi` and `e^2` round as if
+the constant were exact; at 28 places `e^2` came out wrong in its last digit. A
+name the document binds wins over a constant (it is looked up only when scope
+has no such name), so no existing document changes meaning. The autocomplete
+offers `e` and `pi` unless the document binds them.
+
 ## 10. Open Questions
 
 - Should `:calc[rent = 1200 CAD]` render as `CA$1,200.00` or

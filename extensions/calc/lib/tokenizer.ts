@@ -129,6 +129,14 @@ export function tokenize(source: string): CalcOutcome<Token[]> {
       continue;
     }
 
+    // `π` is the constant's own symbol; it reads as the name `π`, which
+    // the evaluator resolves like `pi`.
+    if (char === "π") {
+      index += 1;
+      tokens.push({ kind: "identifier", text: char, position: start });
+      continue;
+    }
+
     index += 1;
 
     if (OPERATORS.has(char)) {

@@ -10,7 +10,7 @@ import { isInsideCode } from "@/lib/extension-api/codemirror";
 import { listCurrencies, type FxRateTable } from "@/lib/extension-api/fx";
 
 import { formatMoney } from "./lib/currency";
-import { evaluateDocument } from "./lib/evaluate";
+import { CALC_CONSTANTS, evaluateDocument } from "./lib/evaluate";
 import { createRateResolver } from "./lib/fx";
 import { findCalcBlockBody } from "./lib/scan";
 import { tokenize, type Token } from "./lib/tokenizer";
@@ -233,11 +233,9 @@ export function createCalcCompletionSource(
     const completions: Completion[] = [];
 
     if (expected === "operand") {
-      for (const [name, value] of bindingsInScope(
-        context.state,
-        cursor.statementFrom,
-        fxTable,
-      )) {
+      const bindings = bindingsInScope(context.state, cursor.statementFrom, fxTable);
+
+      for (const [name, value] of bindings) {
         completions.push({
           label: name,
           // What the name is worth here, in the currency it was bound in. A
@@ -250,6 +248,20 @@ export function createCalcCompletionSource(
           // reaches for, and they are the only options that cannot be recalled
           // from memory.
           boost: 1,
+        });
+      }
+
+      // Built-in constants, unless the document binds the same name itself.
+      // `π` is left out: it cannot be typed as a word to complete.
+      for (const [name, constant] of CALC_CONSTANTS) {
+        if (name === "π" || bindings.has(name)) {
+          continue;
+        }
+
+        completions.push({
+          label: name,
+          detail: `${constant.description}, ${formatMoney(constant.value, null)}…`,
+          type: "vault-calc-name",
         });
       }
 

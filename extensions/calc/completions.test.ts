@@ -332,6 +332,22 @@ describe("functions", () => {
   });
 });
 
+describe("constants", () => {
+  it("offers e and pi with their values", () => {
+    const result = completeAt([":::calc", "rate = e‸", ":::"].join("\n"));
+
+    expect(labels(result)).toEqual(expect.arrayContaining(["e", "pi", "exp"]));
+    expect(detailFor(result, "e")).toBe("Euler's number, 2.718282…");
+  });
+
+  it("offers the document's own name instead when it binds one", () => {
+    const result = completeAt([":::calc", "e = 5", "total = e‸", ":::"].join("\n"));
+
+    expect(labels(result).filter((label) => label === "e")).toHaveLength(1);
+    expect(detailFor(result, "e")).toBe("5");
+  });
+});
+
 describe("re-filtering as the token grows", () => {
   /**
    * Which options exist depends only on the tokens left of the word, so the
