@@ -127,6 +127,7 @@ distinguishable. Folder arguments everywhere accept an id or a path
 | `search_documents` | Multi-term AND over title + folder path + body (quoted phrases), ranked, returns 1-based hit lines; `folder` filter; pure ranking in `lib/mcp/workspace-index.ts` (in-memory, not `listPublicDocuments`) |
 | `get_outline` / `read_document` | Add path, tags, `lineCount`, heading line numbers, and the returned slice's `lines` range |
 | `list_deleted_documents` | Bin listing to pair with `restore_document` |
+| `search_assets` / `read_asset` | The caller's own uploads by text, tags and kind; `read_asset` (2026-12-11) returns one image as an MCP image block, see below |
 | `create_document` | Optional `folder` (needs folder edit rights; inherited tags synced). 2026-12-06 (docs/31): with `markdown` omitted the body is the folder's `.template`, filled; with it supplied the text is kept; either way the result names a readable template (`template: {id, path}`, `note`). Optional `now` (`YYYY-MM-DDTHH:mm:ss`) for the date macros |
 | `move_document` / `create_folder` | Filing and folder creation via `server/folders-data.ts` (`moveDocumentToFolderForUser`, `createFolderForUser`), shared with the sidebar actions |
 | `list_extension_actions` | Also returns `disabledExtensions` (installed, off, with their action ids) so an agent can ask the user to enable one |
@@ -136,6 +137,24 @@ distinguishable. Folder arguments everywhere accept an id or a path
 
 The server also sends MCP `instructions` (`lib/mcp/instructions.ts`) describing
 the find → read → edit workflow and when to use extension actions.
+
+**`read_asset` (2026-12-11).** So an agent can look at an image embedded in a
+document. Input: `assetId` (an id, `asset:<id>` or the whole embed) and optional
+`maxDimension` (default 1568, 64 to 2048).
+
+- *Access* is the browser's rule (`getReadableAssetThroughAnyDocument` in
+  `server/assets.ts`, which only asks `getReadableAsset`): own or public, or
+  embedded in a document the user can open. Narrower than the browser in three
+  ways: binned assets are refused even to their owner, banned users get nothing,
+  and a private asset's description goes to its owner only. Missing and forbidden
+  answer the same.
+- *Output* for PNG, JPEG, WebP and GIF: a copy re-encoded with `sharp`
+  (`lib/mcp/asset-image.ts`; longest side fits, base64 at most 1,000,000
+  characters, metadata stripped, first frame only; PNG stays lossless when it
+  fits, else JPEG, or WebP with transparency) plus a text block with id, name,
+  alt text, description and both sizes. Other kinds, originals over 64 MiB and
+  undecodable images return the metadata with a note. No PDF rendering.
+- `read_document` does not attach images inline.
 
 ### Efficient editing contract (Copilot/Claude-style)
 
@@ -218,7 +237,7 @@ then calls the existing permission-checked `server/documents.ts` functions.
   - *Rate limits* are per **grant** (client + user), not per token, because tokens
     rotate hourly: 120 tool calls a minute, of which at most 30 may write (built-in
     write tools, and `run_extension_action` when the action `mutates`; an unknown action
-    counts as a write). 30 matches the per-document cap on kept `assistant` versions.
+    counts as a write) and at most 30 may be `read_asset` (added 2026-12-11). 30 matches the per-document cap on kept `assistant` versions.
     `initialize`, `tools/list` and notifications are never limited. A refused call gets
     a JSON-RPC error with HTTP 200 (code `-32029`, `data.retryAfterSeconds`), so
     clients report a failed call instead of a broken connection. The OAuth endpoints are
