@@ -40,6 +40,9 @@ describe("classifyMcpToolCall", () => {
       "update_document",
       "embed_asset",
       "create_folder",
+      "create_snippet",
+      "update_snippet",
+      "set_document_snippets",
     ]) {
       expect(classifyMcpToolCall(tool, {})).toBe("write");
     }
@@ -54,6 +57,9 @@ describe("classifyMcpToolCall", () => {
       "search_assets",
       "read_asset",
       "list_extension_actions",
+      "list_snippets",
+      "read_snippet",
+      "get_snippet_guide",
     ]) {
       expect(classifyMcpToolCall(tool, {})).toBe("read");
     }

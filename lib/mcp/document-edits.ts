@@ -9,16 +9,14 @@ function truncate(value: string, length = 60): string {
   return collapsed.length > length ? `${collapsed.slice(0, length)}…` : collapsed;
 }
 
-/**
- * Applies anchored search/replace edits to a Y.Text in offset order. Each
- * `oldString` must appear exactly once in the current text (the staleness guard:
- * 0 matches → re-read, >1 → ambiguous). Edits must not overlap. Applied from the
- * highest offset down so earlier offsets stay valid; the caller is expected to
- * wrap this in a single `ydoc.transact`.
- */
-export function applyAnchoredEdits(ytext: Y.Text, edits: AnchoredEdit[]): number {
-  const text = ytext.toString();
+type ResolvedEdit = { index: number; length: number; newString: string };
 
+/**
+ * Finds where each anchored edit applies in `text`, in offset order. Each
+ * `oldString` must appear exactly once (the staleness guard: 0 matches →
+ * re-read, >1 → ambiguous), and edits must not overlap.
+ */
+function resolveAnchoredEdits(text: string, edits: AnchoredEdit[]): ResolvedEdit[] {
   const resolved = edits.map((edit) => {
     if (edit.oldString.length === 0) {
       throw new Error("old_string must not be empty.");
@@ -52,6 +50,18 @@ export function applyAnchoredEdits(ytext: Y.Text, edits: AnchoredEdit[]): number
     }
   }
 
+  return ordered;
+}
+
+/**
+ * Applies anchored search/replace edits to a Y.Text (rules in
+ * {@link resolveAnchoredEdits}). Applied from the highest offset down so
+ * earlier offsets stay valid; the caller is expected to wrap this in a single
+ * `ydoc.transact`.
+ */
+export function applyAnchoredEdits(ytext: Y.Text, edits: AnchoredEdit[]): number {
+  const ordered = resolveAnchoredEdits(ytext.toString(), edits);
+
   for (let i = ordered.length - 1; i >= 0; i -= 1) {
     const op = ordered[i]!;
     ytext.delete(op.index, op.length);
@@ -59,6 +69,19 @@ export function applyAnchoredEdits(ytext: Y.Text, edits: AnchoredEdit[]): number
   }
 
   return ordered.length;
+}
+
+/** The same anchored edits on a plain string (e.g. a CSS snippet's source). */
+export function applyAnchoredEditsToString(text: string, edits: AnchoredEdit[]): string {
+  let result = text;
+  const ordered = resolveAnchoredEdits(text, edits);
+
+  for (let i = ordered.length - 1; i >= 0; i -= 1) {
+    const op = ordered[i]!;
+    result = result.slice(0, op.index) + op.newString + result.slice(op.index + op.length);
+  }
+
+  return result;
 }
 
 /**

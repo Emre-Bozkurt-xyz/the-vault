@@ -1,7 +1,7 @@
 import "server-only";
 
 import { createHash } from "node:crypto";
-import { and, asc, eq, inArray, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, notInArray, sql } from "drizzle-orm";
 import { z } from "zod";
 
 import { db } from "@/db";
@@ -120,14 +120,40 @@ export async function getSnippetForUser(
   };
 }
 
+/**
+ * One of the user's snippets by id or by name (exact first, then
+ * case-insensitive when that matches only one). Null when the user owns no
+ * such snippet.
+ */
+export async function resolveSnippetRefForUser(
+  userId: string,
+  ref: string,
+): Promise<{ id: string; name: string } | null> {
+  const trimmed = ref.trim();
+  if (!trimmed) {
+    return null;
+  }
+  const owned = await db
+    .select({ id: snippets.id, name: snippets.name })
+    .from(snippets)
+    .where(eq(snippets.ownerId, userId));
+
+  const byId = owned.find((row) => row.id === trimmed);
+  if (byId) return byId;
+  const exact = owned.find((row) => row.name === trimmed);
+  if (exact) return exact;
+  const folded = owned.filter((row) => row.name.toLowerCase() === trimmed.toLowerCase());
+  return folded.length === 1 ? folded[0] : null;
+}
+
 type ActionResult<T = undefined> =
   | ({ ok: true } & (T extends undefined ? object : { data: T }))
   | { ok: false; message: string; diagnostics?: SnippetDiagnostic[] };
 
 export async function createSnippetForUser(
   userId: string,
-  input: { name: string; description?: string },
-): Promise<ActionResult<{ id: string }>> {
+  input: { name: string; description?: string; sourceCss?: string },
+): Promise<ActionResult<{ id: string; status: SnippetStatus; diagnostics: SnippetDiagnostic[] }>> {
   const name = nameSchema.safeParse(input.name);
   if (!name.success) {
     return { ok: false, message: name.error.issues[0]?.message ?? "Invalid name" };
@@ -135,6 +161,12 @@ export async function createSnippetForUser(
   const description = descriptionSchema.safeParse(input.description ?? undefined);
   if (!description.success) {
     return { ok: false, message: "Invalid description" };
+  }
+  if (
+    input.sourceCss !== undefined &&
+    Buffer.byteLength(input.sourceCss, "utf8") > SNIPPET_LIMITS.maxSourceBytes
+  ) {
+    return { ok: false, message: "Snippet is too large" };
   }
 
   const [{ count }] = await db
@@ -149,6 +181,9 @@ export async function createSnippetForUser(
     };
   }
 
+  // An empty snippet (the UI's "New snippet") compiles to nothing and is `ok`.
+  const compiled = input.sourceCss ? compileForStorage(input.sourceCss) : null;
+
   try {
     const [row] = await db
       .insert(snippets)
@@ -156,10 +191,25 @@ export async function createSnippetForUser(
         ownerId: userId,
         name: name.data,
         description: description.data ?? null,
+        ...(compiled && input.sourceCss
+          ? {
+              sourceCss: input.sourceCss,
+              compiledCss: compiled.compiledCss,
+              compiledHash: compiled.compiledHash,
+              status: compiled.status,
+            }
+          : {}),
       })
       .returning({ id: snippets.id });
 
-    return { ok: true, data: { id: row.id } };
+    return {
+      ok: true,
+      data: {
+        id: row.id,
+        status: compiled?.status ?? "ok",
+        diagnostics: compiled?.diagnostics ?? [],
+      },
+    };
   } catch {
     return { ok: false, message: "A snippet with that name already exists" };
   }
@@ -286,39 +336,116 @@ export type DocumentSnippetAttachment = {
   sortOrder: number;
 };
 
+async function listAttachments(documentId: string): Promise<DocumentSnippetAttachment[]> {
+  return db
+    .select({
+      snippetId: documentSnippets.snippetId,
+      name: snippets.name,
+      status: snippets.status,
+      sortOrder: documentSnippets.sortOrder,
+    })
+    .from(documentSnippets)
+    .innerJoin(snippets, eq(snippets.id, documentSnippets.snippetId))
+    .where(eq(documentSnippets.documentId, documentId))
+    .orderBy(asc(documentSnippets.sortOrder));
+}
+
+/**
+ * The snippets attached to one of the user's own documents, in the order they
+ * apply. Null when the user does not own the document: attaching is the
+ * owner's, as in the UI.
+ */
+export async function listDocumentSnippetsForOwner(
+  userId: string,
+  documentId: string,
+): Promise<DocumentSnippetAttachment[] | null> {
+  const docId = await assertDocumentOwner(userId, documentId);
+  return docId ? listAttachments(docId) : null;
+}
+
 export async function listDocumentSnippetAttachmentsForOwner(
   userId: string,
   documentId: string,
 ): Promise<{ attached: DocumentSnippetAttachment[]; available: SnippetSummary[] } | null> {
-  const docId = await assertDocumentOwner(userId, documentId);
-  if (!docId) {
+  const attached = await listDocumentSnippetsForOwner(userId, documentId);
+  if (!attached) {
     return null;
   }
 
-  const attachedRows = await db
-    .select({
-      snippetId: documentSnippets.snippetId,
-      sortOrder: documentSnippets.sortOrder,
-      name: snippets.name,
-      status: snippets.status,
-    })
-    .from(documentSnippets)
-    .innerJoin(snippets, eq(snippets.id, documentSnippets.snippetId))
-    .where(eq(documentSnippets.documentId, docId))
-    .orderBy(asc(documentSnippets.sortOrder));
-
   const all = await listSnippetsForUser(userId);
-  const attachedIds = new Set(attachedRows.map((row) => row.snippetId));
+  const attachedIds = new Set(attached.map((row) => row.snippetId));
 
   return {
-    attached: attachedRows.map((row) => ({
-      snippetId: row.snippetId,
-      name: row.name,
-      status: row.status,
-      sortOrder: row.sortOrder,
-    })),
+    attached,
     available: all.filter((snippet) => !attachedIds.has(snippet.id)),
   };
+}
+
+/**
+ * Makes a document's attached snippets exactly `snippetIds`, in that order:
+ * attaches, detaches and reorders in one transaction. Owner only, and only
+ * the user's own snippets. `changed` says whether the styling changed.
+ */
+export async function setDocumentSnippetsForOwner(
+  userId: string,
+  documentId: string,
+  snippetIds: readonly string[],
+): Promise<ActionResult<{ attached: DocumentSnippetAttachment[]; changed: boolean }>> {
+  const docId = await assertDocumentOwner(userId, documentId);
+  if (!docId) {
+    return { ok: false, message: "Document not found" };
+  }
+  const ids = z.array(idSchema).safeParse(snippetIds);
+  if (!ids.success) {
+    return { ok: false, message: "Invalid snippet" };
+  }
+  if (new Set(ids.data).size !== ids.data.length) {
+    return { ok: false, message: "A snippet is listed more than once" };
+  }
+  if (ids.data.length > SNIPPET_LIMITS.maxSnippetsPerDocument) {
+    return {
+      ok: false,
+      message: `A document can have at most ${SNIPPET_LIMITS.maxSnippetsPerDocument} snippets`,
+    };
+  }
+  if (ids.data.length > 0) {
+    const owned = await db
+      .select({ id: snippets.id })
+      .from(snippets)
+      .where(and(eq(snippets.ownerId, userId), inArray(snippets.id, ids.data)));
+    if (owned.length !== ids.data.length) {
+      return { ok: false, message: "Snippet not found" };
+    }
+  }
+
+  const before = await listAttachments(docId);
+  const changed =
+    before.length !== ids.data.length ||
+    before.some((row, index) => row.snippetId !== ids.data[index]);
+
+  if (changed) {
+    await db.transaction(async (tx) => {
+      // Only the dropped ones go; kept ones keep their row (and createdAt).
+      await tx
+        .delete(documentSnippets)
+        .where(
+          ids.data.length > 0
+            ? and(eq(documentSnippets.documentId, docId), notInArray(documentSnippets.snippetId, ids.data))
+            : eq(documentSnippets.documentId, docId),
+        );
+      if (ids.data.length > 0) {
+        await tx
+          .insert(documentSnippets)
+          .values(ids.data.map((snippetId, sortOrder) => ({ documentId: docId, snippetId, sortOrder })))
+          .onConflictDoUpdate({
+            target: [documentSnippets.documentId, documentSnippets.snippetId],
+            set: { sortOrder: sql`excluded.sort_order` },
+          });
+      }
+    });
+  }
+
+  return { ok: true, data: { attached: changed ? await listAttachments(docId) : before, changed } };
 }
 
 export async function attachSnippetToDocument(

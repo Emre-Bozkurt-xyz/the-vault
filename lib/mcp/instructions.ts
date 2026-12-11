@@ -20,6 +20,7 @@ Editing:
 - Read before editing. edit_document takes exact, unique old_string anchors and never needs the whole document; append_to_document and insert_at_heading need no anchors. Edits merge live with anyone else editing.
 - update_document changes the title and frontmatter properties (tags, summary, status, project, aliases), not the body.
 - Agent edits create restore points; list_versions / restore_version undo them. delete_document moves a document to the Bin (list_deleted_documents, restore_document).
+- Styling: CSS snippets restyle the documents they are attached to, for everyone who reads them; read_document lists a document's snippets. Call get_snippet_guide before writing CSS. create_snippet and update_snippet return the compiler's diagnostics (dropped rules) to fix; set_document_snippets attaches, detaches and orders them (owner only). Snippets are never deleted by agents: detach instead.
 
 Extensions:
 - Optional features (tasks, calendars, calculations, dictionary, stickers, kitchen) expose actions through list_extension_actions and run_extension_action. Call list_extension_actions first for ids and input schemas. If a needed extension is listed under disabledExtensions, ask the user to enable it in Settings → Extensions.

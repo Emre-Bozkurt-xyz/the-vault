@@ -45,6 +45,9 @@ export const MCP_WRITE_TOOLS: ReadonlySet<string> = new Set([
   "edit_document",
   "append_to_document",
   "insert_at_heading",
+  "create_snippet",
+  "update_snippet",
+  "set_document_snippets",
 ]);
 
 export const EXTENSION_ACTION_TOOL = "run_extension_action";

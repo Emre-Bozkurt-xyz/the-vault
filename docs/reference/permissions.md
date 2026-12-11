@@ -49,6 +49,7 @@ Rules currently enforced:
 | Share links grant dynamic read/edit access | Yes | `getDocumentByShareLink()`, `/share/[token]`, optional `shareLinkId` save checks |
 | Only owner can publish | Yes | `publishDocumentAction()`, `unpublishDocumentAction()` |
 | MCP `read_asset` opens only what the browser would: own or public asset, or one embedded in a document the user can read (never via a share link); never a binned asset, never for a banned user | Yes | `getReadableAssetThroughAnyDocument()` in `server/assets.ts` (asks `getReadableAsset()` only), `lib/mcp/read-asset.ts` |
+| MCP snippet tools reach only the caller's own snippets, and a document's snippets (list, attach, detach, reorder) only on documents the caller owns; a collaborator is told "owner only", a stranger gets not found | Yes | `server/snippets.ts` (`assertDocumentOwner`, owner-scoped queries), `lib/mcp/snippet-tools.ts` (`getDocumentForUser` first), `server/snippets.integration.test.ts` |
 | Group member gets editor (never more) on the group's documents | Yes | `lib/permissions.ts` `isMemberOfGroup()`; SQL twin in `scripts/collab-server.mjs` `onAuthenticate` |
 | Group membership never grants share/delete/publish | Yes | `getDocumentAccess`: `canShare`/`canDelete`/`canPublish` stay tied to `isDocOwner` (direct `document_permissions` role), untouched by the group branch |
 

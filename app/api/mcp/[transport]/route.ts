@@ -4,6 +4,7 @@ import type { AuthInfo } from "@modelcontextprotocol/sdk/server/auth/types.js";
 import { registerVaultDocumentTools } from "@/lib/mcp/document-tools";
 import { registerVaultDocumentWriteTools } from "@/lib/mcp/document-write-tools";
 import { registerVaultExtensionTools } from "@/lib/mcp/extension-tools";
+import { registerVaultSnippetTools } from "@/lib/mcp/snippet-tools";
 import { vaultMcpInstructions } from "@/lib/mcp/instructions";
 import { resolveAccessToken } from "@/lib/mcp/oauth";
 import { instrumentMcpTools } from "@/lib/mcp/observability";
@@ -19,6 +20,7 @@ const baseHandler = createMcpHandler(
     registerVaultDocumentTools(server);
     registerVaultDocumentWriteTools(server);
     registerVaultExtensionTools(server);
+    registerVaultSnippetTools(server);
   },
   {
     serverInfo: { name: "vault", version: "0.2.0" },

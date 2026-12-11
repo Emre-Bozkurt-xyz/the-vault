@@ -156,6 +156,30 @@ document. Input: `assetId` (an id, `asset:<id>` or the whole embed) and optional
   undecodable images return the metadata with a note. No PDF rendering.
 - `read_document` does not attach images inline.
 
+**Snippets (2026-12-11).** CSS snippets for agents, in `lib/mcp/snippet-tools.ts`,
+over the owner-checked helpers in `server/snippets.ts` that the Snippets page
+uses. A snippet argument takes an id or a name (exact, then case-insensitive when
+unique).
+
+| Tool | Notes |
+|---|---|
+| `get_snippet_guide` | The shipped guide `content/docs/customization/css-snippets.md` (classes, variables, allowed CSS, limits, examples), whole or one `section` |
+| `list_snippets` | The caller's snippets (status, size, `attachedCount`) and the limits; with `documentId`, that document's attached snippets in order |
+| `read_snippet` | Source CSS, status, the compiler's diagnostics, documents it styles (with paths) |
+| `create_snippet` | Name, description, CSS, optional `attachTo` (checked before creating); returns status and diagnostics |
+| `update_snippet` | Name, description, and CSS whole (`css`) or as anchored `edits` (as `edit_document`) |
+| `set_document_snippets` | The document's full ordered list: attaches, detaches and reorders in one transaction |
+
+- *Owner only*, as in the app: attaching, and seeing a document's snippets,
+  needs the document's owner and the caller's own snippets. A collaborator gets
+  "owner only"; a stranger gets the usual not found. `read_document` lists
+  `snippets` only on the caller's own documents.
+- *No delete.* Snippets have no Bin, so agents detach instead (decided with the
+  user, 2026-12-11).
+- *Live*: the same notices as the UI (`server/snippet-events.ts`): `styles` for
+  the affected documents, `settings` for the owner's other tabs.
+- The three writes count against the write budget.
+
 ### Efficient editing contract (Copilot/Claude-style)
 
 The agent must **never resend the whole document**. We use anchored

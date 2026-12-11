@@ -16,7 +16,7 @@ and official docs; a `/workspace` shell with tabs and panels; a media library
 on private-by-default R2 assets with folders, a Bin and share links; an
 extension SDK (`extensions/`: calendar, stickers, dictionary, calc, tasks, kitchen);
 tasks, an agenda and Markdown boards; code blocks run in a gVisor sandbox; an
-MCP server with its own OAuth server and a knowledge-base tool (`get_context`);
+MCP server with its own OAuth server, a knowledge-base tool (`get_context`) and CSS snippet tools;
 the Den embed bridge; user CSS snippets; a PWA shell; a Windows desktop app;
 live updates across tabs and users.
 
@@ -42,7 +42,7 @@ first lines say so).
 | Media library, folders, Bin, share links | `26_MEDIA_LIBRARY_AND_FOLDERS_PLAN.md` | All slices deployed. Left: Playwright media specs |
 | Settings and extension browser | `13_SETTINGS_AND_EXTENSION_BROWSER_PLAN.md` | Built. Left: a browser pass over the settings modal |
 | Metadata, tags, search | `14_METADATA_TAGS_SEARCH_PLAN.md` | Built. Left: click through folder default tags in a running app |
-| MCP integration | `15_MCP_INTEGRATION_PLAN.md` | Phases 1-4 implemented. Open item: read-while-hot |
+| MCP integration | `15_MCP_INTEGRATION_PLAN.md` | Phases 1-4 implemented. Snippet tools (list, read, create, update, attach; no delete) built 2026-12-11, not yet deployed or tried from a real client. Open item: read-while-hot |
 | Den embed bridge | `DEN_EMBED_BRIDGE.md` | Implemented; never run against a real Den client. An admin page for services is deferred |
 | Markdown backbone, workspace UI | `09_MARKDOWN_PIVOT_PLAN.md`, `10_WORKSPACE_UI_REVAMP_PLAN.md` | One row each was still marked in progress in the old tracker (the Live preview layer; a final visual pass). Both may be stale: check, then close them |
 

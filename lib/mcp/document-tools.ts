@@ -9,6 +9,7 @@ import {
   listDocumentVersionsForUser,
 } from "@/server/documents-data";
 import { listAssetsForUser } from "@/server/assets";
+import { listDocumentSnippetsForOwner } from "@/server/snippets";
 import { normalizeTagList } from "@/lib/content-metadata";
 import { resolveMcpUserId } from "@/lib/mcp/user";
 import {
@@ -463,7 +464,7 @@ export function registerVaultDocumentTools(server: McpServer): void {
     {
       title: "Read a document",
       description:
-        "Read a document's markdown, with its path (folder + title), tags, and total line count. By default returns the whole body; pass startLine/endLine (1-based, inclusive) or a heading to read only part of it (cheaper for large docs) — the response says which lines were returned. The returned `version` (updatedAt) lets you detect concurrent changes. Also returns `links`: documents it links to and that link to it.",
+        "Read a document's markdown, with its path (folder + title), tags, and total line count. By default returns the whole body; pass startLine/endLine (1-based, inclusive) or a heading to read only part of it (cheaper for large docs) — the response says which lines were returned. The returned `version` (updatedAt) lets you detect concurrent changes. Also returns `links`: documents it links to and that link to it, and, on your own documents, the CSS `snippets` styling it (see list_snippets).",
       inputSchema: {
         documentId: z.string().uuid().describe("The document id."),
         startLine: z
@@ -523,9 +524,13 @@ export function registerVaultDocumentTools(server: McpServer): void {
           };
         }
 
-        const [location, tagMap] = await Promise.all([
+        const [location, tagMap, snippets] = await Promise.all([
           describeDocumentLocation(userId, document),
           listTagsForDocumentIds([document.id]),
+          // Only the owner sees which snippets style a document, as in the app.
+          document.access.role === "owner"
+            ? listDocumentSnippetsForOwner(userId, document.id)
+            : null,
         ]);
         // Links come from the whole document, not the returned slice.
         const links = includeLinks
@@ -542,6 +547,9 @@ export function registerVaultDocumentTools(server: McpServer): void {
           lineCount,
           ...(lines ? { lines } : {}),
           markdown: body,
+          ...(snippets && snippets.length > 0
+            ? { snippets: snippets.map((row) => ({ id: row.snippetId, name: row.name, status: row.status })) }
+            : {}),
           ...(links ? { links } : {}),
         });
       }),

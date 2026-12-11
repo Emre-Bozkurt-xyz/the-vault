@@ -1,13 +1,12 @@
 "use server";
 
-import { revalidatePath } from "next/cache";
-
 import { SNIPPET_LIMITS } from "@/lib/config/snippet-limits";
 import { checkRateLimit } from "@/lib/rate-limit";
 import { compileSnippetCached, serveSnippetCss } from "@/lib/snippets/cache";
 import type { SnippetDiagnostic } from "@/lib/snippets/compile";
 import { requireActiveUser } from "@/server/authz";
 import { publishLiveEvent } from "@/server/live-events";
+import { announceDocumentStylesChanged, announceSnippetsChanged } from "@/server/snippet-events";
 import {
   attachSnippetToDocument,
   createSnippetForUser,
@@ -22,26 +21,9 @@ import {
 } from "@/server/snippets";
 import { upsertUserSetting } from "@/server/user-settings";
 
-/**
- * Tells the user's other open tabs that their snippets (or a document's
- * attached ones) changed: the `settings` live topic
- * (docs/29_LIVE_UPDATES_PLAN.md §2.3), on which they re-read the settings
- * modal and re-render the page, attached snippet CSS included. Only after a
- * write that succeeded.
- */
 async function publishSnippetsChanged<T extends { ok: boolean }>(userId: string, result: T): Promise<T> {
-  if (result.ok) await publishLiveEvent({ topic: "settings", ids: ["snippets"], users: [userId] });
+  if (result.ok) await announceSnippetsChanged(userId);
   return result;
-}
-
-/**
- * Tells everyone who can read these documents that the snippet CSS applied to
- * them changed (the `styles` live topic): their open document pages
- * re-render with it (`LiveRouteRefresh` on the document page). The audience is
- * resolved from the ids, as for `docs`.
- */
-async function publishDocumentStylesChanged(documentIds: readonly string[]) {
-  if (documentIds.length > 0) await publishLiveEvent({ topic: "styles", ids: documentIds });
 }
 
 export async function listSnippetsAction() {
@@ -83,7 +65,7 @@ export async function updateSnippetAction(
   const result = await updateSnippetForUser(user.id, snippetId, input);
   // A rename or a new description changes no document's styling.
   if (result.ok && input.sourceCss !== undefined) {
-    await publishDocumentStylesChanged(await listDocumentIdsUsingSnippet(user.id, snippetId));
+    await announceDocumentStylesChanged(await listDocumentIdsUsingSnippet(user.id, snippetId));
   }
   return publishSnippetsChanged(user.id, result);
 }
@@ -93,7 +75,7 @@ export async function deleteSnippetAction(snippetId: string) {
   // Read before: deleting the snippet removes its attachments.
   const documentIds = await listDocumentIdsUsingSnippet(user.id, snippetId);
   const result = await deleteSnippetForUser(user.id, snippetId);
-  if (result.ok) await publishDocumentStylesChanged(documentIds);
+  if (result.ok) await announceDocumentStylesChanged(documentIds);
   return publishSnippetsChanged(user.id, result);
 }
 
@@ -154,10 +136,7 @@ export async function attachSnippetAction(
 ) {
   const user = await requireActiveUser();
   const result = await attachSnippetToDocument(user.id, documentId, snippetId);
-  if (result.ok) {
-    revalidatePath(`/docs/${documentId}`);
-    await publishDocumentStylesChanged([documentId]);
-  }
+  if (result.ok) await announceDocumentStylesChanged([documentId], { revalidate: true });
   return publishSnippetsChanged(user.id, result);
 }
 
@@ -167,10 +146,7 @@ export async function detachSnippetAction(
 ) {
   const user = await requireActiveUser();
   const result = await detachSnippetFromDocument(user.id, documentId, snippetId);
-  if (result.ok) {
-    revalidatePath(`/docs/${documentId}`);
-    await publishDocumentStylesChanged([documentId]);
-  }
+  if (result.ok) await announceDocumentStylesChanged([documentId], { revalidate: true });
   return publishSnippetsChanged(user.id, result);
 }
 
@@ -184,9 +160,6 @@ export async function reorderDocumentSnippetsAction(
     documentId,
     orderedSnippetIds,
   );
-  if (result.ok) {
-    revalidatePath(`/docs/${documentId}`);
-    await publishDocumentStylesChanged([documentId]);
-  }
+  if (result.ok) await announceDocumentStylesChanged([documentId], { revalidate: true });
   return publishSnippetsChanged(user.id, result);
 }
