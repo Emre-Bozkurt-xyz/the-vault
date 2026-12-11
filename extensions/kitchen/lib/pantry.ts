@@ -22,7 +22,7 @@
  * as it is), and every edit rewrites only the lines it touches, so a person's
  * own notes inside the block survive the extension's changes.
  */
-import { isPantryUnit, parseNumber, readLeadingUnit } from "./quantity";
+import { isPantryUnit, parseNumber, pluralUnit, readLeadingUnit } from "./quantity";
 
 export type PantryLevel = "full" | "half" | "low";
 export const PANTRY_LEVELS: readonly PantryLevel[] = ["full", "half", "low"];
@@ -184,13 +184,6 @@ const COUNT_NOUNS: Record<string, string> = {
   tub: "tub", tubs: "tub", bulb: "bulb", bulbs: "bulb", stick: "stick", sticks: "stick", slice: "slice", slices: "slice",
 };
 
-/** "heads" for 1.5 head, "head" for 1. */
-export function nounFor(unit: string, value: number): string {
-  if (value <= 1) return unit;
-  if (unit === "loaf") return "loaves";
-  if (/(?:x|ch|sh|s)$/.test(unit)) return `${unit}es`;
-  return `${unit}s`;
-}
 
 const DECIMAL = String.raw`\d+(?:[.,]\d+)?`;
 
@@ -238,7 +231,7 @@ function amountPrefix(amount: PantryAmount): string {
     return amount.size ? `${trimNumber(amount.count)}x${trimNumber(amount.size.value)}${amount.size.unit}` : trimNumber(amount.count);
   }
   if (amount.kind === "measure") {
-    return isPantryUnit(amount.unit) ? `${trimNumber(amount.value)}${amount.unit}` : `${trimNumber(amount.value)} ${nounFor(amount.unit, amount.value)}`;
+    return isPantryUnit(amount.unit) ? `${trimNumber(amount.value)}${amount.unit}` : `${trimNumber(amount.value)} ${pluralUnit(amount.unit, amount.value)}`;
   }
   return "";
 }
@@ -252,7 +245,7 @@ export function amountWords(amount: PantryAmount): string {
     case "count":
       return amount.size ? `${trimNumber(amount.count)} × ${trimNumber(amount.size.value)} ${amount.size.unit}` : trimNumber(amount.count);
     case "measure":
-      return `${trimNumber(amount.value)} ${isPantryUnit(amount.unit) ? amount.unit : nounFor(amount.unit, amount.value)}`;
+      return `${trimNumber(amount.value)} ${isPantryUnit(amount.unit) ? amount.unit : pluralUnit(amount.unit, amount.value)}`;
     case "level":
       return amount.level.charAt(0).toUpperCase() + amount.level.slice(1);
     case "none":

@@ -277,6 +277,180 @@ ${markdown}`, { folderId: folder });
     await expect.poll(() => storedMarkdown(kitchen), { timeout: 15_000 }).toMatch(/- Mustard\n/);
   });
 
+  /**
+   * The phone matrix (docs/33_KITCHEN_POLISH_PLAN.md §8): at 360 × 640 and
+   * 412 × 915, in Live and Read mode, on the real pantry: nothing in the block
+   * is wider than the block, the document never scrolls sideways, the dock is
+   * on screen, the toast is on screen after an action, and every sheet fits
+   * the screen with its footer on it.
+   */
+  for (const size of [
+    { width: 360, height: 640 },
+    { width: 412, height: 915 },
+  ]) {
+    for (const mode of ["Live", "Read"] as const) {
+      test(`the phone matrix at ${size.width} × ${size.height} in ${mode} mode`, async ({ page, seedDoc, seedFolder, setExtension }, testInfo) => {
+        await page.setViewportSize(size);
+        const folder = await seedFolder(`phone matrix ${size.width} ${mode}`);
+        const markdown = readFileSync("extensions/kitchen/fixtures/real-pantry.md", "utf8");
+        const kitchen = await seedDoc(`phone matrix ${size.width} ${mode}`, `# Matrix\n\n${markdown}`, { folderId: folder });
+        await setExtension("vault.kitchen", true, { folderId: folder, currentKitchen: kitchen });
+        await openDoc(page, kitchen);
+        const pantry = page.locator(".vault-pantry");
+        const dock = page.locator("[data-extension-dock]");
+        const toast = page.locator("[data-workspace-toast]");
+        await expect(pantry.locator(".vault-pantry-row").first()).toBeVisible();
+        if (mode === "Read") {
+          await page.locator('button[title="Read mode"]').dispatchEvent("click");
+          await expect(pantry.locator(".vault-pantry-row").first()).toBeVisible();
+        }
+        const navTop = (await page.getByRole("navigation", { name: "Workspace actions" }).boundingBox())!.y;
+        const onScreen = (box: { x: number; y: number; width: number; height: number } | null) => {
+          expect(box).not.toBeNull();
+          expect(box!.y).toBeGreaterThanOrEqual(0);
+          expect(box!.x).toBeGreaterThanOrEqual(0);
+          expect(box!.x + box!.width).toBeLessThanOrEqual(size.width + 1);
+          expect(box!.y + box!.height).toBeLessThanOrEqual(navTop + 1);
+        };
+
+        // Nothing wider than the block; no sideways scroll, in the document or the editor.
+        const wide = await pantry.evaluate((root) => {
+          const limit = root.getBoundingClientRect().right + 1;
+          return Array.from(root.querySelectorAll("*"))
+            .filter((el) => el.getBoundingClientRect().width > 0 && el.getBoundingClientRect().right > limit)
+            .map((el) => el.className.toString());
+        });
+        expect(wide).toEqual([]);
+        expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(1);
+        if (mode === "Live") {
+          expect(await page.locator(".cm-scroller").evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+        }
+
+        // The dock at the thumb, with the pantry running on below.
+        await pantry.evaluate((el) => el.scrollIntoView({ block: "start" }));
+        await expect(dock).toBeVisible();
+        onScreen(await dock.getByPlaceholder("Add or find…").boundingBox());
+
+        // An action: the toast is on screen, above the dock; Undo puts it back.
+        const lemons = pantry.locator(".vault-pantry-sections .vault-pantry-row").filter({ hasText: "Lemons" });
+        await lemons.evaluate((el) => el.scrollIntoView({ block: "center" }));
+        await lemons.getByRole("button", { name: "One less Lemons" }).tap();
+        await expect(toast).toContainText("Lemons used up");
+        const toastBox = (await toast.boundingBox())!;
+        onScreen(toastBox);
+        if (await dock.isVisible()) expect(toastBox.y + toastBox.height).toBeLessThanOrEqual((await dock.boundingBox())!.y + 1);
+        await toast.getByRole("button", { name: "Undo" }).tap();
+        await expect(toast).toHaveCount(0);
+        await expect(lemons.getByRole("button", { name: "One less Lemons" })).toBeVisible({ timeout: 15_000 });
+
+        // Every sheet: inside the screen, its footer on it.
+        const sheet = page.getByRole("dialog");
+        const sheetFits = async (shot: string) => {
+          await expect(sheet).toBeVisible();
+          await page.waitForTimeout(400); // the open animation
+          const box = (await sheet.boundingBox())!;
+          expect(box.x).toBeGreaterThanOrEqual(-1);
+          expect(box.y).toBeGreaterThanOrEqual(-1);
+          expect(box.x + box.width).toBeLessThanOrEqual(size.width + 1);
+          expect(box.y + box.height).toBeLessThanOrEqual(size.height + 1);
+          const foot = await sheet.locator(".vault-kitchen-sheet-foot").boundingBox();
+          expect(foot).not.toBeNull();
+          expect(foot!.y).toBeGreaterThanOrEqual(box.y);
+          expect(foot!.y + foot!.height).toBeLessThanOrEqual(size.height + 1);
+          await page.screenshot({ path: testInfo.outputPath(shot) });
+          await sheet.getByRole("button", { name: "Close" }).tap();
+          await expect(sheet).toHaveCount(0);
+        };
+        for (const name of ["Jumbo chicken sausages", "Spices"]) {
+          const row = pantry.locator(".vault-pantry-sections .vault-pantry-row").filter({ hasText: name }).first();
+          await row.evaluate((el) => el.scrollIntoView({ block: "center" }));
+          await row.locator(".vault-kitchen-row-main").tap();
+          await sheetFits(`sheet-${name}.png`);
+        }
+        await pantry.evaluate((el) => el.scrollIntoView({ block: "start" }));
+        await dock.getByRole("button", { name: /Shopping list/ }).tap();
+        await sheetFits("sheet-shopping.png");
+        await dock.getByPlaceholder("Add or find…").tap();
+        await dock.getByRole("button", { name: "Paste a list" }).tap();
+        await sheet.getByRole("textbox", { name: "List to add" }).fill("Fridge:\n- 2 lemons\n- Kiwi\n- 1 L oat milk\n- Butter");
+        await sheetFits("sheet-paste.png");
+        const undated = pantry.locator(".vault-pantry-undated");
+        await undated.evaluate((el) => el.scrollIntoView({ block: "center" }));
+        await undated.tap();
+        await sheetFits("sheet-triage.png");
+      });
+    }
+  }
+
+  test("a document that starts with a pantry or a card keeps it rendered after a sheet and an edit", async (
+    { page, seedDoc, seedFolder, setExtension, storedMarkdown },
+    testInfo,
+  ) => {
+    const folder = await seedFolder("phone top of page");
+    const kitchen = await seedDoc("phone top pantry", [":::pantry", "### Fridge", "- 6 Eggs", "- Mayo :level[low]", "- Milk", ":::", "", "After."].join("\n"), {
+      folderId: folder,
+    });
+    const recipe = await seedDoc("phone top card", [":::ingredients{serves=2}", "- 3 eggs", "- 100 ml milk", ":::", "", "1. Whisk."].join("\n"), { folderId: folder });
+    await setExtension("vault.kitchen", true, { folderId: folder, currentKitchen: kitchen });
+
+    await openDoc(page, kitchen);
+    const pantry = page.locator(".vault-pantry");
+    const sheet = page.getByRole("dialog");
+    const toast = page.locator("[data-workspace-toast]");
+    await expect(pantry.locator(".vault-pantry-row").first()).toBeVisible();
+    // The editor's untouched caret (position 0, the block's edge) selects nothing.
+    await expect(page.locator(".vault-object-tooltip")).toHaveCount(0);
+    await expect(page.locator(".vault-cm-live-object-selected")).toHaveCount(0);
+
+    // Closing a sheet leaves the block rendered and unselected.
+    await pantry.getByRole("button", { name: /^Milk/ }).tap();
+    await expect(sheet).toBeVisible();
+    await sheet.getByRole("button", { name: "Close" }).tap();
+    await expect(sheet).toHaveCount(0);
+    await expect(pantry).toBeVisible();
+    await expect(page.locator(".vault-object-tooltip")).toHaveCount(0);
+
+    // An edit from the sheet keeps the block rendered (no raw Markdown), and Undo works.
+    await pantry.getByRole("button", { name: /^Milk/ }).tap();
+    await sheet.getByRole("button", { name: "Used up" }).tap();
+    await expect.poll(() => editorText(page)).toContain("- Milk :out");
+    await expect(pantry).toBeVisible();
+    await expect(page.locator(".cm-line").filter({ hasText: ":::pantry" })).toHaveCount(0);
+    await page.screenshot({ path: testInfo.outputPath("top-pantry-after-edit.png") });
+    await toast.getByRole("button", { name: "Undo" }).tap();
+    await expect.poll(() => editorText(page)).toContain("- Milk\n:::");
+    await expect(pantry).toBeVisible();
+
+    // The stepper, the same.
+    await pantry.getByRole("button", { name: "One less Eggs" }).tap();
+    await expect.poll(() => editorText(page)).toContain("- 5 Eggs");
+    await expect(page.locator(".cm-line").filter({ hasText: ":::pantry" })).toHaveCount(0);
+
+    // Read mode: the same edit goes through the server, and the page stays rendered.
+    await page.locator('button[title="Read mode"]').dispatchEvent("click");
+    await expect(pantry.locator(".vault-pantry-row").first()).toBeVisible();
+    await pantry.getByRole("button", { name: /^Mayo/ }).tap();
+    await sheet.getByRole("button", { name: "Close" }).tap();
+    await expect(sheet).toHaveCount(0);
+    await expect(pantry).toBeVisible();
+    await page.locator('button[title="Read mode"]').dispatchEvent("click");
+
+    // A recipe card first: ticking, scaling and "I made this" keep it rendered.
+    await expect.poll(() => storedMarkdown(kitchen), { timeout: 15_000 }).toContain("- 5 Eggs");
+    await openDoc(page, recipe);
+    const card = page.locator(".vault-ingredients");
+    await expect(card).toBeVisible();
+    await expect(page.locator(".vault-object-tooltip")).toHaveCount(0);
+    await card.getByRole("checkbox", { name: /eggs/ }).tap();
+    await card.getByRole("button", { name: "I made this" }).tap();
+    await expect(sheet).toBeVisible();
+    await sheet.getByRole("button", { name: "Close" }).tap();
+    await expect(sheet).toHaveCount(0);
+    await expect(card).toBeVisible();
+    await expect(page.locator(".cm-line").filter({ hasText: ":::ingredients" })).toHaveCount(0);
+    await expect(page.locator(".vault-object-tooltip")).toHaveCount(0);
+  });
+
   test("two pantries share one dock; a document without one has none", async ({ page, seedDoc, seedFolder, setExtension }) => {
     const folder = await seedFolder("phone two pantries");
     const rows = (prefix: string) => Array.from({ length: 14 }, (_, index) => `- ${prefix} item ${index + 1}`).join("\n");

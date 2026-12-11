@@ -13,7 +13,7 @@ import { storageOf, type Freshness } from "./lib/freshness";
 import { ideasFor } from "./lib/ideas";
 import { recipeFolder, recipeMarkdown, type RecipeDraft } from "./lib/save-recipe";
 import { elsewhere, kitchensIn, resolveKitchen, stockOf, useSoonOf, type Kitchen, type StockEntry } from "./lib/kitchens";
-import { applyPantryOp, draftForOtherKitchen, findItem, refOf, type PantryOp } from "./lib/ops";
+import { applyPantryOp, draftForOtherKitchen, findItem, putAwayPlace, refOf, type PantryOp } from "./lib/ops";
 import { amountWords, groupBatches, normalizeName, parseItemLine, type PantryAmount, type PantryItem } from "./lib/pantry";
 import { parseQuickAdd } from "./lib/quick-add";
 import { coverageOf, rankRecipes, recipesIn, type Recipe } from "./lib/recipes";
@@ -398,6 +398,21 @@ function opFor(kitchen: Kitchen, change: Change, today: string): PantryOp | stri
   }
 }
 
+/**
+ * What an agent is told when a change put a To-buy line away: where it went,
+ * and when nothing said where it belongs (`putAwayPlace`), that it was a guess.
+ */
+function putAwayNote(kitchen: Kitchen, op: PantryOp): string | null {
+  if (op.op !== "restock") return null;
+  const body = kitchen.pantry.lines.join("\n");
+  const item = findItem(body, op.ref);
+  if (!item?.toBuy) return null;
+  const { place, known } = putAwayPlace(body, item.name);
+  return known
+    ? `${item.name} put away in ${place}.`
+    : `${item.name} put away in ${place}: nothing said where it goes, so move it if it belongs elsewhere.`;
+}
+
 async function moveAcross(
   context: ExtensionAgentActionContext,
   kitchens: Kitchen[],
@@ -596,7 +611,7 @@ export default defineServer(manifest, {
               continue;
             }
             const changed = await writeKitchen(context, kitchen, (body) => applyPantryOp(body, op));
-            results.push(changed ? `${change.action}: ${change.item}` : `No change for "${change.item}".`);
+            results.push(changed ? putAwayNote(kitchen, op) ?? `${change.action}: ${change.item}` : `No change for "${change.item}".`);
             if (changed && change.action === "toss") {
               const tossed = findByName(kitchen, change.item)?.name ?? change.item;
               await recordWaste(context, [{ day: today, name: tossed, kitchen: kitchen.name }]);
@@ -1116,7 +1131,8 @@ export default defineServer(manifest, {
           await access.update(found.hub.documentId, (markdown) => withDashboard(markdown));
           return { data: { documentId: found.hub.documentId, title: found.hub.title }, message: `Added the dashboard to ${found.hub.title}.` };
         }
-        const created = await access.create({ title: found.name, markdown: withDashboard(`# ${found.name}`), folderIds: [folderId] });
+        // No heading: the document's own title already says it.
+        const created = await access.create({ title: found.name, markdown: withDashboard(""), folderIds: [folderId] });
         return { data: { documentId: created.documentId, title: created.title }, message: `Created ${created.title} with the dashboard.` };
       },
     },

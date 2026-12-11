@@ -136,9 +136,10 @@
     stroke-width: 2.6;
   }
 
+  /* Fresh is quiet (a full grey ring is not a radio button); only urgency has colour. */
   .vault-pantry-ring-arc {
     fill: none;
-    stroke: var(--foreground);
+    stroke: color-mix(in oklab, var(--muted-foreground) 80%, transparent);
     stroke-width: 2.6;
     stroke-linecap: round;
   }
@@ -203,6 +204,18 @@
 
   .vault-pantry-tab-count {
     opacity: 0.6;
+  }
+
+  /* Four places fit a 360 px phone without scrolling sideways. */
+  @media (max-width: 400px) {
+    .vault-pantry-tabs {
+      gap: 0.3rem;
+      padding-inline: 0.75rem;
+    }
+
+    .vault-pantry-tab {
+      padding: 0 0.65rem;
+    }
   }
 
   /* ---- Sections and rows: one line, 44px, the amount at the right. */

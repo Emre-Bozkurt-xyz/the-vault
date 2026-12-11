@@ -1,13 +1,15 @@
 # Kitchen Polish Plan (the second pass)
 
-> **State, 2026-12-11:** Approved by the user the same day (all four
-> decisions in §9 as recommended); being built on branch `kitchen-polish`. Written after the user
-> tried Kitchen in their own vault and found it "lacking in polish, not
-> mature enough", with phone layout bugs on the first pantry they opened.
-> This plan is the result of an audit of every Kitchen screen at phone size
-> on the user's real pantry and recipe text. It replaces §5 of
-> `32_KITCHEN_PLAN.md` where the two disagree. The "Open steps" table at the
-> end is the only record of progress.
+> **State:** Built 2026-12-11 on branch `kitchen-polish`, not yet merged or
+> deployed. Approved by the user the same day (all four decisions in §9 as
+> recommended). Written after the user tried Kitchen in their own vault and
+> found it "lacking in polish, not mature enough", with phone layout bugs on
+> the first pantry they opened. This plan is the result of an audit of every
+> Kitchen screen at phone size on the user's real pantry and recipe text. It
+> replaces §5 of `32_KITCHEN_PLAN.md` where the two disagree. Still
+> unverifiable without the user's phone (§8): the dock and a sheet's text
+> field with a real on-screen keyboard, the screen staying awake in cook mode,
+> and the timer alarm.
 
 ## 1. Why a second pass
 
@@ -288,7 +290,10 @@ The list becomes a real list (decision 1 in §9):
 - As built (2026-12-11): the pantry writes amounts the way stock lines do
   (`- 2lb Ground beef — one for meat sauce`; `2 lb` is read too), `:got`
   also ticks a stock line's `:buy`, and a new place is added before the
-  section so it stays last.
+  section so it stays last. Put away never leaves a line ticked: where the
+  sheet cannot tell, it asks; where nothing can be asked (an agent, the
+  `putAway` op without a place), the thing goes on the kitchen's shelf and
+  the agent is told so.
 - A reserved **To buy** section inside the pantry holds things to buy that
   are not stock: an amount, a name, a note. Stock lines keep `:buy` for
   "running low, get more". The list is both, in one place.
@@ -430,4 +435,4 @@ Items 3 and 4 widen the extension API; `extensions/README.md` and
 | 5. Shopping | Done 2026-12-11 | §4.6 as designed. Format: `### To buy` lines parse as items with `toBuy` (and `out`, `buy` set, so every stock reader skips them; not a location); `:got` ticks them and stock `:buy` lines; new places are added before the section. Ops `got`, `editBuy`, `putAway` (ticked To-buy lines go where that item lived, else by kind via `placeFor`, else the place the sheet asked for; left ticked when none says; ticked stock restocks, a level back to full), `migrate` (never-stocked `:out :buy` lines: shown under To buy at once, written on the first interface edit, which runs it before its own ops). `list` puts new names (with an amount and note) under To buy. Full-screen sheet: tick rows, ⋯ (Change amount or note, Take off the list), "Where does it go?" only when unknown, Bought select and Put away N above the pinned add field. `:::shopping`: the same lines per kitchen, tickable through the UI-only `shopTick` action (permission-checked `writeKitchen`), "Put away N in <kitchen>" link. Agents: `shoppingList` returns both kinds with amount, note, ticked; `addToShoppingList` takes `{ name, amount, note }` too; `adjustStock` buy of an unknown name lists it, unbuy removes a To-buy line, add of a listed thing puts it away; `getStock` and `listKitchens` never count To-buy lines. Verified: vitest (`shopping.test.ts`, `server.test.ts`, `dashboard.test.ts`), `kitchen.phone.spec.ts` "shopping…" (360×640) and `kitchen.spec.ts` (dashboard tick, put away and Undo) |
 | 6. Recipe card and cooking | Done 2026-12-11 | §4.7 as designed: ⋯ menu for units and scale presets, one status line (kitchen `Select`, only the gaps, quiet Add to list), tick boxes with marks only for exceptions, remarks without a box (also dropped from `cookPlan`, `cookWith`), the label dropped under an Ingredients heading (a DOM look at the preceding element, since a container block is not given the document text; a heading separated from the card is not noticed), Cook / I made this footer. "I made this" is a `Sheet` with a pinned footer, Keep unless the sum is certain (`isCertain` in `lib/cook.ts`), levels never used up, leftovers a `Stepper`. Cook mode: step amounts (`ingredientsInStep`), timer chip "20 min" / "35–40 min". The stray badge in the cook footer is the Next dev indicator, dev only. "As written" now keeps each unit when scaled. Verified: tsc, eslint, vitest kitchen, `kitchen.spec.ts` (card, cook), `kitchen-recipe.phone.spec.ts` (360 and 412 px, Live and Read) |
 | 7. The Food page | Done 2026-12-11 | `:::kitchens` compact rows with non-zero facts, `:::use-soon` rows (Used up, ⋯ Freeze / Tossed, three a kitchen then "N more"), `:::cookable` chips with the name only (`shortName`), `:::recipes` photo first with two facts. "Set up the Food page": actions `foodPageStatus` and `setUpFoodPage` (hub = document directly in the food folder titled like it, created when missing, dashboard appended under existing text), offered by `FoodPageOffer` in an empty pantry and described in the settings; the settings panel has no button field, so it is text only. The user's own page was filled by the orchestrator. Verified as step 6 |
-| 8. Verification and guide | Not started | §8: fixture, phone matrix, the real-phone checklist; rewrite `content/docs/extensions/kitchen.md` to the new words and screens |
+| 8. Verification and guide | Done 2026-12-11 | Host: a block at a document's very start was revealed as raw Markdown by any edit from its own UI (the caret rests on its edge by default) and Undo then found no widget; `input.extension` edits never reveal now, and until the selection is first set the default caret selects no block, reveals no line and draws no active-line band (`caretPlacedField`, `isCaretPlaced` in `live-blocks.ts`). The toast's Undo and close are thumb-sized. Loose ends: Put away never leaves a line ticked: where it lived, by kind, else the kitchen's shelf (`putAwayPlace`); the sheet still asks, and an agent's `adjustStock` says where it put it; amounts pluralise in one place (`pluralUnit`: "2 cans", "1½ heads", "2 loaves"); `setUpFoodPage` tests, and a created Food page has no heading repeating its title. Review fixes (every screen at 360, 412 and 1440 px, Live and Read, light and dark): a row with a printed date says it once ("best before yesterday" in red, not "… · past date"); "12 eggs" fills in an "Eggs" line with no amount; kept-apart reasons in a person's order (one is open, a different day, no amount, the unit); a multi-batch top-up names its batch; closing the shopping sheet no longer opens the dock's panel; Best before offers Tomorrow; fresh rings are grey; four place tabs fit 360 px; the dashboard's Use soon rows read like the pantry's; "Put away N in …" looks like a link; scaled amounts round to kitchen fractions ("5¾ tbsp"); a product word or a sauce never matches the thing itself (evaporated milk ≠ milk, pasta sauce ≠ cavatappi); "I made this" leaves out group lines (Used up would have marked every spice out) and capitalises names; cook mode's footer keeps to the step's column on wide screens. Tests: the phone matrix (360 × 640 and 412 × 915, Live and Read) and a document that starts with a pantry or a card in `kitchen.phone.spec.ts`; unit tests listed in `docs/reference/testing.md`. Guide rewritten to match. Seen and left: the active toolbar stays translucent on desktop (host, before this branch); the Live dashboard's blank lines between blocks leave wide gaps; a ring column indents every row of a place that has one dated thing (kept, so names line up) |

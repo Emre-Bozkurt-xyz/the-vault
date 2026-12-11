@@ -80,10 +80,22 @@ describe("adding something already there", () => {
   });
 
   it("tops up a line bought the same day, and keeps a different day apart", () => {
-    expect(planAdd(entry("2 yogurt"), pantry.items, today)).toMatchObject({ kind: "topUp", note: "Yogurt: 2 → 4" });
+    // Two batches here: the note says which one grows.
+    expect(planAdd(entry("2 yogurt"), pantry.items, today)).toMatchObject({ kind: "topUp", note: "Yogurt: 2 → 4 (the batch bought today)" });
     const apart = planAdd(entry("2 yogurt bought yesterday"), pantry.items, today);
     expect(apart).toMatchObject({ kind: "apart", note: "kept apart: bought on a different day" });
-    expect(planAdd(entry("pasta sauce"), pantry.items, today)).toMatchObject({ kind: "apart", note: "kept apart: counted differently" });
+    expect(planAdd(entry("pasta sauce"), pantry.items, today)).toMatchObject({ kind: "apart", note: "kept apart: one is open" });
+  });
+
+  it("gives an amount to a line that had none, and says why a line is kept apart", () => {
+    const text = ["### Fridge", "- Eggs", "- 2L Milk", "- 4 Chicken thighs :bought[2026-12-09]"].join("\n");
+    const items = parsePantry(text).items;
+    const add = (line: string) => planAdd(parseQuickAddEntry(line, today, { locations: ["Fridge"], items })!, items, today);
+    const eggs = add("12 eggs");
+    expect(eggs).toMatchObject({ kind: "topUp", note: "Eggs: now 12" });
+    expect(eggs.ops.reduce(applyPantryOp, text)).toContain(`- 12 Eggs :bought[${today}]\n`);
+    expect(add("milk").note).toBe("kept apart: no amount given");
+    expect(add("chicken thighs").note).toBe("kept apart: bought on a different day");
   });
 
   it("restocks what ran out and adds what is new", () => {

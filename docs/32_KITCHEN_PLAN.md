@@ -429,12 +429,23 @@ kitchen.
 | `listKitchens` | Kitchens with counts, and which is current |
 | `getStock` | Structured items: name, location, amount, dates, freshness state, days left, estimated or printed; filters by kitchen, location, state |
 | `useSoon` | The urgent items, most urgent first |
-| `adjustStock` | A batch of changes in one call: add (merges or adds a batch), use, set, out, toss, open, move (location or kitchen), with optional dates |
-| `shoppingList` / `setBuy` | Read the list; add or remove items |
+| `adjustStock` | A batch of changes in one call: add (merges or adds a batch; restocks a line that ran out; puts a To-buy line away where that item lived, else by kind, else on the shelf, and says where: "Lemons put away in Pantry: nothing said where it goes…"), use, set, out, toss, open, move (location or kitchen), buy (a name the kitchen never had goes under To buy, with `amount`), unbuy (takes a To-buy line off), with optional dates |
+| `shoppingList` | Read the list (2026-12-11): stock to restock and To-buy lines, each with amount, note, `ticked` (`:got`) and other kitchens that have it |
+| `addToShoppingList` | Names, or `{ name, amount, note }` (2026-12-11): a stock line gets `:buy`, anything else a To-buy line ("2 lb Ground beef — for sauce"); already listed is left alone |
 | `matchRecipes` | Recipes ranked for a kitchen: coverage, missing items, use-soon items used |
 | `saveRecipe` | "Save this recipe" (added 2026-12-09): a recipe from a link, caption, photo or pasted text written like the user's own (intro, source, `## Ingredients` with the card, numbered `## Instructions`, tips) into a food folder by name ("Mains") inside the folder's template; refuses a title already there; returns how much each kitchen has (`lib/save-recipe.ts`). Host: `documents.create` takes `folder` (id or path) and `inTemplate` |
 | `cookWith` | "What can I make with X?" (added 2026-12-09): X found loosely (a shared word, or the same kind: "fish fillets" finds tilapia). Returns the kitchen passed in, else every kitchen that has X (else every kitchen), each with its matches, whole stock and saved recipes that use X, and which is the stored current one. The agent picks the kitchen from the conversation; the action does not (`lib/ideas.ts`) |
 | `cookRecipe` | The "I made this" preview; `apply: true` writes it |
+
+UI-only actions (`agent: false`, not offered to agents; each permission-checked
+through the kitchen's document write), added by `33_KITCHEN_POLISH_PLAN.md`
+(2026-12-11): `shopTick` (the dashboard's `:::shopping` ticks one line `:got`),
+`foodPageStatus` (whether to offer "Set up the Food page") and `setUpFoodPage`
+(adds the dashboard to the food folder's hub, the document directly in it
+titled like it, under its text; creates it with just the dashboard when
+missing), `dismissUndated` (date triage's "Not sure", in the user's own
+settings), next to the existing `editPantry`, `quickStock`, `restoreKitchen`,
+`logWaste`, `moveToKitchen` and `dashboard`.
 
 Plus a line in the MCP server instructions, and a `.kb` note (user data, not
 code) saying which kitchens exist and whose they are. The user said on

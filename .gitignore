@@ -13,6 +13,7 @@
 # testing
 /coverage
 /e2e/.auth/
+/.e2e-lock
 /test-results/
 /playwright-report/
 

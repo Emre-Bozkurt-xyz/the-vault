@@ -1,9 +1,10 @@
 import { describe, expect, it } from "vitest";
 
 import { formatAttributes, updateBlockAttributes } from "./blocks";
-import { cookPlan, leftoverName, madeSummary } from "./cook";
+import { amountLabel, cookPlan, leftoverName, madeSummary } from "./cook";
 import { parseIngredients } from "./ingredients";
-import { parsePantry } from "./pantry";
+import { amountWords, parsePantry } from "./pantry";
+import { formatAmount, pluralUnit } from "./quantity";
 import { coverageOf } from "./recipes";
 import { parseRules } from "./rules";
 import { cardIndexOf, formatClock, ingredientsInStep, plainText, stepsAfter, stepsForCard, timersIn } from "./steps";
@@ -92,7 +93,7 @@ describe("I made this", () => {
     const plan = cookPlan(coverageOf(groups, pantry.items, parseRules(null)), 1);
     expect(plan.map((line) => [line.item.name, line.now, line.suggested, line.less?.label ?? null])).toEqual([
       ["Chicken thighs", "6", "less", "2"],
-      ["chickpeas", "2 can", "less", "1 can"],
+      ["chickpeas", "2 cans", "less", "1 can"],
       // A pack size is a guess: the amount is offered, Keep is the default.
       ["Tuna", "4 × 80 g", "keep", "1 × 80 g"],
       // A spoonful leaves a half-full bottle as it is, but "less" is offered.
@@ -161,5 +162,32 @@ describe("the cook log in words", () => {
     expect(madeSummary(5, "2026-11-20", "2026-12-08")).toBe("Made 5 times · last 20 Nov");
     expect(madeSummary(4, "2026-12-05", "2026-12-08")).toBe("Made 4 times · last 3 days ago");
     expect(madeSummary(3, null, "2026-12-08")).toBe("Made 3 times");
+  });
+});
+
+describe("amounts in words", () => {
+  it("pluralises counting words everywhere an amount is shown, and never a symbol", () => {
+    expect(amountLabel({ kind: "measure", value: 2, unit: "can" })).toBe("2 cans");
+    expect(amountLabel({ kind: "measure", value: 1, unit: "can" })).toBe("1 can");
+    expect(amountLabel({ kind: "measure", value: 1.5, unit: "head" })).toBe("1½ heads");
+    expect(amountWords({ kind: "measure", value: 2, unit: "loaf" })).toBe("2 loaves");
+    expect(amountWords({ kind: "measure", value: 2, unit: "box" })).toBe("2 boxes");
+    expect(amountWords({ kind: "measure", value: 2, unit: "L" })).toBe("2 L");
+    expect(formatAmount(3, "pinch", "metric")).toBe("3 pinches");
+    expect(formatAmount(2, "bunch", "metric")).toBe("2 bunches");
+    expect(formatAmount(2, "jar", "metric")).toBe("2 jars");
+    expect(formatAmount(3, "tbsp", "metric")).toBe("3 tbsp");
+    expect(formatAmount(2, "cup", "us")).toBe("2 cups");
+    expect(pluralUnit("fl oz", 2)).toBe("fl oz");
+    expect(pluralUnit("g", 200)).toBe("g");
+  });
+});
+
+describe("I made this and group lines", () => {
+  it("offers nothing to take from a group line, so Used up can never mark every spice out", () => {
+    const pantry = parsePantry("### Pantry\n- Spices: Salt, Garlic powder\n- 500g Pasta");
+    const groups = parseIngredients("- 1 tsp garlic powder\n- 200 g pasta");
+    const plan = cookPlan(coverageOf(groups, pantry.items, parseRules(null)), 1);
+    expect(plan.map((line) => line.item.name)).toEqual(["Pasta"]);
   });
 });

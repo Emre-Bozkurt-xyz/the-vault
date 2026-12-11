@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { kitchensIn, stockOf } from "./kitchens";
-import { applyPantryOp, migrateNeverStocked, placesToAsk, refOf } from "./ops";
+import { applyPantryOp, migrateNeverStocked, placesToAsk, putAwayPlace, refOf } from "./ops";
 import { parsePantry } from "./pantry";
 
 /** The To buy section and `:got` (docs/33_KITCHEN_POLISH_PLAN.md §4.6). */
@@ -93,8 +93,10 @@ describe("put away", () => {
     // Gruyère lived in the fridge: that line is restocked, not a second one.
     expect(without).toContain(`- Gruyère :bought[${today}]`);
     expect(without.match(/Gruyère/g)).toHaveLength(1);
-    // Nothing says where Cucumber goes: it stays ticked on the list.
-    expect(without).toContain("### To buy\n- Cucumber :got");
+    // Nothing says where Cucumber goes: it goes on the shelf, and nothing stays ticked.
+    expect(putAwayPlace(text, "Cucumber")).toEqual({ place: "Pantry", known: false });
+    expect(without).toContain(`### Pantry\n- Rice\n- Cucumber :bought[${today}]`);
+    expect(without).not.toContain(":got");
 
     const asked = applyPantryOp(text, { op: "putAway", today, bought: "2026-12-10", places: { cucumber: "Fridge" } });
     expect(asked).toContain("- Cucumber :bought[2026-12-10]");

@@ -12,7 +12,8 @@ import { madeSummary } from "./lib/cook";
 import type { Dashboard, DashboardRecipe, DashboardUseSoonItem } from "./lib/dashboard";
 import { freshnessLabel, KITCHEN_CHANGED } from "./lib/freshness";
 import { Ring } from "./Ring";
-import { Button, Chip, Menu, Row, WORDS, type MenuItem } from "./ui";
+import { Chip, Menu, Row, WORDS, type MenuItem } from "./ui";
+import { capitalize } from "./ui/words";
 
 /*
  * The `Food` dashboard blocks (docs/32_KITCHEN_PLAN.md §5.7). Every block on
@@ -324,26 +325,25 @@ export function UseSoonBlock({ ctx, attributes }: BlockProps) {
                           key={`${item.ref.line}:${item.ref.raw}`}
                           className={cn("vault-food-soon-row", busy && "vault-food-busy")}
                           leading={<Ring freshness={item.freshness} />}
-                          title={
-                            <>
-                              {item.name}
-                              {item.location ? <span className="vault-food-muted"> · {item.location}</span> : null}
-                            </>
-                          }
-                          trailing={
+                          title={capitalize(item.name)}
+                          // The pantry's Use soon row, word for word: the state, then the place.
+                          detail={
                             <>
                               <span className={cn("vault-food-state", `vault-food-state--${item.freshness.state}`)}>
                                 {freshnessLabel(item.freshness)}
                               </span>
-                              {group.canEdit ? (
-                                <>
-                                  <Button className="vault-food-used" disabled={busy} onClick={() => act(group.kitchenId, item, "used")}>
-                                    {WORDS.usedUp}
-                                  </Button>
-                                  <Menu label={`More for ${item.name}`} items={menu} />
-                                </>
-                              ) : null}
+                              {item.location ? ` · ${item.location}` : ""}
                             </>
+                          }
+                          trailing={
+                            group.canEdit ? (
+                              <>
+                                <Chip disabled={busy} onClick={() => act(group.kitchenId, item, "used")}>
+                                  {WORDS.usedUp}
+                                </Chip>
+                                <Menu label={`More for ${item.name}`} items={menu} />
+                              </>
+                            ) : null
                           }
                         />
                       );

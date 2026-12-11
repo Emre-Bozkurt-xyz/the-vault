@@ -95,6 +95,7 @@ import {
   createLiveBlockDecorationExtension,
   getLiveBlockLineNumbers,
   getMarkdownLiveBlocks,
+  isCaretPlaced,
   liveBlocksMovedFrom,
   liveRevealField,
   liveRevealPoints,
@@ -1599,6 +1600,9 @@ export function MarkdownEditor({
         ".cm-activeLine, .cm-activeLineGutter": {
           backgroundColor:
             "color-mix(in oklab, var(--muted) 45%, transparent)",
+        },
+        "&.vault-cm-caret-unplaced .cm-activeLine, &.vault-cm-caret-unplaced .cm-activeLineGutter": {
+          backgroundColor: "transparent",
         },
         ".cm-selectionBackground, &.cm-focused .cm-selectionBackground": {
           backgroundColor:
@@ -4617,10 +4621,13 @@ function buildLivePreviewDecorations(
   forcedActiveLines = new Set<number>(),
 ) {
   const ranges = [];
-  const activeLines = suppressSourceReveal
+  // The editor's default caret (position 0, never placed) is on no line: a
+  // document that opens with a heading shows it rendered (`isCaretPlaced`).
+  const noCaret = suppressSourceReveal || !isCaretPlaced(view.state);
+  const activeLines = noCaret
     ? forcedActiveLines
     : getActiveStructuralLines(view);
-  const activePositions = suppressSourceReveal
+  const activePositions = noCaret
     ? []
     : view.state.selection.ranges.map((range) => range.head);
   const codeFenceLines = getCodeFenceLines(view);

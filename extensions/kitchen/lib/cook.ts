@@ -11,7 +11,7 @@ import { dayWords } from "../ui/words";
 import type { Ingredient } from "./ingredients";
 import { refOf, type ItemRef } from "./ops";
 import { PANTRY_LEVELS, type PantryAmount, type PantryItem } from "./pantry";
-import { convert, formatNumber, unitInfo } from "./quantity";
+import { convert, formatNumber, pluralUnit, unitInfo } from "./quantity";
 import type { Coverage } from "./recipes";
 
 export type CookChoice = "keep" | "less" | "out";
@@ -35,7 +35,7 @@ export function amountLabel(amount: PantryAmount): string {
     case "count":
       return amount.size ? `${formatNumber(amount.count)} × ${formatNumber(amount.size.value)} ${amount.size.unit}` : formatNumber(amount.count);
     case "measure":
-      return `${formatNumber(amount.value)} ${amount.unit}`;
+      return `${formatNumber(amount.value)} ${pluralUnit(amount.unit, amount.value)}`;
     case "level":
       return amount.level;
     case "none":
@@ -121,6 +121,9 @@ export function cookPlan(coverage: Coverage, factor: number): CookLine[] {
   for (const { ingredient, match, remark } of coverage.groups.flatMap((group) => group.rows)) {
     if (remark || (match.status !== "have" && match.status !== "low") || !match.item) continue;
     const item = match.item;
+    // A group line ("Spices: …, Garlic powder") has no amount to take from, and
+    // "Used up" would mark every member out.
+    if (item.members) continue;
     // Two lines of one item ("butter" for the sauce and for the dish) adjust it once.
     if (seen.has(item.raw)) continue;
     seen.add(item.raw);

@@ -14,6 +14,7 @@ import { resolveKitchen, type Kitchen } from "./kitchens";
 import { coreWords, familyOf, headOf, matchIngredient, type KitchenRules } from "./match";
 import type { PantryAmount, PantryItem } from "./pantry";
 import { isRemark, rankRecipes, type Recipe } from "./recipes";
+import { pluralUnit } from "./quantity";
 
 export type IdeaItem = {
   name: string;
@@ -56,7 +57,7 @@ function amountText(amount: PantryAmount): string | null {
     case "count":
       return amount.size ? `${amount.count} × ${amount.size.value} ${amount.size.unit}` : String(amount.count);
     case "measure":
-      return `${amount.value} ${amount.unit}`;
+      return `${amount.value} ${pluralUnit(amount.unit, amount.value)}`;
     case "level":
       return amount.level;
     case "none":

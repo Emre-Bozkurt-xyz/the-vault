@@ -90,17 +90,22 @@ function InlineField({
   );
 }
 
-/** One date: a line that opens a small picker (Today, Yesterday, a calendar, Clear). */
+/**
+ * One date: a line that opens a small picker (Today, Yesterday, a calendar,
+ * Clear). A date ahead (best before) offers Tomorrow instead of Yesterday.
+ */
 function DateRow({
   label,
   value,
   today,
   open,
   editable,
+  ahead = false,
   onToggle,
   onChange,
 }: {
   label: string;
+  ahead?: boolean;
   value: string | undefined;
   today: string;
   open: boolean;
@@ -120,8 +125,8 @@ function DateRow({
           <Chip active={value === today} onClick={() => onChange(today)}>
             Today
           </Chip>
-          <Chip active={value === addDaysToDayKey(today, -1)} onClick={() => onChange(addDaysToDayKey(today, -1))}>
-            Yesterday
+          <Chip active={value === addDaysToDayKey(today, ahead ? 1 : -1)} onClick={() => onChange(addDaysToDayKey(today, ahead ? 1 : -1))}>
+            {ahead ? "Tomorrow" : "Yesterday"}
           </Chip>
           <label className="vault-kitchen-chip vault-pantry-calendar">
             <CalendarDays aria-hidden="true" />
@@ -452,6 +457,7 @@ export function ItemSheet({
                     value={item.dates.exp}
                     today={today}
                     editable={editable}
+                    ahead
                     open={openDate === "exp"}
                     onToggle={() => setOpenDate((value) => (value === "exp" ? (offs ? null : "all") : "exp"))}
                     onChange={(day) => onOp([{ op: "setDates", ref, dates: { exp: day } }])}

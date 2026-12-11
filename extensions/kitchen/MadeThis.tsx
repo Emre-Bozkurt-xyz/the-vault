@@ -4,6 +4,7 @@ import { useState } from "react";
 
 import type { CookChoice, CookLine } from "./lib/cook";
 import { Button, Segmented, Sheet, Stepper } from "./ui";
+import { capitalize } from "./ui/words";
 
 export type MadeThisResult = {
   choices: Array<{ line: CookLine; choice: CookChoice }>;
@@ -79,14 +80,14 @@ export function MadeThis({
             return (
               <li key={line.ref.raw} className="vault-made-row">
                 <div className="vault-made-text">
-                  <span className="vault-made-name">{line.item.name}</span>
+                  <span className="vault-made-name">{capitalize(line.item.name)}</span>
                   <span className="vault-made-sub">
                     {line.now ? `${line.now} now · ` : ""}
                     {line.ingredient.text}
                   </span>
                 </div>
                 <Segmented
-                  label={`${line.item.name} after cooking`}
+                  label={`${capitalize(line.item.name)} after cooking`}
                   value={choice}
                   options={options}
                   onChange={(value) => setChoices((current) => ({ ...current, [line.ref.raw]: value }))}

@@ -60,13 +60,16 @@ tick. You rarely type these yourself: the pantry writes them for you.
 Each thing is one line: its name, and on the right how much there is (a
 **− 6 +** for a count, `2 L` for an amount, **Low** in amber). Tap the line
 to open it. A second line appears only when there is something to know: a
-note, a group's members, several batches, or that it needs using.
+note, a group's members, several batches, or that it needs using. Every
+change shows a note at the bottom of the screen ("Eggs used up") with
+**Undo**, so the last **−** on a count, the one quick way to use something
+up, is never a mistake you can't take back.
 
 Dates matter only for things that go off: anything in the freezer, most
 fresh things in the fridge, bread and fruit on a shelf. Those get a ring that
 empties as they age:
 
-- **Quiet**: fresh.
+- **Grey**: fresh; the ring empties as it ages.
 - **Amber, with days left**: use it soon.
 - **Amber outline, "check it"**: past an *estimated* date. It may well be
   fine, so have a look.
@@ -87,7 +90,9 @@ typical shelf lives, unless it has a printed date.
 - **Tap a thing** to fix anything on its line: tap the name to rename it,
   type the exact amount (or take a quarter or half off), change how it is
   counted (a count, an amount, a level, or just "have it"), where it is, its
-  dates (each opens Today, Yesterday or a calendar) and its note. Several
+  dates (each opens Today and Yesterday, or Tomorrow for a best-before date,
+  and a calendar) and its note. Things that keep, like rice, have one
+  **Dates** line instead. Several
   batches of one thing are listed with their own **− +**. A group such as
   "Spices" shows its members; tap one to take it out, or type to add one.
   **Used up**, **Add to list** and **⋯** (Tossed, Move to another kitchen,
@@ -96,9 +101,10 @@ typical shelf lives, unless it has a printed date.
   as you type and shows what it will add above the field: `12 eggs exp dec
   20`, `milk, spinach bought yesterday` or just a name. Tap a thing's place
   or date there to change it first. If you already have a count of it with
-  no date or the same date, it is topped up ("Eggs: 6 → 18"); otherwise it
-  is kept as a separate batch, and the panel says why. Names get a capital
-  letter.
+  no date or the same date, it is topped up ("Eggs: 6 → 18"); a line with no
+  amount gets the one you typed ("12 eggs" fills in your "Eggs"); otherwise
+  it is kept as a separate batch, and the panel says why (bought on a
+  different day, one is open, no amount given). Names get a capital letter.
 - **Paste a list** (tap the empty field, or paste several lines into it)
   reads a whole list, a note or a receipt's text. Each line becomes a row you
   can fix before adding; counts you have are topped up, other things you
@@ -113,8 +119,9 @@ an amount if you like ("2 lb ground beef"). Tick things as they go in the
 basket: ticks are saved, so they survive a reload and show for anyone else
 shopping. **Put away** then puts everything ticked into the pantry, each in
 the place it lived before or where its kind belongs; it asks only when it
-can't tell. The list also says when another of your kitchens already has
-something.
+can't tell. (An assistant can't be asked: it puts such a thing on your shelf
+and tells you, so you can move it.) Amounts on the list carry over. The list
+also says when another of your kitchens already has something.
 
 Lists written before the To buy heading existed keep working: things that
 were only ever on the list move under **To buy** the first time you change
@@ -134,7 +141,8 @@ sharing a kitchen has their own current one.
 Turn a recipe's ingredient list into a card: select the list and choose
 **Ingredient card** on the toolbar, or type `/ingredients`. The card:
 
-- scales the amounts with **Serves** and converts units; the **⋯** menu holds
+- scales the amounts with **Serves**, rounded the way you measure ("5¾ tbsp",
+  "1¼ cups"), and converts units; the **⋯** menu holds
   **Amounts as written**, **Metric** and **US units** (and scale presets, when
   the card has no `serves`);
 - has one line, "At Dans · 2 missing · Add to list": the kitchen it checks
@@ -146,7 +154,9 @@ Turn a recipe's ingredient list into a card: select the list and choose
 - shows a remark ("Additional cheese for topping, as needed") as plain text,
   with no box. It is never counted and never goes on the list;
 - asks when it isn't sure ("sharp cheddar" for your "Shredded cheese"?).
-  Your answer is remembered;
+  Your answer is remembered. It never takes a different product for the
+  thing itself: your milk is not evaporated milk, and pasta sauce is not
+  pasta;
 - drops its own "Ingredients" label when the heading right above it already
   says so.
 
@@ -156,15 +166,17 @@ screen awake. Under each step are the amounts of the ingredients it names ("3
 tbsp butter"). **I made this** shows what the recipe used from the kitchen.
 Everything starts on **Keep** unless the sum is certain (whole counts, amounts
 in units that convert); a level such as "Low" is never marked used up for you.
-Adjust anything, set **Leftovers** (0 means none), and it updates the pantry
-and records the meal on the card.
+A group line such as "Spices" is left out: there is nothing to take from it.
+Adjust anything, set **Leftovers** (None means none), and it updates the
+pantry and records the meal on the card.
 
 ## The Food page
 
 Type `/food dashboard` to build a page from five blocks, or, with a Food
 folder chosen in the settings, tap **Set up the Food page** in an empty
-kitchen: it adds the dashboard to the document in that folder named like it
-(creating it if there is none), under anything already written. Each block also
+kitchen: it adds the dashboard to the document in that folder named like it,
+under anything already written, or creates that document with just the
+dashboard. Each block also
 works on its own:
 
 | Block | Shows |

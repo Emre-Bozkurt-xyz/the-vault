@@ -7,7 +7,7 @@ import { refOf, type PantryOp } from "../lib/ops";
 import { formatNumber } from "../lib/quantity";
 import { Ring } from "../Ring";
 import { Row, Stepper } from "../ui";
-import { WORDS, plural } from "../ui/words";
+import { WORDS, dayWords, plural } from "../ui/words";
 import { amountText, dateLine, displayName, totalCount, type PantryRowModel } from "./shared";
 
 /**
@@ -45,11 +45,16 @@ export function PantryRow({
   const detail: string[] = [];
   if (first.members) detail.push(first.members.join(", "));
   if (first.amount.kind === "count" && first.amount.size) detail.push(`${formatNumber(first.amount.size.value)} ${first.amount.size.unit} each`);
-  const dates = urgent || ring ? dateLine(first, today, 1) : "";
+  // A printed date says it all ("best before yesterday", in the state's
+  // colour); an estimate gives its basis and the time left ("opened 3 days
+  // ago · about 2 days left"). Never both "best before today" and "use today".
+  const printed = urgent && freshness.basis === "printed" && Boolean(first.dates.exp) && !first.dates.opened;
+  const { exp, ...otherDates } = first.dates;
+  const dates = urgent || ring ? dateLine(printed ? { ...first, dates: otherDates } : first, today, 1) : "";
   if (batches.length > 1) detail.push(plural(batches.length, "batch", "batches"));
   if (first.note) detail.push(first.note);
 
-  const stateWords = urgent ? freshnessLabel(freshness) : "";
+  const stateWords = urgent ? (printed && exp ? `best before ${dayWords(exp, today)}` : freshnessLabel(freshness)) : "";
   const showDates = urgent && (dates || stateWords);
   const words = count === null ? amountText(first.amount) : editable ? "" : formatNumber(count);
   const low = first.amount.kind === "level" && first.amount.level === "low";

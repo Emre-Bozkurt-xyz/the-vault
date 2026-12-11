@@ -315,6 +315,8 @@ export function createLiveBlockDecorationExtension(
   return [
     liveBlockEditField,
     liveRevealField,
+    caretPlacedField,
+    caretUnplacedAttributes,
     createLiveBlockDecorationField(options),
     Prec.highest(keymap.of(createLiveBlockNavigationKeymap())),
     liveObjectInputHandler,
@@ -510,9 +512,14 @@ export function emptyLinkAt(state: EditorState, position: number) {
 
 function isRevealWorthyEdit(transaction: Transaction) {
   // Typing and deleting only: a toolbar command, a collaborator's change, an
-  // upload, or an accepted completion should leave the object rendered.
+  // upload, an accepted completion, or a block's own UI writing its body
+  // (`input.extension`, a pantry's "Used up") should leave the object
+  // rendered. The last matters when the caret rests on a block's edge, as it
+  // does by default in a document that starts with one.
   return (
-    (transaction.isUserEvent("input") && !transaction.isUserEvent("input.complete")) ||
+    (transaction.isUserEvent("input") &&
+      !transaction.isUserEvent("input.complete") &&
+      !transaction.isUserEvent("input.extension")) ||
     transaction.isUserEvent("delete")
   );
 }
@@ -692,10 +699,38 @@ export function isLiveSourceRevealed(state: EditorState, from: number, to: numbe
 }
 
 /**
+ * Whether anything has set the selection since the editor opened. Until then
+ * the caret is CodeMirror's default, position 0, which is the top edge of a
+ * block that starts the document: that block is not "selected" (no ring, no
+ * toolbar) until someone puts the caret there.
+ */
+export const caretPlacedField = StateField.define<boolean>({
+  create: () => false,
+  update: (placed, transaction) => placed || transaction.selection !== undefined,
+});
+
+/**
+ * False only while the caret is still the editor's untouched default. Until
+ * then nothing is "where the caret is": no block is selected, no line shows
+ * its source (a document's first heading keeps its `#` hidden) and the
+ * active-line band is not drawn.
+ */
+export function isCaretPlaced(state: EditorState) {
+  return state.field(caretPlacedField, false) !== false;
+}
+const caretPlaced = isCaretPlaced;
+
+const caretUnplacedAttributes = EditorView.editorAttributes.compute([caretPlacedField], (state): Record<string, string> =>
+  state.field(caretPlacedField) ? {} : { class: "vault-cm-caret-unplaced" },
+);
+
+/**
  * The Live block the caret has selected as an object: an empty caret on one of
- * its edges, or a selection that is exactly the block. Null while revealed.
+ * its edges, or a selection that is exactly the block. Null while revealed,
+ * and before the caret has been placed at all (`caretPlacedField`).
  */
 export function selectedLiveBlock(state: EditorState): LiveBlock | null {
+  if (!caretPlaced(state)) return null;
   const selection = state.selection.main;
 
   for (const block of getLiveBlocks(state)) {
@@ -1706,7 +1741,7 @@ const liveObjectSelectionPlugin = ViewPlugin.fromClass(
       const blocks = getLiveBlocks(state).filter((block) => !isBlockActive(state, block));
       const selected = new Set<number>();
 
-      for (const range of state.selection.ranges) {
+      for (const range of caretPlaced(state) ? state.selection.ranges : []) {
         for (const block of blocks) {
           const covered = range.empty
             ? range.head === block.from || range.head === block.to

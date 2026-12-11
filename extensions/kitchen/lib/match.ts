@@ -39,6 +39,18 @@ const DESCRIPTORS = new Set([
 /** Last words that say the form something comes in, not what it is. */
 const FORMS = new Set(["sauce", "powder", "flake", "paste", "fillet", "juice", "leaf", "seed", "puree", "stock", "mix"]);
 
+/**
+ * Words that make a different product of the word they qualify: evaporated
+ * milk is not milk, sour cream is not cream. An ingredient with one never
+ * counts as had through a stock line without it.
+ */
+const PRODUCT_WORDS = new Set(["evaporated", "condensed", "coconut", "almond", "oat", "soy", "sour", "buttermilk", "powdered"]);
+
+/** The form words ("sauce", "powder") in a name, outside brackets. */
+function formsOf(name: string): string[] {
+  return coreWords(name.replace(/\([^)]*\)/g, " ")).filter((word) => FORMS.has(word));
+}
+
 /** Kinds of thing, for suggesting a substitute: cheddar is a cheese. */
 const FAMILIES: Record<string, readonly string[]> = {
   cheese: ["cheese", "cheddar", "mozzarella", "gruyere", "colby", "jack", "parmesan", "feta", "brie", "gouda", "emmental", "halloumi"],
@@ -154,6 +166,9 @@ export function matchIngredient(
       namesOf(item).some((candidate) => {
         const words = key(candidate).split(" ").filter(Boolean);
         if (words.length === 0) return false;
+        // "Milk" is not "evaporated milk", either way round: a product word must be on both.
+        if (wantedWords.some((word) => PRODUCT_WORDS.has(word) && !words.includes(word))) return false;
+        if (words.some((word) => PRODUCT_WORDS.has(word) && !wantedWords.includes(word))) return false;
         const theirsInOurs = words.every((word) => wantedWords.includes(word));
         // "flour" is "all-purpose flour" and "cayenne" is "cayenne powder", but
         // "parmesan" is not "parmesan green beans": their last word must be ours,
@@ -171,9 +186,16 @@ export function matchIngredient(
     rules.rejected.some((entry) => key(entry.from) === wanted && key(entry.to) === key(name));
   const family = familyOf(headOf(ingredient));
   if (family) {
+    // A sauce or a powder of the kind is not the kind: cavatappi is never "pasta sauce".
+    const wantedForms = formsOf(ingredient);
     const suggestion = items
       .filter((item) => !item.out)
-      .find((item) => familyOf(headOf(item.name)) === family && !isRejected(item.name));
+      .find(
+        (item) =>
+          familyOf(headOf(item.name)) === family &&
+          formsOf(item.name).every((form) => wantedForms.includes(form)) &&
+          !isRejected(item.name),
+      );
     if (suggestion) return { status: "maybe", item: suggestion, suggestion: suggestion.name, onList: suggestion.buy };
   }
 

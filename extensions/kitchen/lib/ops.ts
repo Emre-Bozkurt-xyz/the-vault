@@ -4,10 +4,13 @@
  * *now* and finds its item again by the line it rendered, so a change made
  * against a slightly stale view still lands on the right line or does nothing.
  */
+import { dayWords as dayPhrase } from "../ui/words";
+
 import { storageOf } from "./freshness";
 import { guessLocation, placeFor, type QuickAddEntry } from "./quick-add";
 import {
   amountWords,
+  formatItemLine,
   normalizeName,
   PANTRY_LEVELS,
   addItems,
@@ -54,9 +57,9 @@ export type PantryOp =
   /** Rewrites a To-buy line from text: "2 lb Ground beef — one for meat sauce". */
   | { op: "editBuy"; ref: ItemRef; text: string }
   /**
-   * Everything ticked becomes stock: To-buy lines in the place that item lived
-   * before, else by kind, else `places[normalizedName]` (left ticked when none
-   * says); ticked stock lines are restocked. Amounts carry over.
+   * Everything ticked becomes stock: To-buy lines at `places[normalizedName]`
+   * (what the sheet asked), else where `putAwayPlace` says; ticked stock lines
+   * are restocked. Amounts carry over; nothing stays ticked.
    */
   | { op: "putAway"; today: string; bought?: string; places?: Record<string, string> }
   /** Moves never-stocked `:out :buy` lines into To buy (the first interface edit). */
@@ -238,12 +241,8 @@ function applyToBuyOp(body: string, item: PantryItem, draft: PantryItemDraft, op
     case "remove":
       // Off the list is gone: a To-buy line is nothing but the list.
       return op.op === "setBuy" && op.buy ? body : removeItem(body, item.line);
-    case "restock": {
-      const pantry = parsePantry(body);
-      const locations = pantry.locations.map((location) => location.name);
-      const place = placeFor(item.name, locations, pantry.items) ?? guessLocation(item.name, locations, pantry.items);
-      return putAwayOne(body, item, place, op.today, op.bought ?? op.today);
-    }
+    case "restock":
+      return putAwayOne(body, item, putAwayPlace(body, item.name).place, op.today, op.bought ?? op.today);
     default:
       return body;
   }
@@ -376,11 +375,26 @@ export function planAdd(entry: Pick<QuickAddEntry, "draft" | "location">, items:
   if (target) {
     const by = draft.amount.kind === "count" ? draft.amount.count : draft.amount.kind === "measure" ? draft.amount.value : 0;
     const after = raise(target.amount, by);
+    // With several batches here, say which one grows.
+    const batch = here.length > 1 ? ` (the batch ${dayOf(target.dates) ? `bought ${dayPhrase(dayOf(target.dates)!, today)}` : "with no date"})` : "";
     return {
       kind: "topUp",
       ops: [{ op: "more", ref: refOf(target), by }],
-      note: `${target.name}: ${amountWords(target.amount)} → ${amountWords(after)}`,
+      note: `${target.name}: ${amountWords(target.amount)} → ${amountWords(after)}${batch}`,
     };
+  }
+
+  // "12 eggs" where the line just says "Eggs": that line gets the amount (and the date).
+  const plainLine = here.find((item) => item.amount.kind === "none" && Object.keys(item.dates).length === 0);
+  if (draft.amount.kind !== "none" && plainLine && draft.amount.kind !== "level") {
+    const ops: PantryOp[] = [{ op: "setAmount", ref: refOf(plainLine), amount: draft.amount }];
+    const dates = Object.fromEntries(Object.entries(draft.dates).filter(([, value]) => Boolean(value))) as PantryDates;
+    if (Object.keys(dates).length) {
+      const indent = /^\s*/.exec(plainLine.raw)?.[0] ?? "";
+      const raw = indent + formatItemLine({ ...draftOf(plainLine), amount: draft.amount, out: false });
+      ops.push({ op: "setDates", ref: { line: plainLine.line, raw }, dates });
+    }
+    return { kind: "topUp", ops, note: `${plainLine.name}: now ${amountWords(draft.amount)}` };
   }
 
   if (draft.amount.kind === "none") {
@@ -392,12 +406,22 @@ export function planAdd(entry: Pick<QuickAddEntry, "draft" | "location">, items:
     }
   }
 
+  // The reason a person would give: an open one, a different day, no amount, then the unit.
   const compatible = here.some((item) => sameKind(item.amount, draft.amount) || item.amount.kind === draft.amount.kind);
-  const opened = here.some((item) => item.dates.opened);
+  const opened = here.some((item) => item.dates.opened || item.dates.thawed);
+  const otherDay = here.some((item) => dayOf(item.dates) !== undefined && dayOf(item.dates) !== newDay);
   return {
     ...add,
     kind: "apart",
-    note: !compatible ? "kept apart: counted differently" : opened ? "kept apart: one is open" : "kept apart: bought on a different day",
+    note: opened
+      ? "kept apart: one is open"
+      : otherDay
+        ? "kept apart: bought on a different day"
+        : draft.amount.kind === "none"
+          ? "kept apart: no amount given"
+          : !compatible
+            ? "kept apart: counted differently"
+            : "kept apart: bought on a different day",
   };
 }
 
@@ -418,24 +442,35 @@ function putAwayOne(body: string, item: PantryItem, place: string, today: string
   return plan.ops.reduce(applyPantryOp, removed);
 }
 
-/** Put away (docs/33_KITCHEN_POLISH_PLAN.md §4.6): every ticked line becomes stock. */
+/**
+ * Where a To-buy line goes when it is put away: where that item lived, else
+ * by its kind (`placeFor`); when neither says, the kitchen's shelf place (its
+ * first shelf heading, else "Pantry"), with `known: false` so whoever put it
+ * there can say so. The pantry's shopping sheet asks instead; agents cannot be
+ * asked, so every path agrees on this fallback.
+ */
+export function putAwayPlace(body: string, name: string): { place: string; known: boolean } {
+  const pantry = parsePantry(body);
+  const locations = pantry.locations.map((location) => location.name);
+  const known = placeFor(name, locations, pantry.items);
+  return known ? { place: known, known: true } : { place: guessLocation(name, locations, pantry.items), known: false };
+}
+
+/**
+ * Put away (docs/33_KITCHEN_POLISH_PLAN.md §4.6): every ticked line becomes
+ * stock, so nothing stays ticked. A To-buy line goes to `places` when the
+ * sheet asked, else `putAwayPlace`.
+ */
 function putAway(body: string, today: string, bought: string, places: Record<string, string>): string {
   let next = body;
-  const skipped = new Set<string>();
   for (let guard = 0; guard < 500; guard += 1) {
-    const pantry = parsePantry(next);
-    const item = pantry.items.find((entry) => entry.buy && entry.got && !skipped.has(entry.raw));
+    const item = parsePantry(next).items.find((entry) => entry.buy && entry.got);
     if (!item) break;
     if (!item.toBuy) {
       next = applyPantryOp(next, { op: "restock", ref: refOf(item), today, bought });
       continue;
     }
-    const locations = pantry.locations.map((location) => location.name);
-    const place = places[normalizeName(item.name)] ?? placeFor(item.name, locations, pantry.items);
-    if (!place) {
-      skipped.add(item.raw);
-      continue;
-    }
+    const place = places[normalizeName(item.name)] ?? putAwayPlace(next, item.name).place;
     next = putAwayOne(next, item, place, today, bought);
   }
   return next;

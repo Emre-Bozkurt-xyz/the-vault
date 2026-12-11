@@ -2,6 +2,7 @@ import { EditorSelection, EditorState, type TransactionSpec } from "@codemirror/
 import { describe, expect, it } from "vitest";
 
 import {
+  caretPlacedField,
   deleteBlockTransaction,
   getMarkdownLiveBlocks,
   isBlockActive,
@@ -101,6 +102,30 @@ function editor(doc: string, cursor: number) {
 function apply(state: EditorState, spec: TransactionSpec) {
   return state.update(spec).state;
 }
+
+describe("a block at the very start of a document", () => {
+  const image = "![[https://x.test/a.png]]";
+  const doc = `${image}
+After`;
+  const start = () =>
+    EditorState.create({ doc, selection: EditorSelection.cursor(0), extensions: [liveRevealField, caretPlacedField] });
+
+  it("is not selected by the editor's untouched caret, only once the caret is put there", () => {
+    const state = start();
+    expect(selectedLiveBlock(state)).toBeNull();
+    const placed = apply(state, { selection: EditorSelection.cursor(0) });
+    expect(selectedLiveBlock(placed)?.from).toBe(0);
+  });
+
+  it("stays rendered when its own UI writes it, though typing into it reveals it", () => {
+    const edit = (userEvent: string) =>
+      apply(start(), { changes: { from: 5, insert: "x" }, userEvent });
+    const written = edit("input.extension");
+    expect(isLiveSourceRevealed(written, 0, written.doc.line(1).to)).toBe(false);
+    const typed = edit("input.type");
+    expect(isLiveSourceRevealed(typed, 0, typed.doc.line(1).to)).toBe(true);
+  });
+});
 
 describe("Live reveal: rendered by default, source on intent", () => {
   const image = "![[https://x.test/a.png]]";

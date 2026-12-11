@@ -112,7 +112,7 @@ describe("the shopping actions", () => {
 
   it("adjustStock buys what the kitchen never had, unbuys a To-buy line, and adds one into stock", async () => {
     const { context, docs } = setup();
-    await run(
+    const result = await run(
       "vault.kitchen.adjustStock",
       {
         today,
@@ -129,6 +129,16 @@ describe("the shopping actions", () => {
     expect(markdown).not.toContain("Ground beef");
     // Lemons were on the list: put away (no place known, so on the shelf: an agent cannot be asked).
     expect(markdown).toContain(`### Pantry\n- Cucumber :out :buy\n- Lemons :bought[${today}]`);
+    // ...and the agent is told where, and that it was a guess.
+    expect((result as { message: string }).message).toContain("Lemons put away in Pantry: nothing said where it goes");
+  });
+
+  it("editPantry's put away never leaves a ticked line behind", async () => {
+    const { context, docs } = setup();
+    await run("vault.kitchen.editPantry", { documentId: HOME, ops: [{ op: "putAway", today }] }, context());
+    const markdown = docs.get(HOME)!.markdown;
+    expect(markdown).not.toContain(":got");
+    expect(markdown).toContain(`- Lemons :bought[${today}]`);
   });
 
   it("shopTick writes :got through the permission-checked write, and refuses a reader", async () => {
@@ -158,5 +168,71 @@ describe("the shopping actions", () => {
     await run("vault.kitchen.dismissUndated", { kitchen: HOME, names: ["Eggs", "Milk"] }, harness.context());
     await run("vault.kitchen.dismissUndated", { kitchen: HOME, names: ["Eggs", "Chives"] }, harness.context());
     expect(harness.settings().undatedSeen).toEqual({ [HOME]: ["eggs", "milk", "chives"] });
+  });
+});
+
+describe("setting up the Food page", () => {
+  const FOLDER = "33333333-3333-4333-8333-333333333333";
+
+  /** A food folder holding `docs` (title → Markdown), each directly in it. */
+  function food(docs: Record<string, string>, options: { folderId?: string | null } = {}) {
+    const store = new Map(Object.entries(docs).map(([title, markdown], index) => [`doc-${index}`, { title, markdown }]));
+    const created: Array<{ title: string; markdown: string; folderIds?: ReadonlyArray<string | null | undefined> }> = [];
+    const context = (): ExtensionAgentActionContext => ({
+      user: { id: "owner" },
+      settings: { folderId: options.folderId === undefined ? FOLDER : options.folderId },
+      documents: {
+        listByTag: async () => [],
+        listWithMarkdown: async (input) => {
+          expect(input).toEqual({ folder: FOLDER, recursive: false });
+          return [...store].map(([documentId, doc]) => ({ documentId, title: doc.title, folderPath: "Kitchen stuff", path: `Kitchen stuff/${doc.title}`, markdown: doc.markdown, canEdit: true }));
+        },
+        update: async (documentId, change) => {
+          const doc = store.get(documentId)!;
+          const next = change(doc.markdown);
+          const changed = next !== doc.markdown;
+          doc.markdown = next;
+          return { changed };
+        },
+        create: async (input) => {
+          created.push(input);
+          const documentId = `new-${created.length}`;
+          store.set(documentId, { title: input.title, markdown: input.markdown });
+          return { documentId, title: input.title, path: `Kitchen stuff/${input.title}` };
+        },
+      },
+    });
+    return { store, created, context };
+  }
+
+  it("creates the hub, titled like the folder, when the folder has no document of that name", async () => {
+    const harness = food({ Dans: ":::pantry\n### Fridge\n- Milk\n:::" });
+    const status = (await run("vault.kitchen.foodPageStatus", {}, harness.context())) as { data: { offer: boolean; title: string | null } };
+    expect(status.data).toEqual({ offer: true, title: "Kitchen stuff" });
+
+    const result = (await run("vault.kitchen.setUpFoodPage", {}, harness.context())) as { message: string };
+    expect(result.message).toBe("Created Kitchen stuff with the dashboard.");
+    expect(harness.created).toHaveLength(1);
+    expect(harness.created[0].title).toBe("Kitchen stuff");
+    expect(harness.created[0].folderIds).toEqual([FOLDER]);
+    // No heading: the document's title already says it.
+    expect(harness.created[0].markdown.startsWith(":::kitchens\n")).toBe(true);
+
+    // Now it is there: no second offer, and a second run changes nothing.
+    const again = (await run("vault.kitchen.foodPageStatus", {}, harness.context())) as { data: { offer: boolean } };
+    expect(again.data.offer).toBe(false);
+    expect(((await run("vault.kitchen.setUpFoodPage", {}, harness.context())) as { message: string }).message).toBe("The Food page is already set up.");
+    expect(harness.created).toHaveLength(1);
+  });
+
+  it("adds the dashboard under the hub's own text, and offers nothing without a food folder", async () => {
+    const harness = food({ "Kitchen stuff": "# Kitchen stuff\n\nOur two homes.", Dans: ":::pantry\n:::" });
+    await run("vault.kitchen.setUpFoodPage", {}, harness.context());
+    expect(harness.created).toHaveLength(0);
+    expect(harness.store.get("doc-0")!.markdown).toMatch(/^# Kitchen stuff\n\nOur two homes\.\n\n:::kitchens/);
+
+    const none = food({}, { folderId: null });
+    expect(((await run("vault.kitchen.foodPageStatus", {}, none.context())) as { data: { offer: boolean } }).data.offer).toBe(false);
+    await expect(run("vault.kitchen.setUpFoodPage", {}, none.context())).rejects.toThrow("Choose your Food folder");
   });
 });

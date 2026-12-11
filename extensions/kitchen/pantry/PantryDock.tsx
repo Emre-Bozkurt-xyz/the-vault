@@ -88,7 +88,11 @@ export function PantryDock({
       <div
         className="vault-pantry-bar"
         style={style}
-        onFocus={() => setFocused(true)}
+        // The field, not the cart: focus coming back to the cart as the
+        // shopping sheet closes must not open the panel.
+        onFocus={(event) => {
+          if (event.target instanceof HTMLInputElement) setFocused(true);
+        }}
         onBlur={(event) => {
           if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setFocused(false);
         }}
@@ -114,9 +118,13 @@ export function PantryDock({
                       { value: "", label: "no date" },
                     ];
                     const amount = amountWords(entry.draft.amount);
-                    // The name is on the line already: "topped up: 4 → 7".
-                    const note =
-                      plan.kind === "topUp" && plan.note ? `topped up: ${plan.note.slice(plan.note.lastIndexOf(": ") + 2)}` : (plan.note ?? KIND_WORDS[plan.kind]);
+                    // The name is on the line already: "topped up: 4 → 7", "now 12".
+                    const change = plan.kind === "topUp" && plan.note ? plan.note.slice(plan.note.indexOf(": ") + 2) : null;
+                    const note = change
+                      ? change.includes("→")
+                        ? `topped up: ${change}`
+                        : "fills in the amount" // the amount is on the line already
+                      : (plan.note ?? KIND_WORDS[plan.kind]);
                     return (
                       <li key={index} className="vault-pantry-suggest">
                         <p className="vault-pantry-suggest-name">

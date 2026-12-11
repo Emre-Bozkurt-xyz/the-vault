@@ -49,7 +49,7 @@ export function WorkspaceToast() {
       data-workspace-toast
       aria-live="polite"
       className={cn(
-        "vault-toast fixed left-1/2 z-[90] flex w-max max-w-[min(32rem,calc(100vw-2rem))] -translate-x-1/2 items-center gap-3 rounded-lg border border-border/80 bg-popover px-3 py-2 text-sm text-popover-foreground shadow-lg",
+        "vault-toast fixed left-1/2 z-[90] flex w-max max-w-[min(32rem,calc(100vw-2rem))] -translate-x-1/2 items-center gap-2 rounded-lg border border-border/80 bg-popover py-1 pl-3.5 pr-1 text-sm text-popover-foreground shadow-lg",
         toast.tone === "error" && "border-destructive/60",
       )}
     >
@@ -66,7 +66,8 @@ export function WorkspaceToast() {
             await toast.action?.run();
             setToast((shown) => (shown?.id === current ? null : shown));
           }}
-          className="shrink-0 rounded px-2 py-0.5 text-sm font-medium text-primary transition hover:bg-muted disabled:opacity-50"
+          // A thumb-sized target: Undo is what a phone reaches for.
+          className="min-h-9 shrink-0 rounded-md px-2.5 text-sm font-medium text-primary transition hover:bg-muted disabled:opacity-50"
         >
           {toast.action.label}
         </button>
@@ -75,7 +76,7 @@ export function WorkspaceToast() {
         type="button"
         aria-label="Dismiss"
         onClick={() => setToast(null)}
-        className="flex size-6 shrink-0 items-center justify-center rounded text-muted-foreground transition hover:bg-muted hover:text-foreground"
+        className="flex size-8 shrink-0 items-center justify-center rounded-md text-muted-foreground transition hover:bg-muted hover:text-foreground"
       >
         <X className="size-3.5" />
       </button>

@@ -246,8 +246,7 @@
   }
 
   .vault-food-state {
-    font-size: 0.75rem;
-    font-weight: 600;
+    font-weight: 500;
     white-space: nowrap;
   }
 
@@ -261,18 +260,14 @@
     color: var(--pantry-past);
   }
 
-  .vault-food .vault-food-used {
-    min-height: 2.25rem;
-    padding: 0 0.7rem;
-    border-radius: 0.6rem;
-    font-size: 0.8125rem;
-  }
-
   .vault-food .vault-food-soon-row .vault-kitchen-row-trailing {
     gap: 0.5rem;
   }
 
-  .vault-food button.vault-food-more {
+  .vault-food button.vault-food-more,
+  .vault-food a.vault-food-more {
+    display: inline-flex;
+    align-items: center;
     align-self: flex-start;
     min-height: 2.25rem;
     padding: 0;
