@@ -8,6 +8,7 @@ import {
   type WorkspaceToastDetail,
 } from "@/lib/workspace-toast";
 import { cn } from "@/lib/utils";
+import { subscribeViewportInsets } from "@/lib/viewport-insets";
 
 /**
  * Renders `showWorkspaceToast` messages at the bottom of the page. Mounted by
@@ -35,6 +36,11 @@ export function WorkspaceToast() {
     return () => clearTimeout(timer);
   }, [toast]);
 
+  // While shown, keep `--vault-keyboard-inset` current: the toast's `bottom`
+  // (components.css) clears the keyboard, the phone navigation and any dock.
+  const shown = toast !== null;
+  useEffect(() => (shown ? subscribeViewportInsets(() => {}) : undefined), [shown]);
+
   if (!toast) return null;
 
   return (
@@ -43,7 +49,7 @@ export function WorkspaceToast() {
       data-workspace-toast
       aria-live="polite"
       className={cn(
-        "fixed bottom-16 left-1/2 z-[90] flex max-w-[min(32rem,calc(100vw-2rem))] -translate-x-1/2 items-center gap-3 rounded-lg border border-border/80 bg-popover px-3 py-2 text-sm text-popover-foreground shadow-lg md:bottom-6",
+        "vault-toast fixed left-1/2 z-[90] flex w-max max-w-[min(32rem,calc(100vw-2rem))] -translate-x-1/2 items-center gap-3 rounded-lg border border-border/80 bg-popover px-3 py-2 text-sm text-popover-foreground shadow-lg",
         toast.tone === "error" && "border-destructive/60",
       )}
     >

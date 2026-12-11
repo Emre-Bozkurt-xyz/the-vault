@@ -14,5 +14,10 @@
 @import "./styles/base.css";
 @import "./styles/scrollbars.css";
 @import "./styles/components.css";
+/* Kitchen's styles, split by screen (docs/33_KITCHEN_POLISH_PLAN.md); same layer. */
+@import "./styles/kitchen-ui.css";
+@import "./styles/kitchen-pantry.css";
+@import "./styles/kitchen-recipe.css";
+@import "./styles/kitchen-food.css";
 @import "./styles/snippets.css";
 @import "./styles/utilities.css";

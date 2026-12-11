@@ -25,6 +25,7 @@ import {
   subscribeToOpenRightPanel,
 } from "@/lib/document-command-events";
 import { cn } from "@/lib/utils";
+import { observeBottomChrome } from "@/lib/viewport-insets";
 import {
   PanelVisibilityProvider,
   useHydrated,
@@ -106,6 +107,10 @@ export function VaultWorkspaceShell({
 }: VaultWorkspaceShellProps) {
   // Coming back to a tab returns to where it was scrolled.
   const mainRef = useRef<HTMLElement | null>(null);
+  const mobileNavRef = useRef<HTMLElement | null>(null);
+  // Things fixed to the bottom of the screen (the toast, an extension's dock)
+  // sit above the phone navigation: publish its height.
+  useEffect(() => (mobileNavRef.current ? observeBottomChrome(mobileNavRef.current) : undefined), []);
   useScrollMemory(mainRef, activePage.href || "/workspace");
   const [panelMode, setPanelMode] = useState<WorkspacePanelMode>(
     initialLayout?.panelMode ?? defaultPanelMode,
@@ -362,7 +367,7 @@ export function VaultWorkspaceShell({
         />
 
         <div className="flex min-h-0 flex-1 overflow-hidden">
-          <main ref={mainRef} className="min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-contain">
+          <main ref={mainRef} data-workspace-scroll="" className="min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-contain">
             <div
               className={cn(
                 "mx-auto flex min-h-full w-full max-w-[1480px] flex-col px-4 py-4 md:px-8 md:py-7",
@@ -428,6 +433,7 @@ export function VaultWorkspaceShell({
             already carries `pb-safe`. The fixed drawers below escape that root
             padding and re-apply their own. */}
         <nav
+          ref={mobileNavRef}
           aria-label="Workspace actions"
           className="flex shrink-0 items-stretch border-t border-border/70 bg-background/95 md:hidden"
         >

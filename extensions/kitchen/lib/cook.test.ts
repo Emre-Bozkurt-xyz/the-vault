@@ -130,7 +130,8 @@ describe("the cook log in words", () => {
     expect(madeSummary(Number.NaN, "2026-12-08", "2026-12-08")).toBeNull();
     expect(madeSummary(1, "2026-12-08", "2026-12-08")).toBe("Made once · last today");
     expect(madeSummary(2, "2026-12-07", "2026-12-08")).toBe("Made twice · last yesterday");
-    expect(madeSummary(5, "2026-11-20", "2026-12-08")).toMatch(/^Made 5 times · last [A-Z]/);
+    expect(madeSummary(5, "2026-11-20", "2026-12-08")).toBe("Made 5 times · last 20 Nov");
+    expect(madeSummary(4, "2026-12-05", "2026-12-08")).toBe("Made 4 times · last 3 days ago");
     expect(madeSummary(3, null, "2026-12-08")).toBe("Made 3 times");
   });
 });

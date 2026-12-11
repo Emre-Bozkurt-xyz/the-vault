@@ -7,6 +7,7 @@ import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/compone
 import { cn } from "@/lib/utils";
 
 import type { CookChoice, CookLine } from "./lib/cook";
+import { Checkbox } from "./ui";
 
 /** A bottom sheet on phones, the standard dialog elsewhere (same as the pantry's). */
 const SHEET =
@@ -97,10 +98,7 @@ export function MadeThis({
 
         {kitchenName ? (
           <div className="vault-made-leftovers">
-            <label className="vault-made-check">
-              <input type="checkbox" checked={keepLeftovers} onChange={(event) => setKeepLeftovers(event.target.checked)} />
-              <span>Keep leftovers</span>
-            </label>
+            <Checkbox className="vault-made-check" checked={keepLeftovers} onChange={setKeepLeftovers} label="Keep leftovers" />
             {keepLeftovers ? (
               <div className="vault-ingredients-stepper">
                 <button type="button" aria-label="Fewer portions" disabled={portions <= 1} onClick={() => setPortions((value) => Math.max(1, value - 1))}>

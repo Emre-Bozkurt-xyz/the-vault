@@ -1,0 +1,670 @@
+/* Kitchen: the :::ingredients card, cook mode and "I made this". */
+
+@layer components {
+  /* ---- Kitchen: the ingredient card (docs/32_KITCHEN_PLAN.md §5.5) ---- */
+  .vault-ingredients {
+    gap: 0;
+    padding: 0;
+    overflow: hidden;
+  }
+
+  .vault-ingredients-head {
+    display: flex;
+    flex-direction: column;
+    gap: 0.75rem;
+    padding: 0.85rem 0.9rem 0.8rem;
+    border-bottom: 1px solid color-mix(in oklab, var(--border) 70%, transparent);
+  }
+
+  .vault-ingredients-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.6rem;
+  }
+
+  .vault-ingredients-label {
+    color: var(--muted-foreground);
+    font-size: 0.6875rem;
+    font-weight: 600;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+  }
+
+  .vault-ingredients-time {
+    font-weight: 500;
+    letter-spacing: 0.02em;
+    text-transform: none;
+  }
+
+  .vault-ingredients-segment {
+    display: inline-flex;
+    gap: 0.2rem;
+    padding: 0.2rem;
+    border-radius: 0.65rem;
+    background: var(--muted);
+  }
+
+  .vault-ingredients-segment button {
+    min-height: 2rem;
+    padding: 0 0.65rem;
+    border: 0;
+    border-radius: 0.5rem;
+    background: transparent;
+    color: var(--muted-foreground);
+    font-size: 0.75rem;
+  }
+
+  .vault-ingredients-segment button.is-active {
+    background: var(--background);
+    color: var(--foreground);
+    box-shadow: 0 1px 2px color-mix(in oklab, var(--foreground) 14%, transparent);
+  }
+
+  .vault-ingredients-select select {
+    min-height: 2.25rem;
+    padding: 0 0.6rem;
+    border: 1px solid var(--border);
+    border-radius: 0.6rem;
+    background: var(--background);
+    color: inherit;
+    font: inherit;
+    font-size: 0.8125rem;
+  }
+
+  .vault-ingredients-stepper {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.3rem;
+  }
+
+  .vault-ingredients-stepper-label {
+    margin-right: 0.35rem;
+    color: var(--muted-foreground);
+    font-size: 0.8125rem;
+  }
+
+  .vault-ingredients-stepper button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 2.25rem;
+    height: 2.25rem;
+    border: 1px solid var(--border);
+    border-radius: 0.6rem;
+    background: var(--background);
+  }
+
+  .vault-ingredients-stepper button:disabled {
+    opacity: 0.4;
+  }
+
+  .vault-ingredients-stepper-value {
+    min-width: 2rem;
+    font-size: 1rem;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+    text-align: center;
+  }
+
+  .vault-ingredients-coverage {
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+  }
+
+  .vault-ingredients-coverage-line {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 0.25rem 0.75rem;
+    font-size: 0.8125rem;
+  }
+
+  .vault-ingredients-coverage-line strong {
+    font-weight: 600;
+  }
+
+  .vault-ingredients-gaps,
+  .vault-ingredients-hint {
+    margin: 0;
+    color: var(--muted-foreground);
+    font-size: 0.75rem;
+  }
+
+  .vault-ingredients-bar {
+    height: 0.375rem;
+    overflow: hidden;
+    border-radius: 999px;
+    background: var(--muted);
+  }
+
+  .vault-ingredients-bar span {
+    display: block;
+    height: 100%;
+    border-radius: inherit;
+    background: var(--foreground);
+    transition: width 200ms ease;
+  }
+
+  .vault-ingredients-list-button {
+    align-self: flex-start;
+    min-height: 2.25rem;
+    font-size: 0.8125rem;
+  }
+
+  .vault-ingredients-group .vault-pantry-eyebrow {
+    padding: 0.8rem 0.9rem 0.2rem;
+  }
+
+  .vault-ingredients-list {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .vault-ingredients-item + .vault-ingredients-item {
+    border-top: 1px solid color-mix(in oklab, var(--border) 45%, transparent);
+  }
+
+  .vault-ingredients-item-main {
+    display: flex;
+    align-items: flex-start;
+    gap: 0.65rem;
+    width: 100%;
+    min-height: 2.6rem;
+    padding: 0.55rem 0.9rem;
+    border: 0;
+    background: transparent;
+    text-align: left;
+  }
+
+  .vault-ingredients-item-main:hover {
+    background: color-mix(in oklab, var(--muted) 55%, transparent);
+  }
+
+  .vault-ingredients-text {
+    flex: 1;
+    min-width: 0;
+    line-height: 1.45;
+  }
+
+  .vault-ingredients-text strong {
+    font-weight: 600;
+  }
+
+  .vault-ingredients-note {
+    color: var(--muted-foreground);
+  }
+
+  .vault-ingredients-item.is-ticked .vault-ingredients-text {
+    color: var(--muted-foreground);
+    text-decoration: line-through;
+  }
+
+  .vault-ingredients-item.is-optional .vault-ingredients-text {
+    color: color-mix(in oklab, var(--foreground) 75%, transparent);
+  }
+
+  .vault-ingredients .vault-ingredients-dot {
+    width: 0.875rem;
+    height: 0.875rem;
+    margin-top: 0.2rem;
+    fill: transparent;
+    stroke: color-mix(in oklab, var(--muted-foreground) 55%, transparent);
+    stroke-width: 1.6;
+  }
+
+  .vault-ingredients-dot--have {
+    fill: var(--foreground) !important;
+    stroke: var(--foreground) !important;
+  }
+
+  .vault-ingredients-dot--low {
+    stroke: var(--foreground) !important;
+  }
+
+  .vault-ingredients-dot--low path {
+    fill: var(--foreground);
+    stroke: none;
+  }
+
+  .vault-ingredients-dot--missing {
+    stroke: var(--muted-foreground) !important;
+  }
+
+  .vault-ingredients-dot--staple {
+    fill: color-mix(in oklab, var(--muted-foreground) 35%, transparent) !important;
+    stroke: transparent !important;
+  }
+
+  .vault-ingredients-dot--maybe {
+    stroke: var(--pantry-soon) !important;
+    stroke-dasharray: 2 2;
+  }
+
+  .vault-ingredients-tag {
+    flex: none;
+    padding-top: 0.1rem;
+    color: var(--muted-foreground);
+    font-size: 0.6875rem;
+    font-weight: 600;
+  }
+
+  .vault-ingredients-tag--low,
+  .vault-ingredients-tag--maybe {
+    color: var(--pantry-soon-text);
+  }
+
+  .vault-ingredients-tag--staple {
+    font-weight: 500;
+  }
+
+  .vault-ingredients-tag.is-elsewhere {
+    color: var(--pantry-hint);
+  }
+
+  .vault-ingredients .vault-ingredients-check {
+    margin-top: 0.15rem;
+    color: var(--muted-foreground);
+  }
+
+  .vault-ingredients-maybe {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem;
+    padding: 0 0.9rem 0.65rem 2.4rem;
+    font-size: 0.8125rem;
+  }
+
+  .vault-ingredients-maybe span {
+    flex: 1;
+    min-width: 8rem;
+    color: var(--pantry-soon-text);
+  }
+
+  .vault-ingredients-maybe .vault-pantry-primary,
+  .vault-ingredients-maybe .vault-pantry-button {
+    min-height: 2rem;
+    padding: 0 0.85rem;
+    font-size: 0.75rem;
+  }
+
+  .vault-ingredients .vault-pantry-empty {
+    padding: 1rem;
+  }
+
+  /* ---- Kitchen: card actions, cook mode, "I made this" (docs/32_KITCHEN_PLAN.md §5.6) ---- */
+  .vault-ingredients-actions {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.5rem;
+    padding: 0.75rem 0.9rem 0.9rem;
+    border-top: 1px solid color-mix(in oklab, var(--border) 70%, transparent);
+  }
+
+  .vault-ingredients-actions button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.5rem;
+    min-height: 2.75rem;
+  }
+
+  .vault-ingredients-actions svg {
+    width: 0.8rem;
+    height: 0.8rem;
+    fill: currentColor;
+  }
+
+  .vault-cook {
+    background: var(--background);
+    color: var(--foreground);
+    font-family: var(--font-sans);
+  }
+
+  .vault-cook button {
+    font: inherit;
+    color: inherit;
+    cursor: pointer;
+  }
+
+  .vault-cook svg {
+    width: 1.1rem;
+    height: 1.1rem;
+    flex: none;
+  }
+
+  .vault-cook-header {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    padding: calc(0.75rem + env(safe-area-inset-top)) 1rem 0.5rem;
+  }
+
+  .vault-cook-icon {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 2.75rem;
+    height: 2.75rem;
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    background: transparent;
+  }
+
+  .vault-cook-heading {
+    min-width: 0;
+  }
+
+  .vault-cook-title {
+    overflow: hidden;
+    margin: 0;
+    font-size: 1rem;
+    font-weight: 600;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .vault-cook-sub {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.25rem 0.75rem;
+    margin: 0;
+    color: var(--muted-foreground);
+    font-size: 0.8125rem;
+  }
+
+  .vault-cook-awake {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.25rem;
+  }
+
+  .vault-cook-awake svg {
+    width: 0.8rem;
+    height: 0.8rem;
+  }
+
+  .vault-cook-progress {
+    display: flex;
+    gap: 0.25rem;
+    padding: 0.25rem 1rem 0;
+  }
+
+  .vault-cook-progress button {
+    flex: 1;
+    height: 0.25rem;
+    padding: 0;
+    border: 0;
+    border-radius: 999px;
+    background: var(--muted);
+  }
+
+  .vault-cook-progress button.is-done {
+    background: var(--foreground);
+  }
+
+  .vault-cook-timers {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+    margin: 0;
+    padding: 0.75rem 1rem 0;
+    list-style: none;
+  }
+
+  .vault-cook-timer {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.5rem;
+    padding: 0.35rem 0.35rem 0.35rem 0.75rem;
+    border-radius: 999px;
+    background: var(--muted);
+    font-size: 0.8125rem;
+  }
+
+  .vault-cook-timer.is-done {
+    background: var(--pantry-soon);
+    color: oklch(0.2 0.03 70);
+    animation: vault-cook-pulse 1s ease-in-out infinite;
+  }
+
+  .vault-cook-timer-clock {
+    font-size: 1rem;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .vault-cook-timer-label {
+    color: color-mix(in oklab, currentColor 70%, transparent);
+  }
+
+  .vault-cook-timer button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 2rem;
+    height: 2rem;
+    border: 0;
+    border-radius: 999px;
+    background: transparent;
+  }
+
+  @keyframes vault-cook-pulse {
+    50% {
+      opacity: 0.7;
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .vault-cook-timer.is-done {
+      animation: none;
+    }
+  }
+
+  .vault-cook-main {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    justify-content: center;
+    gap: 1.5rem;
+    min-height: 0;
+    overflow-y: auto;
+    padding: 1.5rem clamp(1.25rem, 6vw, 4rem);
+  }
+
+  .vault-cook-step {
+    max-width: 38rem;
+    margin: 0 auto;
+    font-family: var(--font-heading);
+    font-size: clamp(1.75rem, 4.8vw, 2.75rem);
+    line-height: 1.2;
+    text-wrap: pretty;
+  }
+
+  .vault-cook-empty {
+    max-width: 28rem;
+    margin: 0 auto;
+    color: var(--muted-foreground);
+    text-align: center;
+  }
+
+  .vault-cook-step-timers {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 0.5rem;
+  }
+
+  .vault-cook-start {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.5rem;
+    min-height: 2.75rem;
+    padding: 0 1rem;
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    background: var(--card);
+    font-size: 0.875rem;
+  }
+
+  .vault-cook-sheet {
+    max-height: 45dvh;
+    overflow-y: auto;
+    border-top: 1px solid var(--border);
+    background: var(--card);
+  }
+
+  .vault-cook-sheet ul {
+    margin: 0;
+    padding: 0.25rem 0 0.5rem;
+    list-style: none;
+  }
+
+  .vault-cook-ingredient {
+    display: flex;
+    align-items: flex-start;
+    gap: 0.75rem;
+    width: 100%;
+    padding: 0.6rem 1rem;
+    border: 0;
+    background: transparent;
+    font-size: 1rem;
+    text-align: left;
+  }
+
+  .vault-cook-ingredient strong {
+    font-weight: 600;
+  }
+
+  .vault-cook-tick {
+    flex: none;
+    width: 1.1rem;
+    height: 1.1rem;
+    margin-top: 0.15rem;
+    border: 1.5px solid var(--muted-foreground);
+    border-radius: 0.3rem;
+  }
+
+  .vault-cook-ingredient.is-ticked {
+    color: var(--muted-foreground);
+    text-decoration: line-through;
+  }
+
+  .vault-cook-ingredient.is-ticked .vault-cook-tick {
+    border-color: var(--foreground);
+    background: var(--foreground);
+  }
+
+  .vault-cook-footer {
+    display: grid;
+    grid-template-columns: auto 1fr 1.4fr;
+    gap: 0.5rem;
+    padding: 0.75rem 1rem calc(0.75rem + env(safe-area-inset-bottom));
+    border-top: 1px solid var(--border);
+  }
+
+  .vault-cook-footer button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.4rem;
+    min-height: 3.25rem;
+    padding: 0 1rem;
+    border: 1px solid var(--border);
+    border-radius: 0.85rem;
+    background: transparent;
+    font-size: 0.9375rem;
+  }
+
+  .vault-cook-footer button:disabled {
+    opacity: 0.35;
+  }
+
+  .vault-cook-footer .vault-cook-toggle.is-active {
+    background: var(--muted);
+  }
+
+  .vault-cook-footer .vault-cook-next {
+    border-color: var(--primary);
+    background: var(--primary);
+    color: var(--primary-foreground);
+    font-weight: 500;
+  }
+
+  .vault-made-list {
+    display: flex;
+    flex-direction: column;
+    max-height: 50dvh;
+    margin: 0;
+    padding: 0;
+    overflow-y: auto;
+    list-style: none;
+  }
+
+  .vault-made-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem 0.75rem;
+    padding: 0.65rem 0;
+  }
+
+  .vault-made-row + .vault-made-row {
+    border-top: 1px solid color-mix(in oklab, var(--border) 60%, transparent);
+  }
+
+  .vault-made-text {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    min-width: 10rem;
+  }
+
+  .vault-made-name {
+    font-weight: 600;
+  }
+
+  .vault-made-sub {
+    color: var(--muted-foreground);
+    font-size: 0.75rem;
+  }
+
+  .vault-made .vault-ingredients-segment button {
+    font: inherit;
+    font-size: 0.75rem;
+    cursor: pointer;
+  }
+
+  .vault-made-leftovers {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+    min-height: 2.75rem;
+  }
+
+  .vault-made-check {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.5rem;
+    font-weight: 500;
+  }
+
+  .vault-made .vault-ingredients-stepper button {
+    font: inherit;
+    color: inherit;
+    cursor: pointer;
+  }
+
+  .vault-made .vault-ingredients-stepper svg {
+    width: 1rem;
+    height: 1rem;
+  }
+}

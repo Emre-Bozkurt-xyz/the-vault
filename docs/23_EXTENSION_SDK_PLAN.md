@@ -6,6 +6,12 @@
 > `documents.listWithMarkdown` / `read` / `update` for actions,
 > `updateSettings`, the SDK date grammar, `navigateWorkspace`, and
 > `loadWorkspaceAgendaEvents` receiving settings and read-only documents.
+> 2026-12-11, from `docs/33_KITCHEN_POLISH_PLAN.md` §7 items 3 and 4, in
+> `@/lib/extension-api/react`: `showToast` (the app's one toast, with Undo,
+> above the phone navigation, any dock and the keyboard), `ExtensionDock` (one
+> bar fixed to the bottom of the screen while its block is on screen; one at a
+> time; inline outside the workspace) and `useViewportInsets` (keyboard and
+> navigation heights from `visualViewport`).
 > `extensions/README.md` documents them.
 
 Status as of 2026-09-28: **complete; slices 0-7 implemented.** Slice 3

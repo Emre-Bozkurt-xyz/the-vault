@@ -4,6 +4,7 @@
  * Estimates are guidance, not food safety; a printed date always wins while
  * the item is sealed.
  */
+import { timeLeftWords } from "../ui/words";
 import { normalizeName, type PantryItem } from "./pantry";
 
 /** Where something is kept, as far as shelf life cares. */
@@ -224,13 +225,7 @@ export function urgencyRank(freshness: Freshness): number {
   return freshness.daysLeft ?? Number.POSITIVE_INFINITY;
 }
 
-function approx(days: number): string {
-  if (days < 14) return `${days}d`;
-  if (days < 60) return `~${Math.round(days / 7)} wk`;
-  return `~${Math.round(days / 30)} mo`;
-}
-
-/** The short label under an item: "2d left", "check it", "past date". */
+/** The short label under an item: "about 2 days left", "check it", "past date". */
 export function freshnessLabel(freshness: Freshness): string {
   switch (freshness.state) {
     case "past":
@@ -240,9 +235,8 @@ export function freshnessLabel(freshness: Freshness): string {
     case "today":
       return "use today";
     case "soon":
-      return `${freshness.daysLeft}d left${freshness.estimated ? " est." : ""}`;
     case "fresh":
-      return freshness.daysLeft === null ? "" : `${approx(freshness.daysLeft)} left`;
+      return freshness.daysLeft === null ? "" : timeLeftWords(freshness.daysLeft, freshness.estimated);
     case "none":
       return "";
   }

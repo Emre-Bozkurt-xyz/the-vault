@@ -5,7 +5,7 @@ import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from 
 
 import type { BlockProps } from "@/lib/extension-api";
 import { todayDayKey } from "@/lib/extension-api/dates";
-import { useExtensionAction } from "@/lib/extension-api/react";
+import { showToast, useExtensionAction } from "@/lib/extension-api/react";
 import { cn } from "@/lib/utils";
 
 import { CookMode, type CookIngredient } from "./CookMode";
@@ -110,7 +110,6 @@ export default function IngredientsBlock({ ctx, attributes, body }: BlockProps) 
   const [context, setContext] = useState<RecipeContext | null>(null);
   const [ticked, setTicked] = useState<ReadonlySet<number>>(new Set());
   const [busy, setBusy] = useState(false);
-  const [message, setMessage] = useState<string | null>(null);
   const [cooking, setCooking] = useState(false);
   // Counts openings, so the sheet starts from fresh suggestions each time.
   const [madeOpen, setMadeOpen] = useState(0);
@@ -152,12 +151,6 @@ export default function IngredientsBlock({ ctx, attributes, body }: BlockProps) 
       window.removeEventListener("focus", onVisible);
     };
   }, [ctx.enabled, loadContext]);
-
-  useEffect(() => {
-    if (!message) return;
-    const timer = window.setTimeout(() => setMessage(null), 4500);
-    return () => window.clearTimeout(timer);
-  }, [message]);
 
   const setUnits = writeUnits;
 
@@ -210,7 +203,7 @@ export default function IngredientsBlock({ ctx, attributes, body }: BlockProps) 
     });
     const outcome = await remember({ ingredient: pair.from, pantryItem: pair.to, same });
     if (!outcome.ok) {
-      setMessage(outcome.error);
+      showToast({ message: outcome.error, tone: "error" });
       void refresh();
     }
   };
@@ -222,7 +215,7 @@ export default function IngredientsBlock({ ctx, attributes, body }: BlockProps) 
     setBusy(true);
     const outcome = await addToList({ kitchen: kitchen.id, items: names });
     setBusy(false);
-    setMessage(outcome.ok ? `${names.length} added to ${kitchen.name}'s list` : outcome.error);
+    showToast(outcome.ok ? { message: `${names.length} added to ${kitchen.name}'s list` } : { message: outcome.error, tone: "error" });
     if (outcome.ok) void refresh();
   };
 
@@ -262,7 +255,7 @@ export default function IngredientsBlock({ ctx, attributes, body }: BlockProps) 
     setMadeOpen(0);
     setTicked(new Set());
     if (outcome.ok) setCookSession((session) => session + 1);
-    setMessage(outcome.ok ? (outcome.message ?? "Logged") : outcome.error);
+    showToast(outcome.ok ? { message: outcome.message ?? "Logged" } : { message: outcome.error, tone: "error" });
     if (outcome.ok) void refresh();
   };
 
@@ -490,12 +483,6 @@ export default function IngredientsBlock({ ctx, attributes, body }: BlockProps) 
           <button type="button" className="vault-pantry-button" onClick={openMade}>
             I made this
           </button>
-        </div>
-      ) : null}
-
-      {message ? (
-        <div className="vault-pantry-toast" role="status">
-          <span>{message}</span>
         </div>
       ) : null}
 

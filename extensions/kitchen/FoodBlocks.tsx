@@ -1,17 +1,18 @@
 "use client";
 
 import { Check, Clock, Snowflake, Trash2, Users } from "lucide-react";
-import { useCallback, useEffect, useState, type MouseEvent, type ReactNode } from "react";
+import { useEffect, useState, type MouseEvent, type ReactNode } from "react";
 
 import type { BlockProps } from "@/lib/extension-api";
 import { todayDayKey } from "@/lib/extension-api/dates";
-import { navigateWorkspace, useExtensionAction, type ExtensionActionOutcome } from "@/lib/extension-api/react";
+import { navigateWorkspace, showToast, useExtensionAction, type ExtensionActionOutcome } from "@/lib/extension-api/react";
 import { cn } from "@/lib/utils";
 
 import { madeSummary } from "./lib/cook";
 import type { Dashboard, DashboardRecipe, DashboardUseSoonItem } from "./lib/dashboard";
 import { freshnessLabel, KITCHEN_CHANGED } from "./lib/freshness";
 import { Ring } from "./Ring";
+import { WORDS } from "./ui/words";
 
 /*
  * The `Food` dashboard blocks (docs/32_KITCHEN_PLAN.md §5.7). Every block on
@@ -129,28 +130,6 @@ function Shell({ ctx, label, loaded, children }: { ctx: Ctx; label: string; load
     <section className="vault-food" aria-label={label}>
       {body}
     </section>
-  );
-}
-
-function Toast({ toast, onDone }: { toast: { message: string; undo?: () => void } | null; onDone: () => void }) {
-  useEffect(() => {
-    if (!toast) return;
-    const timer = window.setTimeout(onDone, 6000);
-    return () => window.clearTimeout(timer);
-  }, [toast, onDone]);
-  return (
-    <div className="vault-food-toast" role="status" aria-live="polite">
-      {toast ? (
-        <>
-          <span>{toast.message}</span>
-          {toast.undo ? (
-            <button type="button" onClick={toast.undo}>
-              Undo
-            </button>
-          ) : null}
-        </>
-      ) : null}
-    </div>
   );
 }
 
@@ -297,9 +276,7 @@ export function UseSoonBlock({ ctx, attributes }: BlockProps) {
   const quick = useExtensionAction(ctx, "vault.kitchen.quickStock");
   const restore = useExtensionAction(ctx, "vault.kitchen.restoreKitchen");
   const limit = numberAttribute(attributes.limit, 6, 50);
-  const [toast, setToast] = useState<{ message: string; undo?: () => void } | null>(null);
   const [pending, setPending] = useState<string | null>(null);
-  const clearToast = useCallback(() => setToast(null), []);
 
   const act = (kitchenId: string, item: DashboardUseSoonItem, action: "used" | "freeze" | "toss") => {
     setPending(`${kitchenId}:${item.ref.line}`);
@@ -307,23 +284,21 @@ export function UseSoonBlock({ ctx, attributes }: BlockProps) {
       setPending(null);
       refreshDashboards();
       if (!outcome.ok) {
-        setToast({ message: outcome.error });
+        showToast({ message: outcome.error, tone: "error" });
         return;
       }
       const change = outcome.data as
         | { kitchen: string; before: string; after: string; tossed: { day: string; name: string; kitchen: string } | null }
         | null
         | undefined;
-      setToast({
+      showToast({
         message: outcome.message ?? "Done",
         undo: change
-          ? () => {
-              setToast(null);
-              void restore(change).then((result) => {
+          ? () =>
+              restore(change).then((result) => {
                 refreshDashboards();
-                setToast({ message: result.ok ? "Undone" : result.error });
-              });
-            }
+                if (!result.ok) showToast({ message: result.error, tone: "error" });
+              })
           : undefined,
       });
     });
@@ -360,7 +335,7 @@ export function UseSoonBlock({ ctx, attributes }: BlockProps) {
                           {group.canEdit ? (
                             <span className="vault-food-soon-actions">
                               <button type="button" disabled={busy} onClick={() => act(group.kitchenId, item, "used")}>
-                                Used
+                                {WORDS.usedUp}
                               </button>
                               {item.freezeTo ? (
                                 <button
@@ -396,7 +371,6 @@ export function UseSoonBlock({ ctx, attributes }: BlockProps) {
               );
             })
           )}
-          <Toast toast={toast} onDone={clearToast} />
           <WasteLine waste={data.waste} />
         </section>
       )}

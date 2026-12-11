@@ -50,9 +50,12 @@ test.describe("the pantry widget", () => {
     await page.getByRole("dialog").getByRole("button", { name: "Used up" }).click();
     await expect.poll(() => editorText(page)).toContain("- Gochujang :out");
 
-    const input = pantry.getByPlaceholder(/Find or add/);
+    // The find-or-add bar is the host's dock, fixed to the bottom of the pane.
+    const dock = page.locator("[data-extension-dock]");
+    await expect(dock).toHaveCount(1);
+    const input = dock.getByPlaceholder(/Find or add/);
     await input.fill("2 lemons exp in 9 days");
-    await expect(pantry.locator(".vault-pantry-preview")).toContainText("Lemons");
+    await expect(dock.locator(".vault-pantry-preview")).toContainText("Lemons");
     await input.press("Enter");
     await expect.poll(() => editorText(page)).toContain(`- 2 Lemons :bought[${localDay()}] :exp[${localDay(9)}]`);
 
@@ -66,14 +69,18 @@ test.describe("the pantry widget", () => {
     await expect.poll(() => editorText(page)).toContain(`- 675g Fusilli :bought[${localDay(-27)}] :frozen[${localDay()}]`);
     await page.keyboard.press("Escape");
 
-    await pantry.getByRole("button", { name: /Shopping list/ }).click();
+    await dock.getByRole("button", { name: /Shopping list/ }).click();
     const shop = page.getByRole("dialog");
     await shop.getByRole("button", { name: /Gruyère/ }).click();
+    await page.screenshot({ path: testInfo.outputPath("shopping.png") });
     await shop.getByRole("button", { name: "Put away 1 item" }).click();
     await expect.poll(() => editorText(page)).toContain(`- Gruyère :bought[${localDay()}]`);
 
     // Undo from the toast puts the text back.
-    await pantry.locator(".vault-pantry-toast").getByRole("button", { name: "Undo" }).click();
+    const toast = page.locator("[data-workspace-toast]");
+    await expect(toast).toContainText("1 item put away · bought today");
+    await page.screenshot({ path: testInfo.outputPath("dock-and-toast.png") });
+    await toast.getByRole("button", { name: "Undo" }).click();
     await expect.poll(() => editorText(page)).toContain("- Gruyère :out :buy");
     expect(await editorText(page)).toContain("After the pantry.");
   });
@@ -353,11 +360,12 @@ test.describe("the Food dashboard", () => {
     const milkRow = soon.getByRole("listitem").filter({ hasText: "Milk" });
     await expect(milkRow).toContainText("past date");
     await expect(milkRow.getByRole("button", { name: "Freeze Milk" })).toHaveCount(0);
-    await milkRow.getByRole("button", { name: "Used" }).click();
-    await expect(soon.getByRole("status")).toContainText("Milk used up");
+    await milkRow.getByRole("button", { name: "Used up" }).click();
+    const toast = page.locator("[data-workspace-toast]");
+    await expect(toast).toContainText("Milk used up");
     await expect.poll(() => storedMarkdown(home), { timeout: 15_000 }).toContain(`- Milk :exp[${localDay(-2)}] :out`);
     await expect(soon.getByRole("listitem").filter({ hasText: "Milk" })).toHaveCount(0);
-    await soon.getByRole("button", { name: "Undo" }).click();
+    await toast.getByRole("button", { name: "Undo" }).click();
     await expect.poll(() => storedMarkdown(home), { timeout: 15_000 }).toContain(milk);
     await expect(soon.getByRole("listitem").filter({ hasText: "Milk" })).toHaveCount(1);
 
@@ -407,7 +415,7 @@ test.describe("moving in, the waste log and Read mode", () => {
     await expect(pantry).toBeVisible();
 
     // Paste: headings set the place, what is already here starts unticked.
-    await pantry.getByRole("button", { name: "Paste a list" }).click();
+    await page.locator("[data-extension-dock]").getByRole("button", { name: "Paste a list" }).click();
     const sheet = page.getByRole("dialog");
     await sheet.getByRole("textbox", { name: "List to add" }).fill("Fridge:\n- 12 eggs\n- Cream (almost out)\nFreezer:\n- Peas\n[[doc:x|Back to Food]]");
     const rows = sheet.getByRole("list", { name: "Items to add" }).getByRole("listitem");
@@ -426,7 +434,8 @@ test.describe("moving in, the waste log and Read mode", () => {
 
     // Tossed from the item sheet: out in the pantry, a line in the waste log.
     await pantry.getByRole("button", { name: /^Lettuce/ }).click();
-    await page.getByRole("dialog").getByRole("button", { name: "Tossed" }).click();
+    await page.getByRole("dialog").getByRole("button", { name: "More for Lettuce" }).click();
+    await page.getByRole("menuitem", { name: "Tossed" }).click();
     await expect.poll(() => editorText(page)).toContain("- Lettuce :out");
     // The use-soon block on the page hears about it and reloads.
     await expect(page.locator(".vault-food-waste")).toHaveText("Tossed 1 thing this month.", { timeout: 15_000 });
@@ -440,7 +449,8 @@ test.describe("moving in, the waste log and Read mode", () => {
     await readPantry.getByRole("button", { name: /Cream: Low/ }).click();
     await page.getByRole("dialog").getByRole("button", { name: "Used up" }).click();
     await expect.poll(() => storedMarkdown(kitchen), { timeout: 15_000 }).toContain("- Cream :out");
-    await readPantry.locator(".vault-pantry-toast").getByRole("button", { name: "Undo" }).click();
+    await expect(page.locator("[data-extension-dock]")).toHaveCount(1); // the dock works in Read mode too
+    await page.locator("[data-workspace-toast]").getByRole("button", { name: "Undo" }).click();
     await expect.poll(() => storedMarkdown(kitchen), { timeout: 15_000 }).toContain("- Cream :level[low]");
     await page.screenshot({ path: testInfo.outputPath("read-mode.png") });
   });

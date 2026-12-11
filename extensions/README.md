@@ -175,6 +175,53 @@ Read mode writes through its own UI action, which checks access on the server
 may edit before showing controls. Kitchen's pantry does this with
 `widgetContext` (`self.canEdit`) and `editPantry`.
 
+### Toasts, a dock, and the keyboard
+
+Three host parts for blocks that people act on, from `@/lib/extension-api/react`.
+They work wherever the block renders (Live widget, Read mode, public pages):
+
+```tsx
+// One toast at the bottom of the screen, replacing any other: above the phone
+// navigation, the keyboard and any dock, wherever the block is scrolled.
+showToast({ message: "Eggs used up", undo: () => putBack() }); // also tone: "error", durationMs (5s)
+
+// One bar fixed to the bottom of the screen while the block is on screen.
+const rootRef = useRef<HTMLElement | null>(null);
+return (
+  <section ref={rootRef}>
+    {/* … the block … */}
+    <ExtensionDock ctx={ctx} anchorRef={rootRef} label="Add to Dans" className="my-dock">
+      <input placeholder="Add or find…" />
+    </ExtensionDock>
+  </section>
+);
+
+// What covers the bottom of the screen, in px, for your own sheets.
+const { keyboard, bottomChrome, visibleHeight, visibleTop } = useViewportInsets();
+```
+
+- **`showToast`** is the same toast the app uses (`lib/workspace-toast`); the
+  root layout mounts it, so it works on every surface. `undo` adds an Undo
+  button that runs it and closes the toast. Never draw your own toast: one
+  positioned inside a block is off screen in Live mode, where `position:
+  sticky` inside a widget does nothing.
+- **`ExtensionDock`** renders its children in a portal on `document.body`,
+  fixed above the phone navigation and the on-screen keyboard (it follows
+  `visualViewport`), as wide as the `anchorRef` element, while enough of that
+  element is on screen. Only one dock shows at a time: the one being typed in,
+  else the block nearest the middle of the screen. Because it is outside the
+  editor, typing in it never reaches the document, and its children do not
+  inherit your block's CSS: style them through `className`. While any dock is
+  registered the workspace pane gets room at its end, so the block's last
+  rows can scroll clear of it. Outside the workspace (`ctx.surface` other than
+  `workspace`) it renders its children inline where you put it, so put it
+  last in the block. Kitchen's pantry bar is the example
+  (`extensions/kitchen/pantry/PantryDock.tsx`).
+- **`useViewportInsets`** returns `keyboard` (px the on-screen keyboard
+  covers), `bottomChrome` (the phone navigation), `visibleHeight` and
+  `visibleTop` (the visual viewport). Kitchen's `Sheet`
+  (`extensions/kitchen/ui/Sheet.tsx`) uses it to stay above the keyboard.
+
 ### 4. An overlay
 
 An overlay is a layer drawn over the whole document, like stickers. Declare its
@@ -349,9 +396,11 @@ The SDK grows with each extension moved behind it (plan §14):
 
 - **Fence renderers** are designed in the plan but not built. (Link previews,
   dialogs and link completion are supported; see the dictionary.)
-- **Styles** live in `app/styles/components.css`, following
-  [`docs/CSS_CONTRACT.md`](../docs/CSS_CONTRACT.md); extensions do not ship
-  their own stylesheet yet.
+- **Styles** live in `app/styles/`, following
+  [`docs/CSS_CONTRACT.md`](../docs/CSS_CONTRACT.md): in `components.css`, or,
+  for a large extension, in its own files imported by `app/globals.css` right
+  after it in the same `components` layer (Kitchen's `kitchen-*.css`).
+  Extensions do not ship their own stylesheet yet.
 
 If your extension needs one of these, build it into the host first, generally,
 for every extension. Never special-case your extension in core.
