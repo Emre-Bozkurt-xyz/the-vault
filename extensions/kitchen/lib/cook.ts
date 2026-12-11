@@ -2,15 +2,16 @@
  * "I made this" (docs/32_KITCHEN_PLAN.md §5.6): what cooking a recipe takes
  * from a kitchen. Each matched ingredient gets a few choices (keep it, less,
  * used up) and a suggested one; nothing is written until the user (or an
- * agent with `apply`) says so. Cautious by design: small amounts and
- * unconvertible units suggest keeping the item, never using it up.
+ * agent with `apply`) says so. Cautious by design: only exact arithmetic is
+ * preselected; levels, spoonfuls, packs and unconvertible units stay on Keep,
+ * and a level is never preselected as used up.
  */
-import { formatDueLabel } from "@/lib/extension-api/dates";
+import { dayWords } from "../ui/words";
 
 import type { Ingredient } from "./ingredients";
 import { refOf, type ItemRef } from "./ops";
 import { PANTRY_LEVELS, type PantryAmount, type PantryItem } from "./pantry";
-import { convert, formatNumber, unitInfo } from "./quantity";
+import { convert, formatNumber, pluralUnit, unitInfo } from "./quantity";
 import type { Coverage } from "./recipes";
 
 export type CookChoice = "keep" | "less" | "out";
@@ -34,7 +35,7 @@ export function amountLabel(amount: PantryAmount): string {
     case "count":
       return amount.size ? `${formatNumber(amount.count)} × ${formatNumber(amount.size.value)} ${amount.size.unit}` : formatNumber(amount.count);
     case "measure":
-      return `${formatNumber(amount.value)} ${amount.unit}`;
+      return `${formatNumber(amount.value)} ${pluralUnit(amount.unit, amount.value)}`;
     case "level":
       return amount.level;
     case "none":
@@ -91,14 +92,38 @@ function isSmall(ingredient: Ingredient): boolean {
   return !ingredient.quantity || (ingredient.unit !== null && SMALL_UNITS.has(ingredient.unit));
 }
 
+/**
+ * Whether the subtraction is exact enough to preselect: a whole count taken
+ * from a count, or an amount in units that convert. A level, a sized pack
+ * ("4x80g"), a fraction of a thing and a spoonful are guesses, so the default
+ * stays Keep (docs/33_KITCHEN_POLISH_PLAN.md §4.7).
+ */
+function isCertain(item: PantryItem, ingredient: Ingredient, factor: number): boolean {
+  if (isSmall(ingredient)) return false;
+  const { amount } = item;
+  if (amount.kind === "measure") {
+    const need = needIn(ingredient, factor, amount.unit);
+    // A counting word ("2 cans", "1.5 heads") is certain only in whole ones.
+    return need !== null && (unitInfo(amount.unit)?.base !== undefined || Math.abs(need - Math.round(need)) < 0.01);
+  }
+  if (amount.kind === "count" && !amount.size) {
+    const need = needIn(ingredient, factor, null);
+    return need !== null && Math.abs(need - Math.round(need)) < 0.01;
+  }
+  return false;
+}
+
 /** The lines "I made this" offers for a recipe's coverage, scaled by `factor`. */
 export function cookPlan(coverage: Coverage, factor: number): CookLine[] {
   const lines: CookLine[] = [];
   const seen = new Set<string>();
 
-  for (const { ingredient, match } of coverage.groups.flatMap((group) => group.rows)) {
-    if ((match.status !== "have" && match.status !== "low") || !match.item) continue;
+  for (const { ingredient, match, remark } of coverage.groups.flatMap((group) => group.rows)) {
+    if (remark || (match.status !== "have" && match.status !== "low") || !match.item) continue;
     const item = match.item;
+    // A group line ("Spices: …, Garlic powder") has no amount to take from, and
+    // "Used up" would mark every member out.
+    if (item.members) continue;
     // Two lines of one item ("butter" for the sauce and for the dish) adjust it once.
     if (seen.has(item.raw)) continue;
     seen.add(item.raw);
@@ -107,8 +132,9 @@ export function cookPlan(coverage: Coverage, factor: number): CookLine[] {
     let less: CookLine["less"] = null;
     let suggested: CookChoice;
 
+    const certain = isCertain(item, ingredient, factor);
     if (next === "out") {
-      suggested = "out";
+      suggested = certain ? "out" : "keep";
     } else if (next === null) {
       // The units do not convert ("3 tbsp" of a "1 kg" bag), or the line has no amount.
       if (item.amount.kind === "level") {
@@ -118,8 +144,7 @@ export function cookPlan(coverage: Coverage, factor: number): CookLine[] {
       suggested = "keep";
     } else {
       less = { amount: next, label: amountLabel(next) };
-      // A level drops a step only for a real amount; a spoonful leaves it.
-      suggested = item.amount.kind === "level" && isSmall(ingredient) ? "keep" : "less";
+      suggested = certain ? "less" : "keep";
     }
 
     lines.push({ ingredient, item, ref: refOf(item), now: amountLabel(item.amount), less, suggested });
@@ -136,13 +161,12 @@ export function leftoverName(title: string): string {
 
 /**
  * The cook log as words: "Made twice · last today", "Made 3 times · last
- * Sat 5 Dec"; null before the first cook. Relative days read in lower case,
- * dates as they are.
+ * 21 Nov" (Kitchen's date words, docs/33_KITCHEN_POLISH_PLAN.md §4.1); null
+ * before the first cook.
  */
 export function madeSummary(made: number, last: string | null | undefined, today: string): string | null {
   if (!(made > 0)) return null;
   const times = made === 1 ? "once" : made === 2 ? "twice" : `${made} times`;
   if (!last) return `Made ${times}`;
-  const day = formatDueLabel(last, today);
-  return `Made ${times} · last ${/^(today|yesterday|tomorrow)$/i.test(day) ? day.toLowerCase() : day}`;
+  return `Made ${times} · last ${dayWords(last, today)}`;
 }

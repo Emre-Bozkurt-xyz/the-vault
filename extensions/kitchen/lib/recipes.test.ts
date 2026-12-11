@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { DEFAULT_SHELF_LIFE, freshnessOf, withUserRules } from "./freshness";
-import { parseIngredients, wrapAsIngredientCard } from "./ingredients";
+import { isIngredientsHeading, parseIngredients, wrapAsIngredientCard } from "./ingredients";
 import { applyPantryOp } from "./ops";
 import { parsePantry } from "./pantry";
 import { coverageOf, missingNames, rankRecipes, recipesIn } from "./recipes";
@@ -101,6 +101,26 @@ describe("the rules note", () => {
   });
 });
 
+describe("choosing a shelf-life rule", () => {
+  const life = (name: string, opened?: string) =>
+    freshnessOf({ name, location: "Fridge", dates: opened ? { opened } : {}, out: false }, today);
+
+  it("lets the longest matching keyword win, not the first rule", () => {
+    // "pasta sauce" (5 days opened) beats "cheese" (28 days opened).
+    const sauce = life("Pasta sauce (4 cheese, tomato)", "2026-12-03");
+    expect(sauce.basis).toBe("opened");
+    expect(sauce.lifeDays).toBe(5);
+    expect(life("Shredded cheese", "2026-12-03").lifeDays).toBe(7);
+    expect(life("Cheddar", "2026-12-03").lifeDays).toBe(28);
+  });
+
+  it("keeps a user's own rule ahead of a longer built-in keyword", () => {
+    const rules = withUserRules(parseRules("## Shelf life\n- cheese · opened · 3 days").shelfLife);
+    const item = { name: "Pasta sauce (4 cheese, tomato)", location: "Fridge", dates: { opened: "2026-12-03" }, out: false };
+    expect(freshnessOf(item, today, rules).lifeDays).toBe(3);
+  });
+});
+
 describe("recipe coverage", () => {
   it("counts what the kitchen has, what is low, missing and unsure", () => {
     const coverage = coverageOf(macAndCheese, pantry.items, parseRules(null));
@@ -120,6 +140,33 @@ describe("recipe coverage", () => {
     });
     // Parsley is optional ("to garnish"), so it does not count.
     expect(coverage.counts).toEqual({ needed: 8, covered: 4, missing: 1, low: 1, maybe: 3 });
+  });
+
+  it("keeps a remark on the card but never counts it as an ingredient", () => {
+    const groups = parseIngredients(`- 1 cup flour
+- Fresh parsley
+- Pinch of cayenne
+- Additional cheese for topping as needed for full coverage`);
+    const coverage = coverageOf(groups, pantry.items, parseRules(null));
+    const rows = coverage.groups.flatMap((group) => group.rows);
+    expect(rows.map((row) => [row.ingredient.name, row.remark])).toEqual([
+      ["flour", false],
+      ["Fresh parsley", false],
+      ["Pinch of cayenne", false],
+      ["Additional cheese for topping as needed for full coverage", true],
+    ]);
+    expect(coverage.counts.needed).toBe(3);
+    expect(missingNames(coverage)).toEqual(["Fresh parsley", "cayenne"]);
+  });
+
+  it("does not treat a long line with a quantity, or a short plain one, as a remark", () => {
+    const rows = coverageOf(
+      parseIngredients(`- 2 cups additional cheese for topping as needed
+- Salt and pepper to taste`),
+      pantry.items,
+      parseRules(null),
+    ).groups.flatMap((group) => group.rows);
+    expect(rows.map((row) => row.remark)).toEqual([false, false]);
   });
 
   it("decides by the note's answers", () => {
@@ -156,11 +203,22 @@ describe("recipe coverage", () => {
   });
 });
 
+describe("ingredient card labels", () => {
+  it("knows a heading that already says Ingredients", () => {
+    for (const text of ["Ingredients", "## Ingredients", "**Ingredients:**", "The ingredients", "ingredient"]) {
+      expect(isIngredientsHeading(text), text).toBe(true);
+    }
+    for (const text of ["Ingredients for the sauce", "Method", "", "Chicken ingredients"]) {
+      expect(isIngredientsHeading(text), text).toBe(false);
+    }
+  });
+});
+
 describe("the shopping-list op", () => {
-  it("marks a known item, adds an unknown one where it belongs, and leaves listed ones alone", () => {
+  it("marks a known item, puts an unknown one under To buy, and leaves listed ones alone", () => {
     const body = `### Fridge\n- Milk :out\n### Shelf\n- Flour :level[low]`;
     const next = applyPantryOp(body, { op: "list", names: ["milk", "Flour", "evaporated milk", "cavatappi"] });
-    expect(next).toBe(`### Fridge\n- Milk :out :buy\n- Evaporated milk :out :buy\n### Shelf\n- Flour :level[low] :buy\n- Cavatappi :out :buy`);
+    expect(next).toBe(`### Fridge\n- Milk :out :buy\n### Shelf\n- Flour :level[low] :buy\n\n### To buy\n- Evaporated milk\n- Cavatappi`);
     expect(applyPantryOp(next, { op: "list", names: ["Milk"] })).toBe(next);
   });
 });

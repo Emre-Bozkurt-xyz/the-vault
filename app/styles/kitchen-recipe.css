@@ -1,0 +1,624 @@
+/* Kitchen: the :::ingredients card, cook mode and "I made this". */
+
+@layer components {
+  /* ---- Kitchen: the ingredient card (docs/33_KITCHEN_POLISH_PLAN.md §4.7) ---- */
+  .vault-ingredients {
+    gap: 0;
+    padding: 0;
+    overflow: hidden;
+  }
+
+  .vault-ingredients-head {
+    display: flex;
+    flex-direction: column;
+    gap: 0.15rem;
+    padding: 0.7rem 0.9rem 0.55rem;
+    border-bottom: 1px solid color-mix(in oklab, var(--border) 70%, transparent);
+  }
+
+  .vault-ingredients-label {
+    margin: 0;
+    color: var(--muted-foreground);
+    font-size: 0.6875rem;
+    font-weight: 600;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+  }
+
+  .vault-ingredients-time {
+    font-weight: 500;
+    letter-spacing: 0.02em;
+    text-transform: none;
+  }
+
+  .vault-ingredients-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+  }
+
+  .vault-ingredients-row > .vault-kitchen-icon-button {
+    margin-right: -0.4rem;
+  }
+
+  .vault-ingredients-serves {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.6rem;
+  }
+
+  .vault-ingredients-serves-label {
+    color: var(--muted-foreground);
+    font-size: 0.8125rem;
+  }
+
+  .vault-ingredients-menu-gap {
+    display: inline-block;
+    width: 1rem;
+    height: 1rem;
+  }
+
+  /* One line: where, what is short, and how to fix it. */
+  .vault-ingredients-status {
+    display: flex;
+    min-width: 0;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0 0.5rem;
+    font-size: 0.8125rem;
+  }
+
+  .vault-ingredients-at {
+    display: inline-flex;
+    min-width: 0;
+    align-items: center;
+    gap: 0.3rem;
+    color: var(--muted-foreground);
+  }
+
+  .vault-ingredients-at strong {
+    color: var(--foreground);
+    font-weight: 600;
+  }
+
+  .vault-ingredients-kitchen select {
+    min-height: 2.25rem;
+    padding-left: 0.2rem;
+    border-color: transparent;
+    background: transparent;
+    font-weight: 600;
+  }
+
+  .vault-ingredients-kitchen select:hover {
+    background: var(--muted);
+  }
+
+  .vault-ingredients-gaps,
+  .vault-ingredients-hint {
+    margin: 0;
+    color: var(--muted-foreground);
+    font-size: 0.8125rem;
+  }
+
+  .vault-ingredients-gaps::before {
+    content: "· ";
+  }
+
+  .vault-ingredients .vault-kitchen-button.vault-ingredients-add {
+    min-height: 2.25rem;
+    margin-left: auto;
+    padding: 0 0.5rem;
+    color: var(--foreground);
+    font-size: 0.8125rem;
+    text-decoration: underline;
+    text-decoration-color: color-mix(in oklab, var(--foreground) 30%, transparent);
+    text-underline-offset: 3px;
+  }
+
+  /* The pantry's `.vault-pantry button { color: inherit }` also reaches the shared parts inside a card; these keep their own colours. */
+  .vault-ingredients .vault-kitchen-button--primary {
+    color: var(--primary-foreground);
+  }
+
+  .vault-ingredients .vault-kitchen-button--quiet,
+  .vault-ingredients .vault-kitchen-icon-button {
+    color: var(--muted-foreground);
+  }
+
+  .vault-ingredients .vault-kitchen-icon-button:hover,
+  .vault-ingredients .vault-kitchen-icon-button[data-popup-open] {
+    color: var(--foreground);
+  }
+
+  .vault-ingredients-group .vault-pantry-eyebrow {
+    padding: 0.8rem 0.9rem 0.1rem;
+  }
+
+  .vault-ingredients-list {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .vault-ingredients-item + .vault-ingredients-item {
+    border-top: 1px solid color-mix(in oklab, var(--border) 40%, transparent);
+  }
+
+  /* The tick box is for cooking; a line is one row, with a mark only when something is off. */
+  .vault-ingredients-item .vault-ingredients-check {
+    display: flex;
+    width: 100%;
+    min-height: 2.5rem;
+    align-items: flex-start;
+    padding: 0.5rem 0.9rem;
+  }
+
+  .vault-ingredients-item .vault-kitchen-checkbox-box {
+    margin-top: 0.05rem;
+    width: 1.25rem;
+    height: 1.25rem;
+  }
+
+  .vault-ingredients-item .vault-kitchen-checkbox-label {
+    min-width: 0;
+    flex: 1;
+  }
+
+  .vault-ingredients-line {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 0.6rem;
+  }
+
+  .vault-ingredients-text {
+    min-width: 0;
+    flex: 1;
+    line-height: 1.45;
+    overflow-wrap: anywhere;
+  }
+
+  .vault-ingredients-text strong {
+    font-weight: 600;
+  }
+
+  .vault-ingredients-note {
+    color: var(--muted-foreground);
+  }
+
+  .vault-ingredients-item.is-ticked .vault-ingredients-text {
+    color: var(--muted-foreground);
+    text-decoration: line-through;
+  }
+
+  .vault-ingredients-item.is-optional .vault-ingredients-text {
+    color: color-mix(in oklab, var(--foreground) 75%, transparent);
+  }
+
+  .vault-ingredients-tag {
+    flex: none;
+    padding-top: 0.15rem;
+    color: var(--muted-foreground);
+    font-size: 0.75rem;
+    line-height: 1.3;
+  }
+
+  .vault-ingredients-tag--low {
+    color: var(--pantry-soon-text);
+  }
+
+  .vault-ingredients-tag--missing {
+    color: var(--foreground);
+    font-weight: 600;
+  }
+
+  .vault-ingredients-tag--elsewhere {
+    color: var(--pantry-hint);
+  }
+
+  /* A remark: read, not ticked, never counted. */
+  .vault-ingredients-item.vault-ingredients-remark {
+    margin: 0;
+    padding: 0.4rem 0.9rem 0.55rem calc(0.9rem + 1.25rem + 0.6rem);
+    color: var(--muted-foreground);
+    font-size: 0.8125rem;
+    font-style: italic;
+    line-height: 1.4;
+    overflow-wrap: anywhere;
+  }
+
+  .vault-ingredients-maybe {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.4rem 0.5rem;
+    padding: 0 0.9rem 0.6rem calc(0.9rem + 1.25rem + 0.6rem);
+    font-size: 0.8125rem;
+  }
+
+  .vault-ingredients-maybe span {
+    flex: 1;
+    min-width: 8rem;
+    color: var(--pantry-soon-text);
+  }
+
+  .vault-ingredients-maybe .vault-kitchen-button {
+    min-height: 2.25rem;
+    padding: 0 0.9rem;
+    font-size: 0.8125rem;
+  }
+
+  .vault-ingredients .vault-pantry-empty {
+    padding: 1rem;
+  }
+
+  /* ---- Kitchen: card actions, cook mode, "I made this" (docs/32_KITCHEN_PLAN.md §5.6) ---- */
+  .vault-ingredients-actions {
+    display: grid;
+    grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr);
+    gap: 0.5rem;
+    padding: 0.75rem 0.9rem 0.9rem;
+    border-top: 1px solid color-mix(in oklab, var(--border) 70%, transparent);
+  }
+
+  .vault-ingredients-actions svg {
+    fill: currentColor;
+  }
+
+  .vault-cook {
+    background: var(--background);
+    color: var(--foreground);
+    font-family: var(--font-sans);
+  }
+
+  .vault-cook button {
+    font: inherit;
+    color: inherit;
+    cursor: pointer;
+  }
+
+  .vault-cook svg {
+    width: 1.1rem;
+    height: 1.1rem;
+    flex: none;
+  }
+
+  .vault-cook-header {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    padding: calc(0.75rem + env(safe-area-inset-top)) 1rem 0.5rem;
+  }
+
+  .vault-cook-icon {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 2.75rem;
+    height: 2.75rem;
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    background: transparent;
+  }
+
+  .vault-cook-heading {
+    min-width: 0;
+  }
+
+  .vault-cook-title {
+    overflow: hidden;
+    margin: 0;
+    font-size: 1rem;
+    font-weight: 600;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .vault-cook-sub {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.25rem 0.75rem;
+    margin: 0;
+    color: var(--muted-foreground);
+    font-size: 0.8125rem;
+  }
+
+  .vault-cook-awake {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.25rem;
+  }
+
+  .vault-cook-awake svg {
+    width: 0.8rem;
+    height: 0.8rem;
+  }
+
+  .vault-cook-progress {
+    display: flex;
+    gap: 0.25rem;
+    padding: 0.25rem 1rem 0;
+  }
+
+  .vault-cook-progress button {
+    flex: 1;
+    height: 0.25rem;
+    padding: 0;
+    border: 0;
+    border-radius: 999px;
+    background: var(--muted);
+  }
+
+  .vault-cook-progress button.is-done {
+    background: var(--foreground);
+  }
+
+  .vault-cook-timers {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+    margin: 0;
+    padding: 0.75rem 1rem 0;
+    list-style: none;
+  }
+
+  .vault-cook-timer {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.5rem;
+    padding: 0.35rem 0.35rem 0.35rem 0.75rem;
+    border-radius: 999px;
+    background: var(--muted);
+    font-size: 0.8125rem;
+  }
+
+  .vault-cook-timer.is-done {
+    background: var(--pantry-soon);
+    color: oklch(0.2 0.03 70);
+    animation: vault-cook-pulse 1s ease-in-out infinite;
+  }
+
+  .vault-cook-timer-clock {
+    font-size: 1rem;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .vault-cook-timer-label {
+    color: color-mix(in oklab, currentColor 70%, transparent);
+  }
+
+  .vault-cook-timer button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 2rem;
+    height: 2rem;
+    border: 0;
+    border-radius: 999px;
+    background: transparent;
+  }
+
+  @keyframes vault-cook-pulse {
+    50% {
+      opacity: 0.7;
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .vault-cook-timer.is-done {
+      animation: none;
+    }
+  }
+
+  .vault-cook-main {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    justify-content: center;
+    gap: 1.5rem;
+    min-height: 0;
+    overflow-y: auto;
+    padding: 1.5rem clamp(1.25rem, 6vw, 4rem);
+  }
+
+  .vault-cook-step {
+    max-width: 38rem;
+    margin: 0 auto;
+    font-family: var(--font-heading);
+    font-size: clamp(1.75rem, 4.8vw, 2.75rem);
+    line-height: 1.2;
+    text-wrap: pretty;
+  }
+
+  .vault-cook-empty {
+    max-width: 28rem;
+    margin: 0 auto;
+    color: var(--muted-foreground);
+    text-align: center;
+  }
+
+  .vault-cook-step-timers {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 0.5rem;
+  }
+
+  .vault-cook-start {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.5rem;
+    min-height: 2.75rem;
+    padding: 0 1rem;
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    background: var(--card);
+    font-size: 0.875rem;
+  }
+
+  /* What the step uses, in the cook's own words: "3 tbsp butter · 4 garlic cloves". */
+  .vault-cook-uses {
+    max-width: 38rem;
+    margin: 0 auto;
+    color: var(--muted-foreground);
+    font-size: clamp(1rem, 2.6vw, 1.2rem);
+    line-height: 1.5;
+    text-align: left;
+    width: 100%;
+  }
+
+  .vault-cook-uses strong {
+    color: var(--foreground);
+    font-weight: 600;
+  }
+
+  .vault-cook-sheet {
+    max-height: 45dvh;
+    overflow-y: auto;
+    border-top: 1px solid var(--border);
+    background: var(--card);
+  }
+
+  .vault-cook-sheet ul {
+    margin: 0;
+    padding: 0.25rem 0 0.5rem;
+    list-style: none;
+  }
+
+  .vault-cook-ingredient {
+    display: flex;
+    align-items: flex-start;
+    gap: 0.75rem;
+    width: 100%;
+    padding: 0.6rem 1rem;
+    border: 0;
+    background: transparent;
+    font-size: 1rem;
+    text-align: left;
+  }
+
+  .vault-cook-ingredient strong {
+    font-weight: 600;
+  }
+
+  .vault-cook-tick {
+    flex: none;
+    width: 1.1rem;
+    height: 1.1rem;
+    margin-top: 0.15rem;
+    border: 1.5px solid var(--muted-foreground);
+    border-radius: 0.3rem;
+  }
+
+  .vault-cook-ingredient.is-ticked {
+    color: var(--muted-foreground);
+    text-decoration: line-through;
+  }
+
+  .vault-cook-ingredient.is-ticked .vault-cook-tick {
+    border-color: var(--foreground);
+    background: var(--foreground);
+  }
+
+  .vault-cook-footer {
+    display: grid;
+    grid-template-columns: auto 1fr 1.4fr;
+    gap: 0.5rem;
+    /* The buttons keep to the step's column on a wide screen; the rule spans it all. */
+    padding: 0.75rem max(1rem, calc((100% - 38rem) / 2)) calc(0.75rem + env(safe-area-inset-bottom));
+    border-top: 1px solid var(--border);
+  }
+
+  .vault-cook-footer button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.4rem;
+    min-height: 3.25rem;
+    padding: 0 1rem;
+    border: 1px solid var(--border);
+    border-radius: 0.85rem;
+    background: transparent;
+    font-size: 0.9375rem;
+  }
+
+  .vault-cook-footer button:disabled {
+    opacity: 0.35;
+  }
+
+  .vault-cook-footer .vault-cook-toggle.is-active {
+    background: var(--muted);
+  }
+
+  .vault-cook-footer .vault-cook-next {
+    border-color: var(--primary);
+    background: var(--primary);
+    color: var(--primary-foreground);
+    font-weight: 500;
+  }
+
+  .vault-made-list {
+    display: flex;
+    flex-direction: column;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .vault-made-row {
+    display: flex;
+    flex-direction: column;
+    gap: 0.45rem;
+    padding: 0.7rem 0;
+  }
+
+  .vault-made-row:first-child {
+    padding-top: 0;
+  }
+
+  .vault-made-row + .vault-made-row {
+    border-top: 1px solid color-mix(in oklab, var(--border) 60%, transparent);
+  }
+
+  .vault-made-text {
+    display: flex;
+    min-width: 0;
+    flex-direction: column;
+    gap: 0.1rem;
+  }
+
+  .vault-made-name {
+    font-weight: 600;
+    overflow-wrap: anywhere;
+  }
+
+  .vault-made-sub {
+    display: block;
+    color: var(--muted-foreground);
+    font-size: 0.8125rem;
+    font-weight: 400;
+    overflow-wrap: anywhere;
+  }
+
+  .vault-made-leftovers {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+    padding-top: 0.85rem;
+    border-top: 1px solid color-mix(in oklab, var(--border) 60%, transparent);
+  }
+
+  .vault-made-leftovers-label {
+    display: flex;
+    min-width: 0;
+    flex-direction: column;
+    font-weight: 600;
+  }
+
+  .vault-made-leftovers .vault-kitchen-stepper-value {
+    min-width: 2.75rem;
+  }
+}

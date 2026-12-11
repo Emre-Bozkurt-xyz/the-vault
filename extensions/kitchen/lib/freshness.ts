@@ -4,6 +4,7 @@
  * Estimates are guidance, not food safety; a printed date always wins while
  * the item is sealed.
  */
+import { timeLeftWords } from "../ui/words";
 import { normalizeName, type PantryItem } from "./pantry";
 
 /** Where something is kept, as far as shelf life cares. */
@@ -68,13 +69,38 @@ export function storageOf(location: string | null): StorageKind {
   return "shelf";
 }
 
-/** The first rule whose keyword appears in `name` (whole words). */
+/** The words of the longest keyword of `rule` that appears in the padded name, or 0. */
+function matchLength(padded: string, rule: ShelfLifeRule): number {
+  let best = 0;
+  for (const keyword of rule.keywords) {
+    const normal = normalizeName(keyword);
+    if (normal.length > best && padded.includes(` ${normal} `)) best = normal.length;
+  }
+  return best;
+}
+
+/**
+ * The rule for `name`: among rules with a keyword in it (whole words), the one
+ * with the longest keyword, so "pasta sauce" beats "cheese" for "Pasta sauce
+ * (4 cheese)"; a tie goes to the earlier rule. A user's own rule (any not in
+ * the built-ins) always beats a built-in one.
+ */
 export function ruleFor(name: string, rules: readonly ShelfLifeRule[] = DEFAULT_SHELF_LIFE): ShelfLifeRule | null {
   const padded = ` ${normalizeName(name)} `;
+  let best: ShelfLifeRule | null = null;
+  let bestUser = false;
+  let bestLength = 0;
   for (const rule of rules) {
-    if (rule.keywords.some((keyword) => padded.includes(` ${normalizeName(keyword)} `))) return rule;
+    const length = matchLength(padded, rule);
+    if (length === 0) continue;
+    const user = !DEFAULT_SHELF_LIFE.includes(rule);
+    if (!best || (user && !bestUser) || (user === bestUser && length > bestLength)) {
+      best = rule;
+      bestUser = user;
+      bestLength = length;
+    }
   }
-  return null;
+  return best;
 }
 
 /**
@@ -189,6 +215,26 @@ function finish(useBy: string, lifeDays: number, today: string, estimated: boole
   return { state, useBy, daysLeft, estimated, lifeDays, remaining, basis };
 }
 
+/** A life this short or shorter is worth dating (docs/33_KITCHEN_POLISH_PLAN.md §3, principle 2). */
+const SHORT_LIFE_DAYS = 30;
+
+/**
+ * Whether `item` is a thing that goes off, so its dates matter: anything in
+ * the freezer; in the fridge, anything but long keepers (mayo, mustard, hard
+ * cheese, butter, ferments); on a shelf, only kinds with a short shelf life
+ * (bread, fruit, vegetables). Only these get a ring, a dated second line and
+ * date triage; salt never asks.
+ */
+export function goesOff(item: Pick<PantryItem, "name" | "location">, rules: readonly ShelfLifeRule[] = DEFAULT_SHELF_LIFE): boolean {
+  const storage = storageOf(item.location);
+  if (storage === "freezer") return true;
+  const life = ruleFor(item.name, rules)?.life;
+  // A jar kept on a shelf until opened (pasta sauce) is in the fridge because it is open.
+  if (storage === "fridge") return (life?.fridge ?? life?.opened ?? life?.shelf ?? FALLBACK.fridge) <= SHORT_LIFE_DAYS;
+  const days = life?.shelf ?? life?.fridge;
+  return days !== undefined && days <= SHORT_LIFE_DAYS;
+}
+
 /** Whether a state belongs in "use soon". */
 export function isUrgent(state: FreshnessState): boolean {
   return state === "soon" || state === "today" || state === "check" || state === "past";
@@ -199,13 +245,7 @@ export function urgencyRank(freshness: Freshness): number {
   return freshness.daysLeft ?? Number.POSITIVE_INFINITY;
 }
 
-function approx(days: number): string {
-  if (days < 14) return `${days}d`;
-  if (days < 60) return `~${Math.round(days / 7)} wk`;
-  return `~${Math.round(days / 30)} mo`;
-}
-
-/** The short label under an item: "2d left", "check it", "past date". */
+/** The short label under an item: "about 2 days left", "check it", "past date". */
 export function freshnessLabel(freshness: Freshness): string {
   switch (freshness.state) {
     case "past":
@@ -215,9 +255,8 @@ export function freshnessLabel(freshness: Freshness): string {
     case "today":
       return "use today";
     case "soon":
-      return `${freshness.daysLeft}d left${freshness.estimated ? " est." : ""}`;
     case "fresh":
-      return freshness.daysLeft === null ? "" : `${approx(freshness.daysLeft)} left`;
+      return freshness.daysLeft === null ? "" : timeLeftWords(freshness.daysLeft, freshness.estimated);
     case "none":
       return "";
   }

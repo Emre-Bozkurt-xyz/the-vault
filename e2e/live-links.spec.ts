@@ -211,6 +211,9 @@ test.describe("finishing links in Live mode", () => {
     await setCaret(page, (await editorText(page)).indexOf("See") + "See".length);
     await page.keyboard.type(" [[Completion target");
     await expect(page.locator(".cm-tooltip-autocomplete")).toContainText("Completion target page");
+    // CodeMirror ignores keys for 75 ms after the list updates (`interactionDelay`);
+    // Enter sooner is a newline.
+    await page.waitForTimeout(150);
     await page.keyboard.press("Enter");
     expect(await lineWith(page, "See")).toBe(`See [[doc:${target}|E2E Completion target page]]`);
     const line = page.locator(".cm-line", { hasText: "See" }).first();

@@ -322,6 +322,8 @@ export function createLiveBlockDecorationExtension(
   return [
     liveBlockEditField,
     liveRevealField,
+    caretPlacedField,
+    caretUnplacedAttributes,
     createLiveBlockDecorationField(options),
     Prec.highest(keymap.of(createLiveBlockNavigationKeymap())),
     liveObjectInputHandler,
@@ -517,9 +519,14 @@ export function emptyLinkAt(state: EditorState, position: number) {
 
 function isRevealWorthyEdit(transaction: Transaction) {
   // Typing and deleting only: a toolbar command, a collaborator's change, an
-  // upload, or an accepted completion should leave the object rendered.
+  // upload, an accepted completion, or a block's own UI writing its body
+  // (`input.extension`, a pantry's "Used up") should leave the object
+  // rendered. The last matters when the caret rests on a block's edge, as it
+  // does by default in a document that starts with one.
   return (
-    (transaction.isUserEvent("input") && !transaction.isUserEvent("input.complete")) ||
+    (transaction.isUserEvent("input") &&
+      !transaction.isUserEvent("input.complete") &&
+      !transaction.isUserEvent("input.extension")) ||
     transaction.isUserEvent("delete")
   );
 }
@@ -699,10 +706,38 @@ export function isLiveSourceRevealed(state: EditorState, from: number, to: numbe
 }
 
 /**
+ * Whether anything has set the selection since the editor opened. Until then
+ * the caret is CodeMirror's default, position 0, which is the top edge of a
+ * block that starts the document: that block is not "selected" (no ring, no
+ * toolbar) until someone puts the caret there.
+ */
+export const caretPlacedField = StateField.define<boolean>({
+  create: () => false,
+  update: (placed, transaction) => placed || transaction.selection !== undefined,
+});
+
+/**
+ * False only while the caret is still the editor's untouched default. Until
+ * then nothing is "where the caret is": no block is selected, no line shows
+ * its source (a document's first heading keeps its `#` hidden) and the
+ * active-line band is not drawn.
+ */
+export function isCaretPlaced(state: EditorState) {
+  return state.field(caretPlacedField, false) !== false;
+}
+const caretPlaced = isCaretPlaced;
+
+const caretUnplacedAttributes = EditorView.editorAttributes.compute([caretPlacedField], (state): Record<string, string> =>
+  state.field(caretPlacedField) ? {} : { class: "vault-cm-caret-unplaced" },
+);
+
+/**
  * The Live block the caret has selected as an object: an empty caret on one of
- * its edges, or a selection that is exactly the block. Null while revealed.
+ * its edges, or a selection that is exactly the block. Null while revealed,
+ * and before the caret has been placed at all (`caretPlacedField`).
  */
 export function selectedLiveBlock(state: EditorState): LiveBlock | null {
+  if (!caretPlaced(state)) return null;
   const selection = state.selection.main;
 
   for (const block of getLiveBlocks(state)) {
@@ -1713,7 +1748,7 @@ const liveObjectSelectionPlugin = ViewPlugin.fromClass(
       const blocks = getLiveBlocks(state).filter((block) => !isBlockActive(state, block));
       const selected = new Set<number>();
 
-      for (const range of state.selection.ranges) {
+      for (const range of caretPlaced(state) ? state.selection.ranges : []) {
         for (const block of blocks) {
           const covered = range.empty
             ? range.head === block.from || range.head === block.to
@@ -2175,9 +2210,18 @@ class MathBlockWidget extends WidgetType {
   }
 }
 
+/**
+ * Each drawn extension block's React root and height hold, kept with its DOM
+ * rather than with one widget instance: when a rebuild yields an equal widget,
+ * CodeMirror swaps that instance in without calling `toDOM`, so the widget it
+ * later hands to `updateDOM` or `destroy` need not be the one that drew the
+ * block. Keyed by instance, a block's own edit then found no root, drew the
+ * block afresh (losing its state) and left the old one's `editBody` (a
+ * pending Undo) pointing at detached DOM.
+ */
+const extensionBlockMounts = new WeakMap<HTMLElement, { root: Root; releaseHeight: () => void }>();
+
 class ExtensionBlockWidget extends WidgetType {
-  private root: Root | null = null;
-  private releaseHeight: (() => void) | null = null;
 
   get estimatedHeight() {
     return knownBlockHeight(liveBlockHeightKey(this.block));
@@ -2210,8 +2254,10 @@ class ExtensionBlockWidget extends WidgetType {
     applyStableBlockWidgetSpacing(container);
     container.dataset.liveBlock = "extensionBlock";
 
-    this.root = createRoot(container);
-    this.releaseHeight = holdWidgetHeight(container, liveBlockHeightKey(this.block), view);
+    extensionBlockMounts.set(container, {
+      root: createRoot(container),
+      releaseHeight: holdWidgetHeight(container, liveBlockHeightKey(this.block), view),
+    });
     this.render(container, view);
 
     return container;
@@ -2225,7 +2271,7 @@ class ExtensionBlockWidget extends WidgetType {
    * same place; anything else is drawn fresh.
    */
   updateDOM(dom: HTMLElement, view: EditorView, from?: WidgetType) {
-    if (!(from instanceof ExtensionBlockWidget) || !from.root) return false;
+    if (!(from instanceof ExtensionBlockWidget) || !extensionBlockMounts.has(dom)) return false;
     const previous = from.block;
     if (
       previous.extensionId !== this.block.extensionId ||
@@ -2235,10 +2281,6 @@ class ExtensionBlockWidget extends WidgetType {
       return false;
     }
 
-    this.root = from.root;
-    this.releaseHeight = from.releaseHeight;
-    from.root = null;
-    from.releaseHeight = null;
     this.render(dom, view);
     return true;
   }
@@ -2266,20 +2308,17 @@ class ExtensionBlockWidget extends WidgetType {
         },
       });
     const store = this.options.extensionStateStore;
-    this.root?.render(
+    extensionBlockMounts.get(container)?.root.render(
       store ? createElement(ExtensionStateStoreProvider, { value: store }, host) : host,
     );
   }
 
-  destroy() {
-    this.releaseHeight?.();
-    this.releaseHeight = null;
-    const root = this.root;
-    this.root = null;
-
-    if (root) {
-      window.setTimeout(() => root.unmount(), 0);
-    }
+  destroy(dom: HTMLElement) {
+    const mount = extensionBlockMounts.get(dom);
+    if (!mount) return;
+    extensionBlockMounts.delete(dom);
+    mount.releaseHeight();
+    window.setTimeout(() => mount.root.unmount(), 0);
   }
 
   // Let the embedded React UI handle all interaction so clicks/typing inside

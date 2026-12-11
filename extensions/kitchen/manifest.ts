@@ -12,6 +12,12 @@ export const kitchenSettingsSchema = z.object({
   currentKitchen: z.string().max(200).nullable().default(null),
   /** Use-by days of things in stock on the Tasks agenda. */
   agendaExpiries: z.boolean().default(true),
+  /**
+   * Per kitchen id, the undated things the user said "not sure" about in date
+   * triage: the pantry's "N things in the fridge have no date" link stays
+   * away until something new arrives undated (docs/33_KITCHEN_POLISH_PLAN.md §4.3).
+   */
+  undatedSeen: z.record(z.string().max(200), z.array(z.string().max(200)).max(300)).default({}),
 });
 
 export type KitchenSettings = z.infer<typeof kitchenSettingsSchema>;
@@ -35,7 +41,7 @@ export default defineManifest({
   },
   settings: {
     schema: kitchenSettingsSchema,
-    defaults: { folderId: null, currentKitchen: null, agendaExpiries: true },
+    defaults: { folderId: null, currentKitchen: null, agendaExpiries: true, undatedSeen: {} },
     sections: [
       {
         id: "kitchens",
@@ -45,7 +51,8 @@ export default defineManifest({
             type: "folder",
             key: "folderId",
             label: "Food folder",
-            description: "Where your kitchens and recipes live. Agents and the switchers look only here.",
+            description:
+              "Where your kitchens and recipes live. Agents and the switchers look only here. With a folder chosen, an empty kitchen offers \"Set up the Food page\": the dashboard, added to the document in this folder titled like it (created when there is none, never over what is written).",
             emptyLabel: "Everywhere I can open",
           },
           {

@@ -46,9 +46,19 @@ import {
 } from "@/lib/extension-host/reveal-requests";
 import { subscribeSessionEvent } from "@/lib/extension-host/session-events";
 import {
+  getServerViewportInsets,
+  getViewportInsets,
+  subscribeViewportInsets,
+  type ViewportInsets,
+} from "@/lib/viewport-insets";
+import { showWorkspaceToast } from "@/lib/workspace-toast";
+import {
   runExtensionActionAction,
   type ExtensionActionOutcome,
 } from "@/server/extension-actions";
+
+export { ExtensionDock, type ExtensionDockProps } from "@/components/extensions/ExtensionDock";
+export type { ViewportInsets } from "@/lib/viewport-insets";
 
 export type { ExtensionActionOutcome } from "@/server/extension-actions";
 export type { OverlayAnchor } from "@/lib/extension-api/anchors";
@@ -87,6 +97,41 @@ export function useExtensionAction(
 }
 
 type StateObject = Record<string, ExtensionStateValue>;
+
+export type ExtensionToast = {
+  message: string;
+  /** Shows an Undo button that runs this and closes the toast. */
+  undo?: () => void | Promise<void>;
+  tone?: "default" | "error";
+  /** Milliseconds before it hides itself. Defaults to 5s. */
+  durationMs?: number;
+};
+
+/**
+ * Shows one toast at the bottom of the screen, replacing any toast already
+ * there (`docs/33_KITCHEN_POLISH_PLAN.md` §7 item 3): fixed to the viewport,
+ * above the phone navigation, an extension's dock and the on-screen keyboard,
+ * wherever the block that called it is scrolled. Works on every surface (the
+ * host mounts the toast in the root layout); a no-op on the server.
+ */
+export function showToast(toast: ExtensionToast): void {
+  showWorkspaceToast({
+    message: toast.message,
+    tone: toast.tone,
+    durationMs: toast.durationMs ?? 5000,
+    action: toast.undo ? { label: "Undo", run: toast.undo } : undefined,
+  });
+}
+
+/**
+ * What covers the bottom of the screen (`keyboard`, `bottomChrome`) and the
+ * visible part of the viewport (`visibleHeight`, `visibleTop`), in px, kept
+ * current. For sheets and bars that must stay above the on-screen keyboard.
+ * All zeros on the server and before the first measurement.
+ */
+export function useViewportInsets(): ViewportInsets {
+  return useSyncExternalStore(subscribeViewportInsets, getViewportInsets, getServerViewportInsets);
+}
 
 /**
  * Renders Markdown inside an extension component (e.g. a calendar entry's

@@ -46,7 +46,7 @@ const recipes = recipesIn([
 describe("matching words that say how much, not what", () => {
   const dans = kitchens[0].pantry.items;
   it("finds garlic in heads, cayenne in a pinch, soy in dark soy", () => {
-    expect(matchIngredient("garlic cloves", dans).item?.name).toBe("1.5 heads garlic");
+    expect(matchIngredient("garlic cloves", dans).item?.name).toBe("garlic");
     expect(matchIngredient("Pinch of cayenne", dans).status).toBe("have");
     expect(matchIngredient("dark soy", dans).item?.name).toBe("Soy sauce");
   });

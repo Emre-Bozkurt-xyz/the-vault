@@ -1,0 +1,1039 @@
+/* Kitchen: the :::pantry widget, its sheets and its dock (extensions/kitchen/pantry/),
+   and the dashboard's shopping list (docs/33_KITCHEN_POLISH_PLAN.md §4.3–§4.6). */
+
+@layer components {
+  .vault-pantry {
+    container-type: inline-size;
+    position: relative;
+    box-sizing: border-box;
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+    padding: 0.85rem 0 0.35rem;
+    border: 1px solid color-mix(in oklab, var(--border) 85%, transparent);
+    border-radius: 0.9rem;
+    background: var(--card);
+    color: var(--card-foreground);
+    font-family: var(--font-sans);
+    font-size: 0.9375rem;
+    line-height: 1.4;
+  }
+
+  .vault-pantry *,
+  .vault-pantry *::before,
+  .vault-pantry *::after,
+  .vault-pantry-dock *,
+  .vault-pantry-dock *::before,
+  .vault-pantry-dock *::after {
+    box-sizing: border-box;
+  }
+
+  /* Zero specificity: the shared parts' own colours (.vault-kitchen-*) win. */
+  :where(.vault-pantry, .vault-pantry-dock) button {
+    font: inherit;
+    color: inherit;
+    cursor: pointer;
+  }
+
+  :where(.vault-pantry, .vault-pantry-dock) button:disabled {
+    cursor: default;
+  }
+
+  :where(.vault-pantry, .vault-pantry-dock) svg {
+    width: 1rem;
+    height: 1rem;
+    flex: none;
+  }
+
+  /* ---- Header: the name only when it is not the page's title; counts only when not zero. */
+  .vault-pantry-header {
+    padding: 0 0.75rem 0 1rem;
+  }
+
+  .vault-pantry-title-row {
+    display: flex;
+    min-height: 2.25rem;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+  }
+
+  .vault-pantry-heading {
+    display: flex;
+    min-width: 0;
+    flex-direction: column;
+    gap: 0.1rem;
+  }
+
+  .vault-pantry-title {
+    margin: 0;
+    font-family: var(--font-heading);
+    font-size: 1.25rem;
+    font-weight: 400;
+    line-height: 1.15;
+    overflow-wrap: anywhere;
+  }
+
+  .vault-pantry-counts {
+    margin: 0;
+    color: var(--muted-foreground);
+    font-size: 0.8125rem;
+  }
+
+  .vault-pantry-here {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    gap: 0.4rem;
+    padding: 0.3rem 0.65rem;
+    border-radius: 999px;
+    background: var(--muted);
+    font-size: 0.8125rem;
+  }
+
+  .vault-pantry-here-dot {
+    width: 0.45rem;
+    height: 0.45rem;
+    border-radius: 50%;
+    background: var(--pantry-here);
+  }
+
+  .vault-pantry-eyebrow {
+    display: flex;
+    justify-content: space-between;
+    margin: 0;
+    padding: 0.5rem 1rem 0.15rem;
+    color: var(--muted-foreground);
+    font-size: 0.6875rem;
+    font-weight: 600;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+  }
+
+  .vault-pantry-eyebrow--soon {
+    color: var(--pantry-soon-text);
+  }
+
+  .vault-pantry-state {
+    font-size: inherit;
+    font-weight: 600;
+  }
+
+  .vault-pantry-state--soon,
+  .vault-pantry-state--today,
+  .vault-pantry-state--check {
+    color: var(--pantry-soon-text);
+  }
+
+  .vault-pantry-state--past {
+    color: var(--pantry-past);
+  }
+
+  /* ---- The ring (Ring.tsx): only for dated things that go off. */
+  .vault-pantry-ring-track {
+    fill: none;
+    stroke: color-mix(in oklab, var(--muted-foreground) 25%, transparent);
+    stroke-width: 2.6;
+  }
+
+  /* Fresh is quiet (a full grey ring is not a radio button); only urgency has colour. */
+  .vault-pantry-ring-arc {
+    fill: none;
+    stroke: color-mix(in oklab, var(--muted-foreground) 80%, transparent);
+    stroke-width: 2.6;
+    stroke-linecap: round;
+  }
+
+  .vault-pantry-ring--none .vault-pantry-ring-track {
+    stroke-dasharray: 2.4 2.4;
+  }
+
+  .vault-pantry-ring--soon .vault-pantry-ring-arc,
+  .vault-pantry-ring--check .vault-pantry-ring-arc,
+  .vault-pantry-ring--today .vault-pantry-ring-arc {
+    stroke: var(--pantry-soon);
+  }
+
+  .vault-pantry-ring--today .vault-pantry-ring-track {
+    fill: var(--pantry-soon-wash);
+  }
+
+  .vault-pantry-ring--past .vault-pantry-ring-arc {
+    stroke: var(--pantry-past);
+  }
+
+  .vault-pantry-ring--past .vault-pantry-ring-track {
+    fill: var(--pantry-past-wash);
+  }
+
+  /* The ring's column is kept on every row, so names line up. */
+  .vault-pantry-ring-slot {
+    display: inline-grid;
+    width: 1.25rem;
+    height: 1.25rem;
+    place-items: center;
+  }
+
+  /* ---- Tabs. */
+  .vault-pantry-tabs {
+    position: sticky;
+    top: 0;
+    z-index: 2;
+    display: flex;
+    gap: 0.35rem;
+    padding: 0.35rem 1rem;
+    overflow-x: auto;
+    background: var(--card);
+    scrollbar-width: none;
+  }
+
+  .vault-pantry-tab {
+    flex: none;
+    min-height: 2.25rem;
+    padding: 0 0.8rem;
+    border: 0;
+    border-radius: 999px;
+    background: var(--muted);
+    font-size: 0.8125rem;
+  }
+
+  .vault-pantry-tab.is-active {
+    background: var(--primary);
+    color: var(--primary-foreground);
+  }
+
+  .vault-pantry-tab-count {
+    opacity: 0.6;
+  }
+
+  /* Four places fit a 360 px phone without scrolling sideways. */
+  @media (max-width: 400px) {
+    .vault-pantry-tabs {
+      gap: 0.3rem;
+      padding-inline: 0.75rem;
+    }
+
+    .vault-pantry-tab {
+      padding: 0 0.65rem;
+    }
+  }
+
+  /* ---- Sections and rows: one line, 44px, the amount at the right. */
+  .vault-pantry-sections {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0.15rem;
+    min-width: 0;
+  }
+
+  .vault-pantry-sections > * {
+    min-width: 0;
+  }
+
+  /* Wide blocks show the places side by side; phones stack them. */
+  @container (min-width: 46rem) {
+    .vault-pantry-sections.is-all {
+      grid-template-columns: repeat(auto-fit, minmax(min(17rem, 100%), 1fr));
+      column-gap: 0.5rem;
+    }
+  }
+
+  .vault-pantry-list {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .vault-pantry-row {
+    padding: 0 0.5rem 0 0.85rem;
+  }
+
+  .vault-pantry-row .vault-kitchen-row-main {
+    gap: 0.6rem;
+    padding: 0.3rem 0;
+  }
+
+  .vault-pantry-row + .vault-pantry-row {
+    border-top: 1px solid color-mix(in oklab, var(--border) 45%, transparent);
+  }
+
+  .vault-pantry-row .vault-kitchen-row-detail {
+    font-size: 0.8125rem;
+  }
+
+  .vault-pantry-row.is-out .vault-kitchen-row-title {
+    color: var(--muted-foreground);
+  }
+
+  .vault-pantry-amount {
+    color: var(--muted-foreground);
+    font-size: 0.875rem;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+  }
+
+  .vault-pantry-amount.is-low {
+    color: var(--pantry-soon-text);
+    font-weight: 600;
+  }
+
+  .vault-pantry .vault-kitchen-stepper {
+    border-color: color-mix(in oklab, var(--border) 80%, transparent);
+  }
+
+  .vault-pantry .vault-kitchen-stepper button {
+    width: 2rem;
+    height: 2rem;
+  }
+
+  .vault-pantry .vault-kitchen-stepper-value {
+    min-width: 1.4rem;
+    font-weight: 600;
+  }
+
+  /* ---- Use soon: a short list with Used up and ⋯. */
+  .vault-pantry-soon {
+    margin: 0 0.5rem;
+    padding-bottom: 0.15rem;
+    border-radius: 0.75rem;
+    background: color-mix(in oklab, var(--pantry-soon-wash) 55%, transparent);
+  }
+
+  .vault-pantry-soon .vault-pantry-eyebrow {
+    padding-inline: 0.85rem;
+  }
+
+  .vault-pantry-soon .vault-pantry-row {
+    padding-inline: 0.6rem 0.15rem;
+  }
+
+  .vault-pantry-soon .vault-pantry-row + .vault-pantry-row {
+    border-top-color: color-mix(in oklab, var(--pantry-soon) 18%, transparent);
+  }
+
+  .vault-pantry-soon .vault-kitchen-chip {
+    background: var(--card);
+  }
+
+  .vault-pantry-more {
+    display: block;
+    min-height: 2.5rem;
+    margin: 0 0 0 2.45rem;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: var(--muted-foreground);
+    font-size: 0.8125rem;
+    text-decoration: underline;
+    text-underline-offset: 2px;
+  }
+
+  /* ---- The quiet link to date undated things. */
+  .vault-pantry-link {
+    padding: 0;
+    border: 0;
+    background: none;
+    color: inherit;
+    font: inherit;
+    text-decoration: underline;
+    text-underline-offset: 2px;
+    cursor: pointer;
+  }
+
+  .vault-pantry-undated {
+    align-self: flex-start;
+    min-height: 2.25rem;
+    margin: 0 1rem;
+    color: var(--muted-foreground);
+    font-size: 0.8125rem;
+    text-align: left;
+  }
+
+  /* ---- Ran out: collapsed, plain rows, a quiet Restock. */
+  .vault-pantry-out {
+    border-top: 1px solid color-mix(in oklab, var(--border) 70%, transparent);
+  }
+
+  .vault-pantry-out-toggle {
+    width: 100%;
+    min-height: 2.75rem;
+    align-items: center;
+    border: 0;
+    background: transparent;
+  }
+
+  .vault-pantry-out-chevron {
+    transition: transform 150ms ease;
+  }
+
+  .vault-pantry-out-chevron.is-open {
+    transform: rotate(180deg);
+  }
+
+  .vault-pantry-quiet {
+    border-color: transparent;
+    background: var(--muted);
+  }
+
+  .vault-pantry-empty {
+    display: flex;
+    align-items: center;
+    gap: 0.4rem;
+    margin: 0;
+    padding: 0.75rem 1rem;
+    color: var(--muted-foreground);
+  }
+
+  /* ---- The dock (ExtensionDock): fixed above the phone navigation and the
+     keyboard while its pantry is on screen. It renders outside the block,
+     so it carries the block's type. */
+  .vault-pantry-dock {
+    font-family: var(--font-sans);
+    font-size: 0.9375rem;
+    line-height: 1.4;
+    color: var(--card-foreground);
+  }
+
+  .vault-pantry-bar {
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+    padding: 0.5rem;
+    border: 1px solid color-mix(in oklab, var(--border) 85%, transparent);
+    border-radius: 0.9rem;
+    background: var(--card);
+    box-shadow: 0 10px 30px -14px rgb(0 0 0 / 0.35);
+  }
+
+  .vault-pantry-bar-row {
+    display: flex;
+    align-items: center;
+    gap: 0.25rem;
+  }
+
+  .vault-pantry-search {
+    display: flex;
+    min-width: 0;
+    flex: 1;
+    align-items: center;
+    gap: 0.5rem;
+    min-height: 2.75rem;
+    padding: 0 0.75rem;
+    border: 1px solid var(--border);
+    border-radius: 0.75rem;
+    background: var(--background);
+    color: var(--muted-foreground);
+  }
+
+  .vault-pantry-search input {
+    flex: 1;
+    min-width: 0;
+    border: 0;
+    outline: none;
+    background: transparent;
+    color: var(--foreground);
+    font: inherit;
+    font-size: 1rem;
+  }
+
+  .vault-pantry-search:focus-within {
+    border-color: color-mix(in oklab, var(--foreground) 35%, var(--border));
+  }
+
+  .vault-pantry-clear {
+    display: grid;
+    padding: 0.35rem;
+    border: 0;
+    background: transparent;
+  }
+
+  .vault-pantry-cart {
+    position: relative;
+    width: 2.75rem;
+    height: 2.75rem;
+    margin: 0;
+  }
+
+  .vault-pantry-badge {
+    position: absolute;
+    top: 0.05rem;
+    right: 0.05rem;
+    min-width: 1.15rem;
+    height: 1.15rem;
+    padding: 0 0.3rem;
+    border-radius: 999px;
+    background: var(--primary);
+    color: var(--primary-foreground);
+    font-size: 0.6875rem;
+    font-weight: 600;
+    line-height: 1.15rem;
+  }
+
+  /* The panel above the field: suggestions, or Paste a list. */
+  .vault-pantry-preview {
+    display: flex;
+    max-height: var(--pantry-panel-max, 18rem);
+    flex-direction: column;
+    gap: 0.5rem;
+    padding: 0.35rem 0.35rem 0;
+  }
+
+  .vault-pantry-panel-empty {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+  }
+
+  .vault-pantry-panel-empty p {
+    min-width: 0;
+    flex: 1 1 12rem;
+    margin: 0;
+    color: var(--muted-foreground);
+    font-size: 0.8125rem;
+  }
+
+  /* The entries scroll; the Add button under them stays in view. */
+  .vault-pantry-suggest-list {
+    display: flex;
+    min-height: 0;
+    flex: 1 1 auto;
+    flex-direction: column;
+    margin: 0;
+    padding: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    list-style: none;
+  }
+
+  .vault-pantry-preview > .vault-kitchen-button {
+    flex: none;
+  }
+
+  .vault-pantry-suggest {
+    display: flex;
+    flex-direction: column;
+    gap: 0.3rem;
+    padding: 0.45rem 0.25rem;
+  }
+
+  .vault-pantry-suggest + .vault-pantry-suggest {
+    border-top: 1px solid color-mix(in oklab, var(--border) 60%, transparent);
+  }
+
+  .vault-pantry-suggest p {
+    display: flex;
+    min-width: 0;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 0.25rem 0.5rem;
+    margin: 0;
+  }
+
+  .vault-pantry-suggest strong {
+    font-weight: 600;
+    overflow-wrap: anywhere;
+  }
+
+  .vault-pantry-suggest-amount {
+    color: var(--muted-foreground);
+  }
+
+  .vault-pantry-suggest-note {
+    color: var(--muted-foreground);
+    font-size: 0.8125rem;
+  }
+
+  .vault-pantry-suggest-note.is-good {
+    color: var(--pantry-here);
+    font-weight: 600;
+  }
+
+  .vault-pantry-pick select {
+    min-height: 2rem;
+    border-radius: 999px;
+    background: var(--muted);
+    border-color: transparent;
+  }
+
+  .vault-pantry-pill {
+    padding: 0.2rem 0.6rem;
+    border-radius: 999px;
+    background: var(--muted);
+    font-size: 0.8125rem;
+  }
+
+  /* ---- Sheets. */
+  .vault-pantry-dialog {
+    font-family: var(--font-sans);
+  }
+
+  .vault-pantry-dialog-label {
+    margin: 0;
+    color: var(--muted-foreground);
+    font-size: 0.8125rem;
+  }
+
+  .vault-pantry-rename {
+    display: inline-flex;
+    max-width: 100%;
+    align-items: center;
+    gap: 0.45rem;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: inherit;
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+  }
+
+  .vault-pantry-rename svg {
+    width: 0.95rem;
+    height: 0.95rem;
+    flex: none;
+    color: var(--muted-foreground);
+  }
+
+  .vault-pantry-field {
+    width: 100%;
+    min-width: 0;
+    min-height: 2.5rem;
+    padding: 0 0.75rem;
+    border: 1px solid var(--border);
+    border-radius: 0.6rem;
+    background: var(--background);
+    color: var(--foreground);
+    font: inherit;
+    font-size: 1rem;
+  }
+
+  .vault-pantry-field:focus {
+    border-color: color-mix(in oklab, var(--foreground) 40%, var(--border));
+    outline: none;
+  }
+
+  .vault-pantry-field--title {
+    font-family: var(--font-heading);
+    font-size: 1.15rem;
+  }
+
+  .vault-pantry-field--number {
+    width: 6rem;
+    flex: none;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .vault-pantry-how {
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+  }
+
+  .vault-pantry-how-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem;
+  }
+
+  .vault-pantry-how-unit {
+    color: var(--muted-foreground);
+  }
+
+  .vault-pantry-how-shortcuts {
+    display: inline-flex;
+    gap: 0.35rem;
+    margin-left: auto;
+  }
+
+  .vault-pantry-how-row > .vault-pantry-line-label {
+    margin-right: auto;
+  }
+
+  /* Lines: Where, each date, the note. */
+  .vault-pantry-lines {
+    display: flex;
+    flex-direction: column;
+    border-top: 1px solid color-mix(in oklab, var(--border) 70%, transparent);
+  }
+
+  .vault-pantry-line {
+    border-bottom: 1px solid color-mix(in oklab, var(--border) 70%, transparent);
+  }
+
+  .vault-pantry-line--static {
+    display: flex;
+    flex-direction: column;
+    gap: 0.4rem;
+    border-bottom: 0;
+  }
+
+  .vault-pantry-line-main {
+    display: flex;
+    width: 100%;
+    min-height: 2.75rem;
+    align-items: center;
+    gap: 0.75rem;
+    padding: 0.25rem 0;
+    border: 0;
+    background: none;
+    color: inherit;
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+  }
+
+  .vault-pantry-line-main:disabled {
+    cursor: default;
+  }
+
+  .vault-pantry-line-main.is-editing .vault-pantry-field {
+    flex: 1;
+  }
+
+  .vault-pantry-line-label {
+    flex: none;
+    width: 5.5rem;
+    color: var(--muted-foreground);
+    font-size: 0.8125rem;
+  }
+
+  .vault-pantry-line--static .vault-pantry-line-label {
+    width: auto;
+  }
+
+  .vault-pantry-line-value {
+    min-width: 0;
+    flex: 1;
+    overflow-wrap: anywhere;
+  }
+
+  .vault-pantry-line-value.is-empty {
+    color: var(--muted-foreground);
+  }
+
+  .vault-pantry-line-chevron {
+    width: 1rem;
+    height: 1rem;
+    flex: none;
+    color: var(--muted-foreground);
+    transition: transform 150ms ease;
+  }
+
+  .vault-pantry-line.is-open .vault-pantry-line-chevron {
+    transform: rotate(90deg);
+  }
+
+  .vault-pantry-line-picker {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.4rem;
+    padding: 0 0 0.75rem 6.25rem;
+  }
+
+  @media (max-width: 400px) {
+    .vault-pantry-line-picker {
+      padding-left: 0;
+    }
+  }
+
+  .vault-pantry-calendar {
+    position: relative;
+    overflow: hidden;
+    cursor: pointer;
+  }
+
+  .vault-pantry-calendar input {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    opacity: 0;
+    cursor: pointer;
+  }
+
+  .vault-pantry-batches ul {
+    margin: 0.25rem 0 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .vault-pantry-batch {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    min-height: 2.75rem;
+    padding: 0 0 0 0.6rem;
+    border-radius: 0.6rem;
+  }
+
+  .vault-pantry-batch.is-picked {
+    background: var(--muted);
+  }
+
+  .vault-pantry-batch-main {
+    min-width: 0;
+    flex: 1;
+    min-height: 2.75rem;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: inherit;
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+  }
+
+  /* A group: its members as chips with ×. */
+  .vault-pantry-members {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.4rem;
+  }
+
+  .vault-pantry-member svg {
+    width: 0.85rem;
+    height: 0.85rem;
+    color: var(--muted-foreground);
+  }
+
+  /* ---- Triage. */
+  .vault-pantry-triage-names {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.35rem;
+  }
+
+  .vault-pantry-triage {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.5rem;
+  }
+
+  .vault-pantry-triage .vault-kitchen-button {
+    min-height: 3.25rem;
+  }
+
+  .vault-pantry-triage-wide {
+    grid-column: 1 / -1;
+  }
+
+  .vault-pantry-printed {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+    min-height: 3rem;
+    padding: 0 0.85rem;
+    border: 1px dashed var(--border);
+    border-radius: 0.7rem;
+    color: var(--muted-foreground);
+  }
+
+  .vault-pantry-printed input {
+    border: 0;
+    background: transparent;
+    color: var(--foreground);
+    font: inherit;
+  }
+
+  /* ---- Paste a list: the text, then one editable row per line. */
+  .vault-pantry-paste-input {
+    width: 100%;
+    min-height: 6rem;
+    padding: 0.65rem 0.8rem;
+    border: 1px solid var(--border);
+    border-radius: 0.7rem;
+    background: transparent;
+    color: var(--foreground);
+    font: inherit;
+    font-size: 0.9375rem;
+    line-height: 1.45;
+    resize: vertical;
+  }
+
+  .vault-pantry-paste-rows {
+    display: flex;
+    flex-direction: column;
+    margin: 0;
+    padding: 0;
+    border-top: 1px solid var(--border);
+    list-style: none;
+  }
+
+  .vault-pantry-paste-row {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 0.6rem;
+    min-height: 2.75rem;
+    padding: 0.3rem 0;
+    border-bottom: 1px solid var(--border);
+  }
+
+  .vault-pantry-paste-row.is-skipped .vault-pantry-paste-main {
+    opacity: 0.5;
+  }
+
+  .vault-pantry-paste-main {
+    display: flex;
+    min-width: 0;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.2rem 0.4rem;
+  }
+
+  .vault-pantry-paste-text {
+    min-width: 0;
+    flex: 1 1 8rem;
+    min-height: 2rem;
+    padding: 0 0.4rem;
+    border: 1px solid transparent;
+    border-radius: 0.4rem;
+    background: transparent;
+    color: var(--foreground);
+    font: inherit;
+    font-size: 0.9375rem;
+  }
+
+  .vault-pantry-paste-text:hover,
+  .vault-pantry-paste-text:focus {
+    border-color: var(--border);
+    outline: none;
+  }
+
+  .vault-pantry-paste-hint {
+    padding: 0.05rem 0.45rem;
+    border-radius: 999px;
+    background: var(--muted);
+    color: var(--muted-foreground);
+    font-size: 0.75rem;
+  }
+
+  .vault-pantry-paste-hint.is-good {
+    color: var(--pantry-here);
+    font-weight: 600;
+  }
+
+  .vault-pantry-paste-place {
+    max-width: 7.5rem;
+  }
+
+  /* ---- The shopping list: big rows, a tick that is written down. */
+  .vault-pantry-shop {
+    display: flex;
+    flex-direction: column;
+    margin: 0 -0.25rem;
+    padding: 0;
+    list-style: none;
+  }
+
+  .vault-pantry-shop-item + .vault-pantry-shop-item {
+    border-top: 1px solid color-mix(in oklab, var(--border) 60%, transparent);
+  }
+
+  .vault-pantry-shop-item.is-editing {
+    padding: 0.45rem 0.25rem;
+  }
+
+  .vault-pantry-shop-row {
+    min-height: 3.25rem;
+    padding-left: 0.25rem;
+  }
+
+  .vault-pantry-shop-row .vault-kitchen-row-main {
+    gap: 0.85rem;
+  }
+
+  .vault-pantry-shop-row .vault-kitchen-row-title {
+    font-size: 1rem;
+  }
+
+  .vault-pantry-shop-amount {
+    font-weight: 600;
+  }
+
+  .vault-pantry-shop-item.is-got .vault-kitchen-row-title {
+    color: var(--muted-foreground);
+    text-decoration: line-through;
+  }
+
+  .vault-pantry-check {
+    display: grid;
+    width: 1.5rem;
+    height: 1.5rem;
+    flex: none;
+    place-items: center;
+    border: 2px solid color-mix(in oklab, var(--foreground) 30%, var(--border));
+    border-radius: 0.45rem;
+    color: var(--primary-foreground);
+  }
+
+  .vault-pantry-check svg {
+    width: 0.95rem;
+    height: 0.95rem;
+    stroke-width: 3;
+  }
+
+  :is(.is-got, [aria-pressed="true"]) .vault-pantry-check {
+    border-color: var(--primary);
+    background: var(--primary);
+  }
+
+  .vault-pantry-shop-place {
+    display: flex;
+    flex-direction: column;
+    gap: 0.35rem;
+    padding: 0 0.25rem 0.6rem 2.6rem;
+    color: var(--muted-foreground);
+    font-size: 0.8125rem;
+  }
+
+  .vault-pantry-shop-foot {
+    display: flex;
+    width: 100%;
+    flex-direction: column;
+    gap: 0.5rem;
+  }
+
+  .vault-pantry-shop-put {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+  }
+
+  .vault-pantry-shop-put .vault-kitchen-button--primary {
+    min-width: 0;
+    flex: 1;
+  }
+
+  .vault-pantry-shop-when select {
+    min-height: 2.75rem;
+  }
+
+  /* ---- The dashboard's :::shopping: the same list, one section per kitchen. */
+  .vault-food-shop {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .vault-food-shop-row + .vault-food-shop-row {
+    border-top: 1px solid color-mix(in oklab, var(--border) 50%, transparent);
+  }
+
+  .vault-food-shop-row .vault-kitchen-row-main {
+    gap: 0.75rem;
+  }
+
+  .vault-food-shop-amount {
+    font-weight: 600;
+  }
+
+  .vault-food-shop-row.is-got .vault-kitchen-row-title {
+    color: var(--muted-foreground);
+    text-decoration: line-through;
+  }
+}

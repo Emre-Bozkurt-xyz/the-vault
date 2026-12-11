@@ -8,7 +8,7 @@ export default defineRender(manifest, {
     pantry: {
       form: "container",
       live: "widget",
-      load: () => import("./PantryBlock"),
+      load: () => import("./pantry/PantryBlock"),
     },
     ingredients: {
       form: "container",

@@ -171,7 +171,11 @@ describe("quantities", () => {
     expect(formatNumber(0.333)).toBe("⅓");
     expect(formatNumber(2.4)).toBe("2.4");
     expect(formatAmount(454, "g", "us")).toBe("1 lb");
-    expect(formatAmount(288, "g", "us")).toBe("10.2 oz");
+    expect(formatAmount(288, "g", "us")).toBe("10¼ oz");
+    // Scaled spoons and cups read as a cook measures them.
+    expect(formatAmount(5 * 7 / 6, "tbsp", "metric")).toBe("5¾ tbsp");
+    expect(formatAmount(2.5 * 7 / 6, "tsp", "metric")).toBe("3 tsp");
+    expect(formatAmount(7 / 6, "cup", "us")).toBe("1¼ cups");
     expect(formatAmount(1, "lb", "metric")).toBe("454 g");
     expect(formatAmount(710, "ml", "us")).toBe("3 cups");
     expect(formatAmount(2.5, "tsp", "us")).toBe("2½ tsp");
@@ -236,6 +240,14 @@ describe("matching ingredients to a kitchen", () => {
     expect(matchIngredient("Gruyère", stock, rules)).toMatchObject({ status: "missing", onList: true });
     expect(matchIngredient("evaporated milk", stock, rules).status).toBe("missing");
     expect(matchIngredient("Colby Jack", stock, rules)).toMatchObject({ status: "maybe", onList: false });
+  });
+
+  it("never takes a different product or a sauce of the kind for the thing itself", () => {
+    const home = parsePantry("### Fridge\n- 2L Milk\n- Pasta sauce (4 cheese, tomato)\n- Coconut milk").items;
+    expect(matchIngredient("2 cans evaporated milk", home, rules).status).toBe("missing");
+    expect(matchIngredient("1 cup milk", home, rules)).toMatchObject({ status: "have", item: { name: "Milk" } });
+    expect(matchIngredient("1 can coconut milk", home, rules)).toMatchObject({ status: "have", item: { name: "Coconut milk" } });
+    expect(matchIngredient("1 lb dry cavatappi", home, rules).status).toBe("missing");
   });
 
   it("suggests a same-family item once, and obeys the user's answer", () => {

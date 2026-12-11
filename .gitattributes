@@ -1,1 +1,3 @@
 *.sh text eol=lf
+# Seeded into documents by the e2e suite; the editor stores LF only.
+extensions/kitchen/fixtures/*.md text eol=lf

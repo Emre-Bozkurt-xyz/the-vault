@@ -243,7 +243,11 @@ prefix content may introduce; everything else is stripped by
   `.vault-code-run-*` children, and the stdin box, `.vault-code-input` and its
   `.vault-code-input-*` children: execution input and results are private to
   the user who ran them and never appear in rendered document content at all.
-- Extension widgets: `.vault-calendar*`, sticker overlay classes.
+- Extension widgets: `.vault-calendar*`, sticker overlay classes, and Kitchen's
+  `.vault-pantry*`, `.vault-ingredients*`, `.vault-cook*`, `.vault-made*`,
+  `.vault-food*` and `.vault-kitchen-*` (in `app/styles/kitchen-*.css`). The
+  host's `.vault-toast` and `.vault-dock` (an extension's bar fixed to the
+  bottom of the screen) are app chrome too.
 - Design tokens and theme variables in `app/styles/tokens.css` are readable by
   snippets (`var(--muted-foreground)` etc.) but their names are not guaranteed.
 

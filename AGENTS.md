@@ -102,6 +102,7 @@ Feature-area plans:
 | Agent knowledge base (`.kb` folder, hidden dot folders, MCP onboarding) | `30_AGENT_KNOWLEDGE_BASE_PLAN.md` |
 | Folder templates (`.template` documents), template macros | `31_FOLDER_TEMPLATES_PLAN.md` |
 | Kitchen extension (pantries, ingredient cards, meal ideas) | `32_KITCHEN_PLAN.md` |
+| Kitchen second pass (phone layout, item sheet, shopping, adding) | `33_KITCHEN_POLISH_PLAN.md` |
 
 Standing contracts: `CSS_CONTRACT.md` (styling document content),
 `DEN_EMBED_BRIDGE.md` (the Den embed bridge).

@@ -210,7 +210,9 @@ test("picking a [[ link suggestion leaves the caret after the link", async ({ pa
   await page.locator(".cm-line", { hasText: "Start" }).click();
   await page.keyboard.press("End");
   await page.keyboard.type(" See [[E2E Link Targ");
-  await expect(page.locator(".cm-tooltip-autocomplete")).toBeVisible();
+  await expect(page.locator(".cm-tooltip-autocomplete")).toContainText("Link Target Doc");
+  // CodeMirror ignores keys for 75 ms after the list updates (`interactionDelay`).
+  await page.waitForTimeout(150);
   await page.keyboard.press("Enter");
   await page.keyboard.type(" more");
   const line = (await lineWith(page, "See [["))!;

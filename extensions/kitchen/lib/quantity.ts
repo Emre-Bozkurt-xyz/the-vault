@@ -158,37 +158,73 @@ export function formatAmount(value: number, unit: string | null, system: UnitSys
   if (!unit) return formatNumber(value);
   const info = unitInfo(unit);
   if (!info || info.dimension === "count" || info.base === undefined || !info.system || info.system === system) {
-    return `${formatNumber(value)} ${pluralUnit(unit, value)}`;
+    const shown = kitchenMeasure(unit) ? toKitchenFraction(value) : value;
+    return `${formatNumber(shown)} ${pluralUnit(unit, shown)}`;
   }
 
   const base = value * info.base;
   if (info.dimension === "mass") {
     if (system === "us") {
       const pounds = base / 453.592;
-      return pounds >= 0.99 ? `${formatNumber(pounds)} lb` : `${formatNumber(base / 28.3495)} oz`;
+      return pounds >= 0.99 ? `${formatNumber(toKitchenFraction(pounds))} lb` : `${formatNumber(toKitchenFraction(base / 28.3495))} oz`;
     }
     return base >= 1000 ? `${formatNumber(base / 1000)} kg` : `${Math.round(base)} g`;
   }
 
   if (system === "us") {
-    const cups = base / 236.588;
-    return cups >= 0.25 ? `${formatNumber(cups)} ${cups > 1.1 ? "cups" : "cup"}` : `${formatNumber(base / 14.7868)} tbsp`;
+    const cups = toKitchenFraction(base / 236.588);
+    return cups >= 0.25 ? `${formatNumber(cups)} ${cups > 1 ? "cups" : "cup"}` : `${formatNumber(toKitchenFraction(base / 14.7868))} tbsp`;
   }
   return base >= 1000 ? `${formatNumber(base / 1000)} L` : `${Math.round(base / 5) * 5 || Math.round(base)} ml`;
 }
 
-function pluralUnit(unit: string, value: number): string {
+/**
+ * Spoons, cups, pounds, ounces and counted things are measured in kitchen
+ * fractions; grams and millilitres are not.
+ */
+function kitchenMeasure(unit: string): boolean {
+  const info = unitInfo(unit);
+  return !info || info.dimension === "count" || info.system === "us" || ["tsp", "tbsp"].includes(info.canonical);
+}
+
+/**
+ * A scaled amount as a cook would measure it (docs/33_KITCHEN_POLISH_PLAN.md
+ * §4.7): a third where it is close to one, else the nearest quarter, never
+ * below a quarter. "5.8 tbsp" reads "5¾ tbsp"; whole numbers past 20.
+ */
+export function toKitchenFraction(value: number): number {
+  if (!Number.isFinite(value) || value <= 0) return value;
+  if (value >= 20) return Math.round(value);
+  const whole = Math.floor(value);
+  const rest = value - whole;
+  for (const third of [1 / 3, 2 / 3]) {
+    if (Math.abs(rest - third) < 0.05) return whole + third;
+  }
+  return Math.max(0.25, Math.round(value * 4) / 4);
+}
+
+/**
+ * A unit as it reads after `value`, the one place amounts are pluralised:
+ * symbols never change ("2 g", "3 tbsp", "2 L"); words do ("2 cups",
+ * "2 cans", "1½ heads", "2 loaves", "3 pinches"); one or less stays single.
+ */
+export function pluralUnit(unit: string, value: number): string {
   if (value <= 1) return unit;
-  if (["cup", "clove", "can", "tin", "slice", "sprig", "stick", "handful"].includes(unit)) return `${unit}s`;
-  if (unit === "bunch") return "bunches";
-  if (unit === "pinch") return "pinches";
-  return unit;
+  const info = unitInfo(unit);
+  // Mass and volume symbols (g, kg, ml, L, tsp, tbsp, oz, lb, fl oz); a cup is a word.
+  if (info && info.dimension !== "count" && info.canonical !== "cup") return unit;
+  if (/s$/.test(unit) && !/(?:ss|us)$/.test(unit)) return unit; // already plural
+  if (unit === "loaf") return "loaves";
+  if (/(?:x|ch|sh|ss|s)$/.test(unit)) return `${unit}es`;
+  return `${unit}s`;
 }
 
 /** Converts `value` in `from` to `to` when both are mass or both volume; else null. */
 export function convert(value: number, from: string, to: string): number | null {
   const a = unitInfo(from);
   const b = unitInfo(to);
+  // A unit in itself is itself, counting words too: 1 can of 2 cans.
+  if (from.toLowerCase() === to.toLowerCase() || (a && b && a.canonical === b.canonical)) return value;
   if (!a || !b || a.dimension !== b.dimension || a.base === undefined || b.base === undefined) return null;
   return (value * a.base) / b.base;
 }
