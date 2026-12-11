@@ -206,7 +206,9 @@ be scoped to this repo.
   `DATABASE_POOL_MAX=2`: several dev servers otherwise exhaust Postgres's 100
   connections. Turbopack refuses a `node_modules` junction (use `npm ci` or
   `next dev --webpack`). `dev-stop.ps1` kills every `collab-server.mjs` on the
-  machine, so stop extra stacks by PID. Port 1337 is taken (Razer).
+  machine, so stop extra stacks by PID; give each extra watchdog its own
+  `-Log` file (they share one in `%TEMP%` and the second dies on the lock).
+  Port 1337 is taken (Razer).
 - **Removing a git worktree** that ran Next: delete its `.next` (and any
   `node_modules` junction) with `cmd /c rmdir /s /q` first, which removes
   links without following them. Turbopack links packages such as `sharp` and
