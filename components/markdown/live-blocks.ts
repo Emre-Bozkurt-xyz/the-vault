@@ -75,6 +75,7 @@ import {
   type StandaloneImage,
 } from "@/components/markdown/live-objects";
 import { isMarkdownLeafBlock } from "@/components/markdown/code-fences";
+import { lineListContext } from "@/components/markdown/list-syntax";
 
 export type LiveAssetGroupLineKind = "first" | "middle" | "last" | "single";
 
@@ -163,6 +164,12 @@ export type LiveImageBlock = {
   endLine: number;
   source: string;
   image: StandaloneImage;
+  /**
+   * How many list items the image line sits in (0 outside a list): an image
+   * indented as an item's continuation renders at that item's content column
+   * (`live-lists.ts` lays out the item lines the same way).
+   */
+  listLevel: number;
 };
 
 export type LiveBlock =
@@ -2315,7 +2322,7 @@ class ImageBlockWidget extends WidgetType {
   }
 
   private get heightKey() {
-    return `${this.block.source}\u0000${this.src}\u0000${this.preview ? "p" : "b"}`;
+    return `${this.block.source}\u0000${this.src}\u0000${this.preview ? "p" : "b"}\u0000${this.block.listLevel}`;
   }
 
   eq(widget: ImageBlockWidget) {
@@ -2326,6 +2333,7 @@ class ImageBlockWidget extends WidgetType {
 
     return (
       widget.block.source === this.block.source &&
+      widget.block.listLevel === this.block.listLevel &&
       widget.preview === this.preview &&
       widget.src === this.src &&
       (mine?.kind ?? null) === (theirs?.kind ?? null) &&
@@ -2351,6 +2359,13 @@ class ImageBlockWidget extends WidgetType {
 
     if (!this.preview) {
       wrapper.dataset.liveBlock = "image";
+    }
+
+    if (this.block.listLevel > 0) {
+      // Inside a list item: at the item's content column (padding, never
+      // margin, so the measured height stays true).
+      wrapper.classList.add("vault-cm-list-nested-block");
+      wrapper.style.setProperty("--vault-list-depth", String(this.block.listLevel));
     }
 
     const remember = () => {
@@ -3585,6 +3600,7 @@ function getLiveImageBlocks(
       endLine: lineNumber,
       source: line.text.trim(),
       image,
+      listLevel: /^[ \t]/.test(line.text) ? lineListContext(state, line).levels : 0,
     });
   }
 

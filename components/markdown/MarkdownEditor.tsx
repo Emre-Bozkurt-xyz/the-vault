@@ -212,6 +212,15 @@ import {
   recurringTaskCompletion,
   taskDateCompletionSource,
 } from "@/components/markdown/live-tasks";
+import {
+  continueTaskMarkup,
+  createLiveListLayoutExtension,
+  createTaskShorthandInput,
+  deleteTaskBoxBackward,
+  indentListItems,
+  insertBlockInListItem,
+  toggleTaskCommand,
+} from "@/components/markdown/live-lists";
 import { useKeybindings } from "@/components/shortcuts/KeybindingsProvider";
 import { shortcutsByScope } from "@/lib/shortcuts/registry";
 import type { ResolvedKeybindings } from "@/lib/shortcuts/resolve";
@@ -1464,17 +1473,27 @@ export function MarkdownEditor({
       }),
       // Enter on an empty list item ends the list. CodeMirror's default first
       // turns a tight list loose (a blank line above the empty item), so
-      // leaving a list took three Enters and rewrote its spacing.
+      // leaving a list took three Enters and rewrote its spacing. A task
+      // continues as a task, ordered ones included (`live-lists.ts`).
+      // Backspace just after a task's box steps back to a plain item, and
+      // Tab / Shift-Tab move list items with their children; outside a list
+      // Tab keeps CodeMirror's indentation (the completion popup's Tab, in
+      // the shortcut keymap, runs before both).
       Prec.high(
         keymap.of([
           {
             key: "Enter",
             run: (view) =>
-              exitEmptyTopLevelListItem(view) || insertNewlineContinueMarkupCommand({ nonTightLists: false })(view),
+              exitEmptyTopLevelListItem(view) ||
+              continueTaskMarkup(insertNewlineContinueMarkupCommand({ nonTightLists: false }))(view),
           },
+          { key: "Backspace", run: deleteTaskBoxBackward },
           { key: "Backspace", run: deleteMarkupBackward },
+          { key: "Tab", run: indentListItems(1), shift: indentListItems(-1) },
         ]),
       ),
+      // `[] ` at a line's start makes a task, as its own undo step.
+      createTaskShorthandInput(() => activeCollabSession?.undoManager.stopCapturing()),
       EditorView.lineWrapping,
       createCodeBlockExtension(() => activeCollabSession?.undoManager.stopCapturing(), documentId),
       Prec.highest(
@@ -1783,6 +1802,8 @@ export function MarkdownEditor({
       if (editorMode === "live") {
         baseExtensions.push(
           createHiddenFrontmatterExtension(),
+          // Nesting by level, not by source spaces (`live-lists.ts`).
+          createLiveListLayoutExtension(),
           createLiveBlockDecorationExtension({
             assetLinks: assetLinkMap,
             wikiLinks: wikiLinkMap,
@@ -3348,7 +3369,7 @@ function createWikiLinkMapStore(initialWikiLinks: WikiLinkResolutionMap): WikiLi
 
 // Maps registry editor-shortcut ids to their editor command. The chord for each
 // id comes from the resolved keybindings, not from here.
-const editorCommandById: Record<string, (view: EditorView) => void> = {
+const editorCommandById: Record<string, (view: EditorView) => boolean | void> = {
   "editor.bold": (view) => toggleInlineFormat(view, "bold"),
   "editor.italic": (view) => toggleInlineFormat(view, "italic"),
   "editor.inlineCode": (view) => toggleInlineFormat(view, "code"),
@@ -3364,6 +3385,8 @@ const editorCommandById: Record<string, (view: EditorView) => void> = {
   "editor.blockquote": (view) => toggleLinePrefix(view, "> ", "blockquote"),
   "editor.codeFence": toggleCodeFence,
   "editor.region": insertVaultRegion,
+  // False inside code, where the chord keeps CodeMirror's own meaning.
+  "editor.taskToggle": toggleTaskCommand,
 };
 
 function createMarkdownShortcutKeymap(
@@ -3374,10 +3397,8 @@ function createMarkdownShortcutKeymap(
   },
 ): KeyBinding[] {
   const { editorShortcutsEnabled, wikiCompletionDismissal } = options;
-  const run = (command: (view: EditorView) => void) => (view: EditorView) => {
-    command(view);
-    return true;
-  };
+  const run = (command: (view: EditorView) => boolean | void) => (view: EditorView) =>
+    command(view) !== false;
 
   // Completion/navigation keys are editor mechanics and always active.
   const completionBindings: KeyBinding[] = [
@@ -3952,7 +3973,8 @@ class ListMarkerWidget extends WidgetType {
     marker.className = ordered
       ? "vault-cm-list-marker vault-cm-list-marker-ordered"
       : "vault-cm-list-marker vault-cm-list-marker-bullet";
-    marker.textContent = ordered ? this.marker : "•";
+    // Bullets draw their glyph in CSS, which picks it by nesting depth.
+    marker.textContent = ordered ? this.marker : "";
     marker.setAttribute("aria-hidden", "true");
 
     return marker;
@@ -5044,7 +5066,8 @@ function decorateInactiveMarkdownLine(
   if (list) {
     ranges.push(previewList.range(lineFrom));
 
-    const task = text.match(/^(\s*)[-*+]\s+\[([ xX/-])]\s+/);
+    // Ordered tasks (`1. [ ] a`) are tasks too, drawn with a box as in Read mode.
+    const task = text.match(/^(\s*)(?:[-*+]|\d+\.)\s+\[([ xX/-])]\s+/);
 
     if (task) {
       const markerFrom = lineFrom + task[1].length;
@@ -7079,8 +7102,10 @@ function toggleCodeFence(view: EditorView) {
   }
 
   // Leave the cursor on the language word and open the language menu: picking
-  // one names the block and, for an empty block, fills in starter code.
-  insertBlock(view, `\`\`\`\n${selectedText || ""}\n\`\`\``, 3);
+  // one names the block and, for an empty block, fills in starter code. In a
+  // list item the block continues the item (`live-lists.ts`).
+  const fence = `\`\`\`\n${selectedText || ""}\n\`\`\``;
+  if (!insertBlockInListItem(view, fence, 3)) insertBlock(view, fence, 3);
   startCompletion(view);
 }
 
@@ -7210,6 +7235,9 @@ function ExtensionLinkHoverCard({
 }
 
 function insertMarkdownAtSelection(view: EditorView, markdown: string) {
+  // An image inserted in a list item continues the item (`live-lists.ts`).
+  if (insertBlockInListItem(view, markdown, null)) return;
+
   const selection = view.state.selection.main;
   const line = view.state.doc.lineAt(selection.from);
   const needsLeadingBreak = selection.from > line.from;
