@@ -7,6 +7,7 @@ import {
   useRef,
   useState,
   type KeyboardEvent as ReactKeyboardEvent,
+  type PointerEvent as ReactPointerEvent,
 } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
@@ -42,6 +43,11 @@ import {
 } from "lucide-react";
 
 import { rankCommands } from "@/components/workspace/command-ranking";
+import {
+  orderByGroup,
+  pointerMoved,
+  type PointerPosition,
+} from "@/components/workspace/palette-list";
 import { clientExtensions } from "@/extensions/registry.client";
 import { useVaultTheme } from "@/components/theme-provider";
 import { openWorkspaceSettings } from "@/components/settings/SettingsModalController";
@@ -147,6 +153,7 @@ export function WorkspaceCommandPalette() {
   // Only keyboard-driven selection changes scroll the list; mouse hover also
   // moves the selection, and scrolling on hover would yank the list around.
   const keyboardNavRef = useRef(false);
+  const pointerRef = useRef<PointerPosition | null>(null);
   const trimmedQuery = query.trim();
 
   // `/` flips the bar from search into command mode; the text after the slash
@@ -579,10 +586,16 @@ export function WorkspaceCommandPalette() {
       ];
     }
 
-    return ranked;
+    // The browse list (a bare `/`) is drawn in groups.
+    return commandTerm ? ranked : orderByGroup(ranked, (command) => command.group);
   }, [isCommandMode, commandTerm, commands, query, tasksEnabled]);
 
-  const groupedResults = useMemo(() => groupResults(results), [results]);
+  // Results in the order they are drawn; the selection indexes this.
+  const orderedResults = useMemo(
+    () => orderByGroup(results, getResultGroupLabel),
+    [results],
+  );
+  const groupedResults = useMemo(() => groupResults(orderedResults), [orderedResults]);
   const groupedCommands = useMemo(
     () => groupCommands(filteredCommands),
     [filteredCommands],
@@ -592,7 +605,26 @@ export function WorkspaceCommandPalette() {
       ? filteredCommands.length
       : mode === "recent"
         ? recentPages.length
-        : results.length;
+        : orderedResults.length;
+
+  // The selection goes back to the top when the list shows something else,
+  // judged by ids: the same results arriving again, or a recent page being
+  // retitled, must not pull it out from under the arrow keys.
+  const listKey = [
+    open,
+    mode,
+    ...(mode === "command"
+      ? filteredCommands.map((command) => command.id)
+      : mode === "recent"
+        ? recentPages.map((page) => page.href)
+        : orderedResults.map((result) => result.id)),
+  ].join("\n");
+  const [selectionListKey, setSelectionListKey] = useState(listKey);
+
+  if (selectionListKey !== listKey) {
+    setSelectionListKey(listKey);
+    setSelectedIndex(0);
+  }
 
   useGlobalShortcuts({
     "global.commandPalette": () => setOpen(true),
@@ -630,6 +662,7 @@ export function WorkspaceCommandPalette() {
       return;
     }
 
+    pointerRef.current = null;
     const frame = window.requestAnimationFrame(() => inputRef.current?.focus());
     return () => window.cancelAnimationFrame(frame);
   }, [open]);
@@ -662,10 +695,8 @@ export function WorkspaceCommandPalette() {
   }, [open, mode, trimmedQuery]);
 
   useEffect(() => {
-    // Snap back so the reset selection is visible even if the list was scrolled.
-    keyboardNavRef.current = true;
-    setSelectedIndex(0);
-  }, [mode, trimmedQuery, results, recentPages]);
+    listRef.current?.scrollTo(0, 0);
+  }, [listKey]);
 
   useEffect(() => {
     if (!keyboardNavRef.current) {
@@ -673,11 +704,18 @@ export function WorkspaceCommandPalette() {
     }
 
     keyboardNavRef.current = false;
+
+    // Back at the first row, show the heading above it too.
+    if (selectedIndex === 0) {
+      listRef.current?.scrollTo(0, 0);
+      return;
+    }
+
     const selected = listRef.current?.querySelector(
       '[data-selected="true"], [aria-selected="true"]',
     );
     selected?.scrollIntoView({ block: "nearest" });
-  }, [selectedIndex, mode, filteredCommands, results, recentPages]);
+  }, [selectedIndex]);
 
   const label = useMemo(() => {
     if (mode === "command") {
@@ -709,6 +747,18 @@ export function WorkspaceCommandPalette() {
 
     closePalette();
     void command.run();
+  }
+
+  /** Hover selection, for a pointer that is really moving. */
+  function selectUnderPointer(event: ReactPointerEvent, index: number) {
+    const next = { x: event.clientX, y: event.clientY };
+    const moved = pointerMoved(pointerRef.current, next);
+    pointerRef.current = next;
+
+    if (moved) {
+      keyboardNavRef.current = false;
+      setSelectedIndex(index);
+    }
   }
 
   function onInputKeyDown(event: ReactKeyboardEvent<HTMLInputElement>) {
@@ -743,7 +793,7 @@ export function WorkspaceCommandPalette() {
       const href =
         mode === "recent"
           ? recentPages[selectedIndex]?.href
-          : results[selectedIndex]?.href;
+          : orderedResults[selectedIndex]?.href;
 
       if (href) {
         event.preventDefault();
@@ -806,6 +856,7 @@ export function WorkspaceCommandPalette() {
                     command={command}
                     selected={index === selectedIndex}
                     onFocus={() => setSelectedIndex(index)}
+                    onPointerMove={(event) => selectUnderPointer(event, index)}
                     onRun={() => runCommand(command)}
                   />
                 ))}
@@ -824,6 +875,7 @@ export function WorkspaceCommandPalette() {
                         command={command}
                         selected={index === selectedIndex}
                         onFocus={() => setSelectedIndex(index)}
+                        onPointerMove={(event) => selectUnderPointer(event, index)}
                         onRun={() => runCommand(command)}
                       />
                     ))}
@@ -840,6 +892,7 @@ export function WorkspaceCommandPalette() {
                     page={page}
                     selected={index === selectedIndex}
                     onFocus={() => setSelectedIndex(index)}
+                    onPointerMove={(event) => selectUnderPointer(event, index)}
                     onNavigate={closePalette}
                   />
                 ))
@@ -864,6 +917,7 @@ export function WorkspaceCommandPalette() {
                         result={result}
                         selected={index === selectedIndex}
                         onFocus={() => setSelectedIndex(index)}
+                        onPointerMove={(event) => selectUnderPointer(event, index)}
                         onNavigate={closePalette}
                       />
                     ))}
@@ -886,11 +940,13 @@ function CommandActionRow({
   command,
   selected,
   onFocus,
+  onPointerMove,
   onRun,
 }: {
   command: WorkspaceCommand;
   selected: boolean;
   onFocus: () => void;
+  onPointerMove: (event: ReactPointerEvent) => void;
   onRun: () => void;
 }) {
   const Icon = command.icon;
@@ -899,11 +955,11 @@ function CommandActionRow({
     <button
       type="button"
       data-selected={selected || undefined}
-      onMouseEnter={onFocus}
+      onPointerMove={onPointerMove}
       onFocus={onFocus}
       onClick={onRun}
       className={cn(
-        "grid grid-cols-[1.5rem_1fr] items-center gap-3 rounded-md px-3 py-2.5 text-left text-sm transition hover:bg-muted",
+        "grid grid-cols-[1.5rem_1fr] items-center gap-3 rounded-md px-3 py-2.5 text-left text-sm",
         selected && "bg-muted text-foreground",
         "text-card-foreground",
       )}
@@ -925,11 +981,13 @@ function RecentPageRow({
   page,
   selected,
   onFocus,
+  onPointerMove,
   onNavigate,
 }: {
   page: WorkspacePageDescriptor;
   selected: boolean;
   onFocus: () => void;
+  onPointerMove: (event: ReactPointerEvent) => void;
   onNavigate: () => void;
 }) {
   const Icon = pageTypeIcon[page.type] ?? FileText;
@@ -938,11 +996,11 @@ function RecentPageRow({
     <Link
       href={page.href}
       aria-selected={selected}
-      onMouseEnter={onFocus}
+      onPointerMove={onPointerMove}
       onFocus={onFocus}
       onClick={onNavigate}
       className={cn(
-        "grid grid-cols-[1.5rem_1fr] items-center gap-3 rounded-md px-3 py-2.5 text-sm transition hover:bg-muted",
+        "grid grid-cols-[1.5rem_1fr] items-center gap-3 rounded-md px-3 py-2.5 text-sm",
         selected && "bg-muted text-foreground",
         "text-card-foreground",
       )}
@@ -957,11 +1015,13 @@ function CommandResultLink({
   result,
   selected,
   onFocus,
+  onPointerMove,
   onNavigate,
 }: {
   result: CommandSearchResult;
   selected: boolean;
   onFocus: () => void;
+  onPointerMove: (event: ReactPointerEvent) => void;
   onNavigate: () => void;
 }) {
   const Icon =
@@ -977,11 +1037,11 @@ function CommandResultLink({
     <Link
       href={result.href}
       aria-selected={selected}
-      onMouseEnter={onFocus}
+      onPointerMove={onPointerMove}
       onFocus={onFocus}
       onClick={onNavigate}
       className={cn(
-        "grid grid-cols-[1.5rem_1fr] gap-3 rounded-md px-3 py-2.5 text-sm transition hover:bg-muted",
+        "grid grid-cols-[1.5rem_1fr] gap-3 rounded-md px-3 py-2.5 text-sm",
         selected && "bg-muted text-foreground",
         "text-card-foreground",
       )}
