@@ -223,7 +223,9 @@ export default defineEditor(manifest, {
 
 Every manifest command needs a handler (a type error otherwise). Commands reach
 the author three ways with no extra code: the toolbar, slash items that `run`
-them, and the command palette.
+them, and the command palette. `toolbar` items appear in the editor toolbar's
+Insert menu, grouped under your extension's name, with their icon and label
+(a leading "Insert" is dropped there: "Insert stopwatch" reads "Stopwatch").
 
 A command gets two host services beyond the editor text:
 
