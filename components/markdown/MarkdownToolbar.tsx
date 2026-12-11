@@ -107,6 +107,7 @@ const formatShortcutId: Partial<Record<MarkdownFormat, string>> = {
   inlineCode: "editor.inlineCode",
   bulletList: "editor.bulletList",
   orderedList: "editor.orderedList",
+  taskList: "editor.taskToggle",
   blockquote: "editor.blockquote",
   codeFence: "editor.codeFence",
   region: "editor.region",
