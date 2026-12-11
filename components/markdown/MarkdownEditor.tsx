@@ -221,6 +221,7 @@ import {
   insertBlockInListItem,
   toggleTaskCommand,
 } from "@/components/markdown/live-lists";
+import { planListStyleToggle, type ListStyleTarget } from "@/lib/markdown/lists";
 import { useKeybindings } from "@/components/shortcuts/KeybindingsProvider";
 import { shortcutsByScope } from "@/lib/shortcuts/registry";
 import type { ResolvedKeybindings } from "@/lib/shortcuts/resolve";
@@ -6686,10 +6687,6 @@ function trailingBlockAnchorMatch(text: string) {
   };
 }
 
-function isListContinuation(text: string) {
-  return /^(\s*)([-*+]\s+\[[ xX/-]]\s+|[-*+]\s+|\d+\.\s+|\S)/.test(text);
-}
-
 function CollaborationPresence({ users }: { users: CollabPresenceUser[] }) {
   if (users.length < 2) {
     return null;
@@ -7339,6 +7336,12 @@ function insertAssetGroup(view: EditorView) {
   insertBlock(view, replacement, replacement.indexOf("<asset-id>"));
 }
 
+const listStyleTargets: Partial<Record<MarkdownFormat, ListStyleTarget>> = {
+  bulletList: "bullet",
+  orderedList: "ordered",
+  taskList: "task",
+};
+
 function toggleLinePrefix(
   view: EditorView,
   prefix: string,
@@ -7347,6 +7350,31 @@ function toggleLinePrefix(
   const selection = view.state.selection.main;
   const fromLine = view.state.doc.lineAt(selection.from);
   const toLine = view.state.doc.lineAt(selection.to);
+  const listTarget = listStyleTargets[format];
+
+  // Lists switch type in place, keeping each line's indentation
+  // (`planListStyleToggle`), so a nested item stays nested.
+  if (listTarget) {
+    const doc = view.state.doc;
+    const changes = planListStyleToggle(
+      doc.toJSON(),
+      fromLine.number - 1,
+      toLine.number - 1,
+      listTarget,
+    ).map((edit) => {
+      const line = doc.line(edit.line + 1);
+      return { from: line.from + edit.from, to: line.from + edit.to, insert: edit.insert };
+    });
+
+    view.dispatch({
+      changes,
+      selection: view.state.selection.map(view.state.changes(changes), 1),
+      scrollIntoView: true,
+    });
+    view.focus();
+    return;
+  }
+
   const lines = [];
 
   for (let lineNumber = fromLine.number; lineNumber <= toLine.number; lineNumber += 1) {
@@ -7357,11 +7385,7 @@ function toggleLinePrefix(
     getRemovablePrefixLength(format, line.text, prefix),
   );
   const allHavePrefix = prefixMatches.every((length) => length > 0);
-  const orderedListStart =
-    format === "orderedList"
-      ? orderedListStartNumber(view, fromLine.number)
-      : 1;
-  const changes = lines.map((line, index) => {
+  const changes = lines.map((line) => {
     const removablePrefixLength = getRemovablePrefixLength(
       format,
       line.text,
@@ -7380,12 +7404,8 @@ function toggleLinePrefix(
     const existingPrefix = prefixToReplace(format, lineText);
     const from = line.from;
     const to = existingPrefix ? line.from + existingPrefix.length : line.from;
-    const insert =
-      format === "orderedList"
-        ? `${orderedListStart + index}. `
-        : prefix;
 
-    return { from, to, insert };
+    return { from, to, insert: prefix };
   });
   const transaction = view.state.update({
     changes,
@@ -7400,49 +7420,11 @@ function toggleLinePrefix(
   view.focus();
 }
 
-function orderedListStartNumber(view: EditorView, firstLineNumber: number) {
-  const doc = view.state.doc;
-  let expectedNumber = 1;
-
-  for (let lineNumber = firstLineNumber - 1; lineNumber >= 1; lineNumber -= 1) {
-    const lineText = doc.line(lineNumber).text;
-
-    if (!lineText.trim()) {
-      break;
-    }
-
-    const match = lineText.match(/^(\s*)(\d+)\.\s+/);
-
-    if (match) {
-      expectedNumber = Number(match[2]) + 1;
-      break;
-    }
-
-    if (!isListContinuation(lineText)) {
-      break;
-    }
-  }
-
-  return expectedNumber;
-}
-
 function getRemovablePrefixLength(
   format: MarkdownFormat,
   lineText: string,
   prefix: string,
 ) {
-  if (format === "orderedList") {
-    return lineText.match(/^(\s*)\d+\.\s+/)?.[0].length ?? 0;
-  }
-
-  if (format === "bulletList") {
-    return lineText.match(/^(\s*)[-*+]\s+/)?.[0].length ?? 0;
-  }
-
-  if (format === "taskList") {
-    return lineText.match(/^(\s*)[-*+]\s+\[[ xX/-]]\s+/)?.[0].length ?? 0;
-  }
-
   if (format === "heading1" || format === "heading2" || format === "heading3") {
     return lineText.startsWith(prefix) ? prefix.length : 0;
   }
@@ -7457,10 +7439,6 @@ function getRemovablePrefixLength(
 function prefixToReplace(format: MarkdownFormat, lineText: string) {
   if (format === "heading1" || format === "heading2" || format === "heading3") {
     return lineText.match(/^(#{1,6}\s+)/)?.[0] ?? null;
-  }
-
-  if (format === "bulletList" || format === "orderedList" || format === "taskList") {
-    return lineText.match(/^(\s*)([-*+]\s+\[[ xX/-]]\s+|[-*+]\s+|\d+\.\s+)/)?.[0] ?? null;
   }
 
   if (format === "blockquote") {

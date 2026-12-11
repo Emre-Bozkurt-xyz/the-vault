@@ -90,6 +90,36 @@ test.describe("the formatting toolbar", () => {
     await expect(page.getByTestId("toolbar-list")).toHaveAttribute("aria-label", "List: Bullet list");
   });
 
+  test("List switches a nested item's type in place, keeping it nested", async ({ page, seedDoc }) => {
+    const doc = ["- parent", "  - [ ] child task", "  - sibling", "- after"].join("\n");
+    await openDoc(page, await seedDoc("toolbar list switch", doc));
+    const list = page.getByTestId("toolbar-list");
+    const pick = async (name: RegExp) => {
+      await list.click();
+      await page.getByRole("menuitemradio", { name }).click();
+    };
+
+    await setCaret(page, (await editorText(page)).indexOf("child task") + 2);
+    await expect(list).toHaveAttribute("aria-label", "List: Task list");
+    await pick(/Bullet list/);
+    await expect.poll(() => lineWith(page, "child task")).toBe("  - child task");
+
+    await pick(/Numbered list/);
+    await expect.poll(() => lineWith(page, "child task")).toBe("  1. child task");
+    await expect(list).toHaveAttribute("aria-label", "List: Numbered list");
+
+    // The sibling numbers on from it, not from the parent.
+    await setCaret(page, (await editorText(page)).indexOf("sibling") + 2);
+    await pick(/Numbered list/);
+    await expect.poll(() => lineWith(page, "sibling")).toBe("  2. sibling");
+
+    // Choosing the list it is in removes the marker but keeps the indent.
+    await pick(/Numbered list/);
+    await expect.poll(() => lineWith(page, "sibling")).toBe("  sibling");
+    expect(await lineWith(page, "parent")).toBe("- parent");
+    expect(await lineWith(page, "after")).toBe("- after");
+  });
+
   test("works from the keyboard", async ({ page, seedDoc }) => {
     await openDoc(page, await seedDoc("toolbar keyboard", DOC));
     const second = DOC.indexOf("Second") + 2;

@@ -151,7 +151,7 @@ describe("listStyleSteps", () => {
     expect(listStyleSteps(null, "bulletList")).toEqual(["bulletList"]);
     expect(listStyleSteps("bulletList", "bulletList")).toEqual(["bulletList"]);
     expect(listStyleSteps("bulletList", "orderedList")).toEqual(["orderedList"]);
-    expect(listStyleSteps("taskList", "bulletList")).toEqual(["taskList", "bulletList"]);
+    expect(listStyleSteps("taskList", "bulletList")).toEqual(["bulletList"]);
   });
 });
 

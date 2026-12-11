@@ -558,3 +558,78 @@ export function indentBlockForListItem(block: string, prefix: string, cursorOffs
 
   return { text, cursorOffset: mapped };
 }
+
+// ---------------------------------------------------------------------------
+// Switching list type (toolbar List menu, Mod-Shift-8 / Mod-Shift-7)
+// ---------------------------------------------------------------------------
+
+export type ListStyleTarget = "bullet" | "ordered" | "task";
+
+/** The list type a line is, in the toolbar's terms: a numbered task is numbered. */
+export function lineListType(text: string): ListStyleTarget | null {
+  const item = parseListItemLine(text);
+  if (!item) return null;
+  if (item.ordered) return "ordered";
+  return item.task ? "task" : "bullet";
+}
+
+/** The number for a new ordered item at `indent` on line `index`: one past its previous sibling's. */
+function orderedNumberAt(lines: readonly string[], index: number, indent: number) {
+  const before = previousItemAtOrAbove(lines, index, indent);
+  return before && before.item.indent === indent && before.item.ordered && before.item.number !== null
+    ? before.item.number + 1
+    : 1;
+}
+
+/**
+ * The edits that switch lines `first`..`last` to `target`, keeping every
+ * line's indentation, so a nested item stays nested. When every non-blank line
+ * already is `target` the list is removed instead (the marker, and a task's
+ * box, go; the indentation stays). Blank lines in a range of several are left
+ * alone. A numbered line gets one past its previous sibling at the same depth,
+ * never its parent's number. Converting keeps a bullet's own marker (`*` stays
+ * `*`) and drops a task's box; a numbered task becomes a plain item of the target.
+ */
+export function planListStyleToggle(
+  lines: readonly string[],
+  first: number,
+  last: number,
+  target: ListStyleTarget,
+): LineEdit[] {
+  const indices: number[] = [];
+
+  for (let index = first; index <= last; index += 1) {
+    if (first === last || !isBlankLine(lines[index])) indices.push(index);
+  }
+
+  const remove = indices.length > 0 && indices.every((index) => lineListType(lines[index]) === target);
+  const working = lines.slice();
+  const edits: LineEdit[] = [];
+
+  for (const index of indices) {
+    const text = working[index];
+    const item = parseListItemLine(text);
+    const indentText = item ? item.indentText : leadingWhitespace(text);
+    const from = indentText.length;
+    // The marker, its spaces and any task box: everything between the indent and the text.
+    const to = item ? (item.task ? Math.min(text.length, item.task.to + (text[item.task.to] === " " ? 1 : 0)) : item.contentFrom) : from;
+
+    let insert: string;
+
+    if (remove) {
+      insert = "";
+    } else if (target === "ordered") {
+      insert = `${orderedNumberAt(working, index, whitespaceColumns(indentText))}. `;
+    } else {
+      const bullet = item && !item.ordered ? item.marker : "-";
+      insert = target === "task" ? `${bullet} [ ] ` : `${bullet} `;
+    }
+
+    if (text.slice(from, to) === insert) continue;
+
+    edits.push({ line: index, from, to, insert });
+    working[index] = text.slice(0, from) + insert + text.slice(to);
+  }
+
+  return edits;
+}

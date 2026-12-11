@@ -7,6 +7,7 @@ import {
   listItemSubtreeEnd,
   parseListItemLine,
   planListIndent,
+  planListStyleToggle,
   taskBoxRemoval,
   taskConversionEdit,
   taskShorthandReplacement,
@@ -223,5 +224,60 @@ describe("indentBlockForListItem", () => {
 
   it("handles a single line", () => {
     expect(indentBlockForListItem("![a](b)", "    ", null)).toEqual({ text: "    ![a](b)", cursorOffset: null });
+  });
+});
+
+describe("planListStyleToggle", () => {
+  /** The lines after applying the plan for lines first..last. */
+  function apply(text: string, first: number, last: number, target: "bullet" | "ordered" | "task") {
+    const lines = text.split("\n");
+    for (const edit of planListStyleToggle(lines, first, last, target)) {
+      const line = lines[edit.line];
+      lines[edit.line] = line.slice(0, edit.from) + edit.insert + line.slice(edit.to);
+    }
+    return lines.join("\n");
+  }
+
+  it("keeps a nested item nested when it switches type", () => {
+    const doc = "- parent\n  - child\n  - other";
+    expect(apply(doc, 1, 1, "ordered")).toBe("- parent\n  1. child\n  - other");
+    expect(apply(doc, 1, 1, "task")).toBe("- parent\n  - [ ] child\n  - other");
+    expect(apply("1. parent\n   1. child", 1, 1, "bullet")).toBe("1. parent\n   - child");
+    expect(apply("- a\n\t- tabbed", 1, 1, "ordered")).toBe("- a\n\t1. tabbed");
+  });
+
+  it("turns a task into a bullet or a number by dropping its box", () => {
+    expect(apply("  - [x] done", 0, 0, "bullet")).toBe("  - done");
+    expect(apply("  * [ ] open", 0, 0, "bullet")).toBe("  * open");
+    expect(apply("  - [ ] open", 0, 0, "ordered")).toBe("  1. open");
+  });
+
+  it("removes the list when every line already is that type, keeping the indent", () => {
+    expect(apply("- a\n  - b", 1, 1, "bullet")).toBe("- a\n  b");
+    expect(apply("  - [ ] t", 0, 0, "task")).toBe("  t");
+    expect(apply("1. a\n2. b", 0, 1, "ordered")).toBe("a\nb");
+    // A task is not a bullet: Bullet on a task switches it rather than removing.
+    expect(apply("- [ ] t", 0, 0, "bullet")).toBe("- t");
+  });
+
+  it("numbers from the previous sibling at the same depth, never the parent", () => {
+    expect(apply("3. parent\n   - child", 1, 1, "ordered")).toBe("3. parent\n   1. child");
+    expect(apply("1. a\n   1. x\n   - y", 2, 2, "ordered")).toBe("1. a\n   1. x\n   2. y");
+    expect(apply("1. a\n   - sub\n- b", 2, 2, "ordered")).toBe("1. a\n   - sub\n2. b");
+    expect(apply("- a\n- b\n- c", 0, 2, "ordered")).toBe("1. a\n2. b\n3. c");
+  });
+
+  it("numbers a mixed-depth selection per level", () => {
+    expect(apply("- a\n  - x\n  - y\n- b", 0, 3, "ordered")).toBe("1. a\n  1. x\n  2. y\n2. b");
+  });
+
+  it("makes paragraphs list items at their own indent and skips blank lines in a range", () => {
+    expect(apply("one\n\ntwo", 0, 2, "bullet")).toBe("- one\n\n- two");
+    expect(apply("  note", 0, 0, "task")).toBe("  - [ ] note");
+    expect(apply("", 0, 0, "bullet")).toBe("- ");
+  });
+
+  it("changes nothing on lines that already have the wanted marker in a mixed range", () => {
+    expect(planListStyleToggle(["- a", "b"], 0, 1, "bullet")).toEqual([{ line: 1, from: 0, to: 0, insert: "- " }]);
   });
 });

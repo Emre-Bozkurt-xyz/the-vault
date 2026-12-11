@@ -179,12 +179,11 @@ export function textStyleSteps(
 
 /**
  * The formats to apply, in order, for a List menu choice. Picking the list
- * the caret is in removes it, as the old buttons toggled. A task becomes a
- * bullet by losing its checkbox first: `toggleLinePrefix` would read its
- * `- ` as a bullet already there and strip it.
+ * the caret is in removes it, as the old buttons toggled; any other choice
+ * switches the list in place, indentation kept (`planListStyleToggle` in
+ * `lib/markdown/lists.ts` tells a task from a bullet), so it is one step.
  */
-export function listStyleSteps(current: ListStyle | null, target: ListStyle): MarkdownFormat[] {
-  if (current === "taskList" && target === "bulletList") return ["taskList", "bulletList"];
+export function listStyleSteps(_current: ListStyle | null, target: ListStyle): MarkdownFormat[] {
   return [target];
 }
 
