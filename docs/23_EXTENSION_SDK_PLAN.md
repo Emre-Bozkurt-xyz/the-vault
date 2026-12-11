@@ -175,7 +175,9 @@ type ExtensionManifest<TSettings = unknown> = {
   /** Prefetch this extension's state rows with the page (§9). Default true. */
   prefetchState?: boolean;
 
-  commands?: Array<{ id: string; title: string; description?: string; icon?: string; defaultKeys?: string[] }>;
+  // `inserts` (added 2026-12-11): the command adds something to the document, so
+  // the command palette leaves it to the editor's `/` menu.
+  commands?: Array<{ id: string; title: string; description?: string; inserts?: boolean; icon?: string; defaultKeys?: string[] }>;
   slashCommands?: Array<{ label: string; title: string; keywords?: string; command: string; directive?: string }>;
   toolbar?: Array<{ command: string; icon: string; label?: string }>;
 };
@@ -649,7 +651,7 @@ built:
   their commands to `hostCommands` (so slash `run` items work), renders their
   toolbar groups, and runs `extension:<command id>` from the command palette,
   which lists the manifest commands of enabled extensions that have an editor
-  module. `lib/extension-host/editor-handle.ts` owns `insertBlock` /
+  module, leaving out those marked `inserts` (`getPaletteCommands`). `lib/extension-host/editor-handle.ts` owns `insertBlock` /
   `insertInline` for both the editor and extension commands.
 - `lib/extension-api/testing.ts`: `createTestContext`, `runCommand` (commands
   against a bare `EditorState`). `scripts/new-extension.mjs`

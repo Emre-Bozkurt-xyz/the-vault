@@ -35,6 +35,7 @@ export default defineManifest({
     {
       id: "vault.calc.insertBlock",
       label: "Insert calc block",
+      inserts: true,
       description: "Insert a :::calc declarations block; a selection becomes its body.",
     },
   ],

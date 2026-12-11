@@ -58,7 +58,8 @@ export default defineManifest({
   // Directives this extension owns. Readers get the block whether or not they
   // enabled the extension: rendering follows content (plan §3).
   syntax: { blocks: ["${name}"] },` : ""}${want.editor ? `
-  commands: [{ id: "${id}.insert", label: "Insert ${title.toLowerCase()}" }],
+  // \`inserts\` keeps it out of the command palette: the slash item below is it.
+  commands: [{ id: "${id}.insert", label: "Insert ${title.toLowerCase()}", inserts: true }],
   slashCommands: [
     {
       id: "${id}.slash",

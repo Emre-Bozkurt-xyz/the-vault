@@ -74,6 +74,7 @@ export default defineManifest({
     {
       id: "vault.calendar.insert",
       label: "Insert calendar",
+      inserts: true,
       description: "Insert a month calendar block at the cursor.",
     },
   ],

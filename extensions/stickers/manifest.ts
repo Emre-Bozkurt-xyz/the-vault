@@ -65,10 +65,21 @@ export default defineManifest({
     ],
   },
   overlays: [{ id: "vault.stickers.overlay" }],
+  slashCommands: [
+    {
+      id: "vault.stickers.slash",
+      label: "sticker",
+      title: "Sticker",
+      keywords: "add sticker image annotation decorate",
+      // `run`: a sticker is placed on the page, not written into the Markdown.
+      run: { command: "vault.stickers.add" },
+    },
+  ],
   commands: [
     {
       id: "vault.stickers.add",
       label: "Add sticker",
+      inserts: true,
       description: "Add a sticker to the current document.",
     },
     {

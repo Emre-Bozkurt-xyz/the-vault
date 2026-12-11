@@ -82,11 +82,13 @@ export default defineManifest({
     {
       id: "vault.dictionary.newDefinition",
       label: "Define a term",
+      inserts: true,
       description: "Create a definition document and link to it here.",
     },
     {
       id: "vault.dictionary.insertReference",
       label: "Reference a definition",
+      inserts: true,
       description: "Link to a term you have already defined.",
     },
   ],

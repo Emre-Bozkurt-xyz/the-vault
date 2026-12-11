@@ -431,6 +431,13 @@ export type CommandContribution = {
   id: string;
   label: string;
   description?: string;
+  /**
+   * Running it puts something new into the document: Markdown at the cursor, or
+   * an object on the page. Inserting belongs to the editor, so the command
+   * palette leaves these out; give each one a `slashCommands` item, or the `/`
+   * menu cannot reach it either. Defaults to false.
+   */
+  inserts?: boolean;
   sourceExtensionId?: string;
   defaultKeymap?: KeyBinding[];
   keymap?: KeyBinding[];
