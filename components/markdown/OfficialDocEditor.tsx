@@ -277,7 +277,10 @@ export function OfficialDocEditor({
       </div>
 
       <div className="overflow-x-auto border-y border-border/70 bg-card/35 py-2">
-        <MarkdownToolbar onFormat={applyFormat} />
+        <MarkdownToolbar
+          onFormat={applyFormat}
+          onFocusEditor={() => editorViewRef.current?.focus()}
+        />
       </div>
 
       <div
@@ -373,6 +376,14 @@ function replacementForFormat(format: MarkdownFormat, selected: string) {
   const content = selected || sampleTextForFormat(format);
 
   switch (format) {
+    case "paragraph": {
+      // Strips quote and heading markers from the selected lines; no sample text.
+      const text = selected
+        .split(/\r?\n/)
+        .map((line) => line.replace(/^ {0,3}(?:> ?)*(?:#{1,6}(?:[ \t]+|$))?/, ""))
+        .join("\n");
+      return { text, cursorStart: 0, cursorEnd: text.length };
+    }
     case "heading1":
       return linePrefix("# ", content);
     case "heading2":
