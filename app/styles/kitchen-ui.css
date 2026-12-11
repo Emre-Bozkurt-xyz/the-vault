@@ -484,6 +484,15 @@
     line-height: 1.3;
   }
 
+  .vault-kitchen-row-meta {
+    flex: none;
+    max-width: 40%;
+    padding-left: 0.25rem;
+    color: var(--muted-foreground);
+    font-size: 0.875rem;
+    text-align: right;
+  }
+
   .vault-kitchen-row-trailing {
     display: inline-flex;
     flex: none;

@@ -6,152 +6,235 @@ import { useState } from "react";
 import { addDaysToDayKey } from "@/lib/extension-api/dates";
 import { cn } from "@/lib/utils";
 
-import { refOf, type ItemRef } from "../lib/ops";
-import type { PantryItem } from "../lib/pantry";
-import { Button, Sheet } from "../ui";
-import { plural, WORDS } from "../ui/words";
-import type { OtherKitchen } from "./shared";
+import { refOf, type PantryOp } from "../lib/ops";
+import { amountWords, normalizeName, type PantryItem } from "../lib/pantry";
+import { placeFor } from "../lib/quick-add";
+import { Button, Menu, Row, Segmented, Select, Sheet } from "../ui";
+import { dayWords, plural, WORDS } from "../ui/words";
+import { displayName, type OtherKitchen } from "./shared";
+
+/** "2 lb Ground beef": what a To-buy line says, as one line of text to edit. */
+function buyText(item: PantryItem): string {
+  const amount = amountWords(item.amount);
+  return `${amount ? `${amount} ` : ""}${item.name}${item.note ? ` — ${item.note}` : ""}`;
+}
 
 /**
- * The shopping list: tick what you bought, then Put away (pinned at the
- * bottom). Full screen on a phone. Step 5 of docs/33_KITCHEN_POLISH_PLAN.md
- * (§4.6) makes it a real list.
+ * The shopping list (docs/33_KITCHEN_POLISH_PLAN.md §4.6): stock marked to
+ * buy and the To buy section, one list. A tick is written to the document
+ * (`:got`), so it survives a reload and is shared with whoever else shops.
+ * Full screen on a phone: big rows, the add field pinned at the bottom, and
+ * "Put away N" above it once something is ticked. Put away asks where a new
+ * thing goes only when neither its past nor its kind says.
  */
 export function ShoppingSheet({
   open,
   name,
   items,
+  stock,
+  locations,
   today,
   editable,
   elsewhereOf,
   onClose,
-  onAdd,
-  onPutAway,
+  onOp,
 }: {
   open: boolean;
   name: string;
+  /** The list: stock lines with `:buy`, then To-buy lines. */
   items: PantryItem[];
+  /** Every line of the pantry, to know where a new thing goes. */
+  stock: PantryItem[];
+  locations: string[];
   today: string;
   editable: boolean;
   elsewhereOf: (name: string) => OtherKitchen[];
   onClose: () => void;
-  onAdd: (text: string) => void;
-  onPutAway: (refs: ItemRef[], bought: string) => void;
+  onOp: (ops: PantryOp[], message?: string) => void;
 }) {
-  const [ticked, setTicked] = useState<Set<string>>(() => new Set());
-  const [offset, setOffset] = useState(0);
+  const [offset, setOffset] = useState("0");
   const [text, setText] = useState("");
+  const [editing, setEditing] = useState<string | null>(null);
+  const [editText, setEditText] = useState("");
+  const [places, setPlaces] = useState<Record<string, string>>({});
   const keyOf = (item: PantryItem) => `${item.line}:${item.raw}`;
-  const chosen = items.filter((item) => ticked.has(keyOf(item)));
-  const byLocation = new Map<string, PantryItem[]>();
-  for (const item of items) {
-    const location = item.location ?? "Other";
-    byLocation.set(location, [...(byLocation.get(location) ?? []), item]);
-  }
 
-  const close = () => {
-    setTicked(new Set());
+  const ticked = items.filter((item) => item.got);
+  const unknown = ticked.filter((item) => item.toBuy && placeFor(item.name, locations, stock) === null);
+  const unplaced = unknown.filter((item) => !places[normalizeName(item.name)]);
+  const bought = addDaysToDayKey(today, -Number(offset));
+
+  const putAway = () => {
+    const chosen: Record<string, string> = {};
+    for (const item of unknown) {
+      const place = places[normalizeName(item.name)];
+      if (place) chosen[normalizeName(item.name)] = place;
+    }
+    onOp(
+      [{ op: "putAway", today, bought, places: chosen }],
+      `${plural(ticked.length, "item")} put away · bought ${dayWords(bought, today)}`,
+    );
+    setPlaces({});
     onClose();
   };
 
+  const add = () => {
+    if (!text.trim()) return;
+    onOp([{ op: "list", names: [text.trim()] }]);
+    setText("");
+  };
+
   const footer = editable ? (
-    <>
-      <div className="vault-pantry-chips vault-pantry-shop-bought" role="group" aria-label="Bought">
-        <span className="vault-pantry-dialog-label">Bought</span>
-        {["Today", "Yesterday", "2 days ago"].map((label, index) => (
-          <button
-            key={label}
-            type="button"
-            aria-pressed={offset === index}
-            className={cn("vault-pantry-chip", offset === index && "is-active")}
-            onClick={() => setOffset(index)}
-          >
-            {label}
-          </button>
-        ))}
-      </div>
-      <Button
-        variant="primary"
-        block
-        disabled={chosen.length === 0}
-        onClick={() => {
-          onPutAway(chosen.map(refOf), addDaysToDayKey(today, -offset));
-          setTicked(new Set());
-        }}
-      >
-        {chosen.length ? `${WORDS.putAway} ${plural(chosen.length, "item")}` : "Tick what you bought"}
-      </Button>
-    </>
+    <div className="vault-pantry-shop-foot">
+      {ticked.length ? (
+        <div className="vault-pantry-shop-put">
+          <Select
+            className="vault-pantry-shop-when"
+            label="Bought"
+            value={offset}
+            onChange={setOffset}
+            options={[
+              { value: "0", label: "Bought today" },
+              { value: "1", label: "Yesterday" },
+              { value: "2", label: "2 days ago" },
+            ]}
+          />
+          <Button variant="primary" disabled={unplaced.length > 0} onClick={putAway}>
+            {unplaced.length ? `Where ${unplaced.length === 1 ? "does 1 go" : `do ${unplaced.length} go`}?` : `${WORDS.putAway} ${plural(ticked.length, "item")}`}
+          </Button>
+        </div>
+      ) : null}
+      <label className="vault-pantry-search vault-pantry-shop-add">
+        <Plus aria-hidden="true" />
+        <span className="sr-only">Add to the list</span>
+        <input
+          value={text}
+          placeholder="Add to the list… e.g. 2 lb ground beef"
+          enterKeyHint="done"
+          autoComplete="off"
+          onChange={(event) => setText(event.target.value)}
+          onKeyDown={(event) => {
+            if (event.key === "Enter") {
+              event.preventDefault();
+              add();
+            }
+          }}
+        />
+      </label>
+    </div>
   ) : null;
 
   return (
     <Sheet
       open={open}
-      onClose={close}
+      onClose={onClose}
       variant="full"
-      className="vault-pantry-dialog"
+      className="vault-pantry-dialog vault-pantry-shopping"
       eyebrow="Shopping for"
       title={name}
+      subtitle={
+        items.length === 0
+          ? undefined
+          : items.length === ticked.length
+            ? "Everything is in the basket"
+            : `${plural(items.length - ticked.length, "thing")} to get${ticked.length ? ` · ${ticked.length} in the basket` : ""}`
+      }
       footer={footer}
     >
-      <div className="vault-pantry-shop">
-        {items.length === 0 ? <p className="vault-pantry-empty">The list is empty.</p> : null}
-        {[...byLocation].map(([location, entries]) => (
-          <div key={location}>
-            <p className="vault-pantry-eyebrow">{location}</p>
-            <ul className="vault-pantry-list">
-              {entries.map((item) => {
-                const on = ticked.has(keyOf(item));
-                const others = elsewhereOf(item.name);
-                return (
-                  <li key={keyOf(item)}>
-                    <button
-                      type="button"
-                      className={cn("vault-pantry-shop-row", on && "is-on")}
-                      aria-pressed={on}
-                      onClick={() =>
-                        setTicked((value) => {
-                          const next = new Set(value);
-                          if (next.has(keyOf(item))) next.delete(keyOf(item));
-                          else next.add(keyOf(item));
-                          return next;
-                        })
+      {items.length === 0 ? (
+        <p className="vault-pantry-empty">
+          <Check aria-hidden="true" /> Nothing to buy. Add something below, or from an item&apos;s sheet.
+        </p>
+      ) : (
+        <ul className="vault-pantry-shop" aria-label="Shopping list">
+          {items.map((item) => {
+            const key = keyOf(item);
+            const others = elsewhereOf(item.name);
+            const amount = item.toBuy ? amountWords(item.amount) : "";
+            const detail = [
+              item.toBuy ? item.note : item.out ? `ran out · ${item.location ?? ""}`.replace(/ · $/, "") : item.amount.kind === "level" ? `${amountWords(item.amount).toLowerCase()} · ${item.location ?? ""}` : item.location,
+              others.length ? `${others.map((kitchen) => kitchen.name).join(", ")} has some` : null,
+            ].filter(Boolean);
+            const asking = unknown.includes(item);
+            if (editing === key) {
+              return (
+                <li key={key} className="vault-pantry-shop-item is-editing">
+                  <input
+                    className="vault-pantry-field"
+                    value={editText}
+                    aria-label={`Change ${item.name}`}
+                    autoFocus
+                    enterKeyHint="done"
+                    onChange={(event) => setEditText(event.target.value)}
+                    onBlur={() => {
+                      if (editText.trim() && editText.trim() !== buyText(item)) onOp([{ op: "editBuy", ref: refOf(item), text: editText }]);
+                      setEditing(null);
+                    }}
+                    onKeyDown={(event) => {
+                      if (event.key === "Enter") event.currentTarget.blur();
+                      if (event.key === "Escape") {
+                        event.stopPropagation();
+                        setEditing(null);
                       }
-                    >
-                      <span className="vault-pantry-check" aria-hidden="true">
-                        {on ? <Check /> : null}
-                      </span>
-                      <span className="vault-pantry-row-text">
-                        <span className="vault-pantry-row-name">{item.name}</span>
-                        {others.length ? (
-                          <span className="vault-pantry-row-sub vault-pantry-hint">Have some at {others.map((k) => k.name).join(", ")}</span>
-                        ) : null}
-                      </span>
-                    </button>
-                  </li>
-                );
-              })}
-            </ul>
-          </div>
-        ))}
-        {editable ? (
-          <label className="vault-pantry-search vault-pantry-search--dashed">
-            <Plus aria-hidden="true" />
-            <span className="sr-only">Add to the list</span>
-            <input
-              value={text}
-              placeholder="Add to the list…"
-              onChange={(event) => setText(event.target.value)}
-              onKeyDown={(event) => {
-                if (event.key === "Enter" && text.trim()) {
-                  onAdd(text.trim());
-                  setText("");
-                }
-              }}
-            />
-          </label>
-        ) : null}
-      </div>
+                    }}
+                  />
+                </li>
+              );
+            }
+            return (
+              <li key={key} className={cn("vault-pantry-shop-item", item.got && "is-got")}>
+                <Row
+                  as="div"
+                  className="vault-pantry-shop-row"
+                  pressed={item.got}
+                  openLabel={`${amount ? `${amount} ` : ""}${displayName(item.name)}`}
+                  onOpen={editable ? () => onOp([{ op: "got", ref: refOf(item), got: !item.got }]) : undefined}
+                  leading={<span className="vault-pantry-check">{item.got ? <Check aria-hidden="true" /> : null}</span>}
+                  title={
+                    <>
+                      {amount ? <span className="vault-pantry-shop-amount">{amount} </span> : null}
+                      {displayName(item.name)}
+                    </>
+                  }
+                  detail={detail.length ? detail.join(" · ") : null}
+                  trailing={
+                    editable ? (
+                      <Menu
+                        label={`More for ${item.name}`}
+                        items={[
+                          ...(item.toBuy
+                            ? [
+                                {
+                                  label: "Change amount or note",
+                                  onSelect: () => {
+                                    setEditText(buyText(item));
+                                    setEditing(key);
+                                  },
+                                },
+                              ]
+                            : []),
+                          { label: "Take off the list", onSelect: () => onOp([{ op: "setBuy", ref: refOf(item), buy: false }]) },
+                        ]}
+                      />
+                    ) : null
+                  }
+                />
+                {asking && editable ? (
+                  <div className="vault-pantry-shop-place">
+                    <span>Where does it go?</span>
+                    <Segmented
+                      label={`Where ${item.name} goes`}
+                      value={places[normalizeName(item.name)] ?? null}
+                      options={locations.map((location) => ({ value: location, label: location }))}
+                      onChange={(location) => setPlaces((value) => ({ ...value, [normalizeName(item.name)]: location }))}
+                    />
+                  </div>
+                ) : null}
+              </li>
+            );
+          })}
+        </ul>
+      )}
     </Sheet>
   );
 }

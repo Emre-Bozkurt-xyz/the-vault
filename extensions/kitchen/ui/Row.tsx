@@ -10,6 +10,10 @@ export type RowProps = {
   detail?: ReactNode;
   /** After the text: an amount, a stepper, a menu. Stays separately tappable. */
   trailing?: ReactNode;
+  /** Short text at the end of the open button ("2 L", "Low"): part of the tap, not a control. */
+  meta?: ReactNode;
+  /** With `onOpen`: the button is a toggle in this state (a shopping-list tick). */
+  pressed?: boolean;
   /** Makes the leading part, title and detail one button. */
   onOpen?: () => void;
   /** The open button's accessible name, when the title alone is not enough. */
@@ -25,7 +29,7 @@ export type RowProps = {
  * ellipsis, never wider than the list. With `onOpen` the whole row but its
  * trailing controls is one button.
  */
-export function Row({ leading, title, detail, trailing, onOpen, openLabel, as = "li", className }: RowProps) {
+export function Row({ leading, title, detail, trailing, meta, pressed, onOpen, openLabel, as = "li", className }: RowProps) {
   const Tag = as;
   const text = (
     <>
@@ -34,12 +38,13 @@ export function Row({ leading, title, detail, trailing, onOpen, openLabel, as = 
         <span className="vault-kitchen-row-title">{title}</span>
         {detail ? <span className="vault-kitchen-row-detail">{detail}</span> : null}
       </span>
+      {meta ? <span className="vault-kitchen-row-meta">{meta}</span> : null}
     </>
   );
   return (
     <Tag className={cn("vault-kitchen-row", className)}>
       {onOpen ? (
-        <button type="button" className="vault-kitchen-row-main" aria-label={openLabel} onClick={onOpen}>
+        <button type="button" className="vault-kitchen-row-main" aria-label={openLabel} aria-pressed={pressed} onClick={onOpen}>
           {text}
         </button>
       ) : (

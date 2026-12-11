@@ -78,7 +78,7 @@ describe("parsePastedList", () => {
       ["Tilapia fillet", "Freezer"],
       ["Spices", "Shelf"],
       ["Short grain rice", "Shelf"],
-      ["1.5 heads garlic", "Shelf"],
+      ["Garlic", "Shelf"],
     ]);
     expect(rows[0].existing?.name).toBe("Eggs");
     expect(rows[1].draft.amount).toEqual({ kind: "measure", value: 2, unit: "L" });
@@ -87,6 +87,8 @@ describe("parsePastedList", () => {
     expect(rows[4].draft.amount).toEqual({ kind: "level", level: "low" });
     expect(rows[6].draft.amount).toEqual({ kind: "count", count: 7, size: { value: 100, unit: "g" } });
     expect(rows[7].draft.members).toEqual(["Salt", "BP", "Cayenne powder", "Garlic powder"]);
+    // A counting word is an amount, not part of the name (docs/33_KITCHEN_POLISH_PLAN.md §4.9).
+    expect(rows[9].draft.amount).toEqual({ kind: "measure", value: 1.5, unit: "head" });
   });
 
   it("dates rows today when asked, and keeps typed dates", () => {

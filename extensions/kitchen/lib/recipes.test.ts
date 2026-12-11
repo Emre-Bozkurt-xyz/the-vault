@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { DEFAULT_SHELF_LIFE, freshnessOf, withUserRules } from "./freshness";
-import { parseIngredients, wrapAsIngredientCard } from "./ingredients";
+import { isIngredientsHeading, parseIngredients, wrapAsIngredientCard } from "./ingredients";
 import { applyPantryOp } from "./ops";
 import { parsePantry } from "./pantry";
 import { coverageOf, missingNames, rankRecipes, recipesIn } from "./recipes";
@@ -156,7 +156,7 @@ describe("recipe coverage", () => {
       ["Additional cheese for topping as needed for full coverage", true],
     ]);
     expect(coverage.counts.needed).toBe(3);
-    expect(missingNames(coverage)).toEqual(["Fresh parsley", "Pinch of cayenne"]);
+    expect(missingNames(coverage)).toEqual(["Fresh parsley", "cayenne"]);
   });
 
   it("does not treat a long line with a quantity, or a short plain one, as a remark", () => {
@@ -203,11 +203,22 @@ describe("recipe coverage", () => {
   });
 });
 
+describe("ingredient card labels", () => {
+  it("knows a heading that already says Ingredients", () => {
+    for (const text of ["Ingredients", "## Ingredients", "**Ingredients:**", "The ingredients", "ingredient"]) {
+      expect(isIngredientsHeading(text), text).toBe(true);
+    }
+    for (const text of ["Ingredients for the sauce", "Method", "", "Chicken ingredients"]) {
+      expect(isIngredientsHeading(text), text).toBe(false);
+    }
+  });
+});
+
 describe("the shopping-list op", () => {
-  it("marks a known item, adds an unknown one where it belongs, and leaves listed ones alone", () => {
+  it("marks a known item, puts an unknown one under To buy, and leaves listed ones alone", () => {
     const body = `### Fridge\n- Milk :out\n### Shelf\n- Flour :level[low]`;
     const next = applyPantryOp(body, { op: "list", names: ["milk", "Flour", "evaporated milk", "cavatappi"] });
-    expect(next).toBe(`### Fridge\n- Milk :out :buy\n- Evaporated milk :out :buy\n### Shelf\n- Flour :level[low] :buy\n- Cavatappi :out :buy`);
+    expect(next).toBe(`### Fridge\n- Milk :out :buy\n### Shelf\n- Flour :level[low] :buy\n\n### To buy\n- Evaporated milk\n- Cavatappi`);
     expect(applyPantryOp(next, { op: "list", names: ["Milk"] })).toBe(next);
   });
 });

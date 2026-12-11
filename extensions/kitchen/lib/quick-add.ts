@@ -6,7 +6,7 @@
  */
 import { parseNaturalDate } from "@/lib/extension-api/dates";
 
-import { storageOf } from "./freshness";
+import { ruleFor, storageOf, type StorageKind } from "./freshness";
 import { normalizeName, parseItemLine, type PantryItem, type PantryItemDraft } from "./pantry";
 
 export type QuickAddEntry = {
@@ -21,16 +21,34 @@ const FREEZER_WORDS = /\b(frozen|ice cream|peas)\b/;
 const FRIDGE_WORDS =
   /\b(milk|eggs?|chees\w*|yog\w*|chicken|beef|pork|mince|cream|butter|spinach|lettuce|salad|kimchi|tofu|ham|bacon|fish|salmon|berr\w*|gruy\w*|mozzarella|cheddar|parsley|coriander|herbs?|sausages?|leftovers?)\b/;
 
-/** The location a new item most likely goes in, among the kitchen's own. */
-export function guessLocation(name: string, locations: readonly string[], items: readonly PantryItem[]): string {
-  const key = normalizeName(name);
-  const before = items.find((item) => normalizeName(item.name) === key && item.location);
-  if (before?.location) return before.location;
-
-  const want = FREEZER_WORDS.test(key) ? "freezer" : FRIDGE_WORDS.test(key) ? "fridge" : "shelf";
+/** The kitchen's own place of a storage kind, else that kind's usual name. */
+function placeOfKind(want: StorageKind, locations: readonly string[]): string {
   const found = locations.find((location) => storageOf(location) === want);
   if (found) return found;
-  return want === "freezer" ? "Freezer" : want === "fridge" ? "Fridge" : locations.find((l) => storageOf(l) === "shelf") ?? "Pantry";
+  return want === "freezer" ? "Freezer" : want === "fridge" ? "Fridge" : "Pantry";
+}
+
+/**
+ * Where `name` goes when it is known: the place it lived before (any stock
+ * line of that name), else by its kind (fridge words, freezer words, a
+ * shelf-life rule that says only one place). Null when neither tells, so the
+ * interface can ask (docs/33_KITCHEN_POLISH_PLAN.md §4.6, Put away).
+ */
+export function placeFor(name: string, locations: readonly string[], items: readonly PantryItem[]): string | null {
+  const key = normalizeName(name);
+  const before = items.find((item) => !item.toBuy && normalizeName(item.name) === key && item.location);
+  if (before?.location) return before.location;
+  if (FREEZER_WORDS.test(key)) return placeOfKind("freezer", locations);
+  if (FRIDGE_WORDS.test(key)) return placeOfKind("fridge", locations);
+  const life = ruleFor(name)?.life;
+  if (life?.shelf !== undefined && life.fridge === undefined) return placeOfKind("shelf", locations);
+  if (life?.fridge !== undefined && life.shelf === undefined) return placeOfKind("fridge", locations);
+  return null;
+}
+
+/** The location a new item most likely goes in, among the kitchen's own: as `placeFor`, else a shelf. */
+export function guessLocation(name: string, locations: readonly string[], items: readonly PantryItem[]): string {
+  return placeFor(name, locations, items) ?? placeOfKind("shelf", locations);
 }
 
 const DATE_PHRASE = String.raw`((?:in |last |next )?[a-z0-9]+(?: [a-z0-9]+)?(?: ago)?)`;

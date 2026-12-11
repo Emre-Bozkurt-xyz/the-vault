@@ -2,33 +2,13 @@ import { ListChecks, Refrigerator } from "lucide-react";
 
 import { defineEditor } from "@/lib/extension-api";
 
+import { NEW_DASHBOARD } from "./lib/dashboard";
 import { NEW_INGREDIENTS, wrapAsIngredientCard } from "./lib/ingredients";
 import { wrapAsPantry } from "./lib/paste";
 import manifest from "./manifest";
 
 /** A new pantry starts with the three places most kitchens have. */
 export const NEW_PANTRY = [":::pantry", "### Fridge", "", "### Freezer", "", "### Shelf", "", ":::"].join("\n");
-
-/** The whole `Food` page (plan §5.7); each block also stands alone. */
-export const NEW_DASHBOARD = [
-  ":::kitchens",
-  "",
-  "## Cook tonight",
-  "",
-  ":::cookable",
-  "",
-  "## Use soon",
-  "",
-  ":::use-soon",
-  "",
-  "## Shopping",
-  "",
-  ":::shopping",
-  "",
-  "## Recipes",
-  "",
-  ":::recipes",
-].join("\n");
 
 export default defineEditor(manifest, {
   commands: {

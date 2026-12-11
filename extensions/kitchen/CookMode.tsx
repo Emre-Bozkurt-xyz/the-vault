@@ -6,7 +6,7 @@ import { useEffect, useRef, useState } from "react";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { cn } from "@/lib/utils";
 
-import { formatClock, timersIn } from "./lib/steps";
+import { formatClock, ingredientsInStep, timersIn } from "./lib/steps";
 
 export type CookIngredient = { key: number; group: string | null; amount: string; name: string; note: string };
 
@@ -117,6 +117,8 @@ export function CookMode({
   const count = steps?.length ?? 0;
   const current = steps && count ? steps[Math.min(step, count - 1)] : null;
   const stepTimers = current ? timersIn(current) : [];
+  // What this step uses, with amounts: "3 tbsp butter · 4 garlic cloves".
+  const stepUses = current ? ingredientsInStep(current, ingredients).filter((ingredient) => ingredient.amount) : [];
 
   // Timers keep running while the cook moves between steps (or closes the view).
   useEffect(() => {
@@ -144,8 +146,8 @@ export function CookMode({
     return () => window.removeEventListener("keydown", onKey);
   }, [open, count]);
 
-  const start = (label: string, seconds: number) => {
-    const timer = newTimer(nextId.current++, label, step, seconds);
+  const start = (short: string, seconds: number) => {
+    const timer = newTimer(nextId.current++, short, step, seconds);
     setNow(timer.endsAt - seconds * 1000);
     setTimers((list) => [...list, timer]);
   };
@@ -218,12 +220,28 @@ export function CookMode({
               <p className="vault-cook-step" aria-live="polite">
                 {current}
               </p>
+              {stepUses.length > 0 ? (
+                <p className="vault-cook-uses" aria-label="This step uses">
+                  {stepUses.map((ingredient, index) => (
+                    <span key={ingredient.key}>
+                      {index > 0 ? <span className="vault-cook-uses-sep"> · </span> : null}
+                      <strong>{ingredient.amount}</strong> {ingredient.name}
+                    </span>
+                  ))}
+                </p>
+              ) : null}
               {stepTimers.length > 0 ? (
                 <div className="vault-cook-step-timers">
                   {stepTimers.map((timer, index) => (
-                    <button key={index} type="button" className="vault-cook-start" onClick={() => start(timer.label, timer.seconds)}>
+                    <button
+                      key={index}
+                      type="button"
+                      className="vault-cook-start"
+                      aria-label={`Start ${timer.short} timer`}
+                      onClick={() => start(timer.short, timer.seconds)}
+                    >
                       <Timer aria-hidden="true" />
-                      Start {formatClock(timer.seconds)} · {timer.label}
+                      {timer.short}
                     </button>
                   ))}
                 </div>

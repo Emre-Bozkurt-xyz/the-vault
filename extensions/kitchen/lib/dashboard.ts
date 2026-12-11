@@ -7,6 +7,7 @@ import type { WasteSummary } from "./rules";
 import type { Freshness, ShelfLifeRule } from "./freshness";
 import { elsewhere, resolveKitchen, stockOf, useSoonOf, type Kitchen } from "./kitchens";
 import type { ItemRef } from "./ops";
+import { amountWords } from "./pantry";
 import { rankRecipes, type Recipe } from "./recipes";
 import type { KitchenRules } from "./match";
 
@@ -29,7 +30,20 @@ export type DashboardUseSoonItem = {
   freezeTo: string | null;
 };
 
-export type DashboardShoppingItem = { name: string; elsewhere: string[] };
+/**
+ * One line of a kitchen's shopping list: a stock line marked `:buy`, or a
+ * To-buy line (`toBuy`). `got` is its tick; `ref` finds it to tick it.
+ */
+export type DashboardShoppingItem = {
+  ref: ItemRef;
+  name: string;
+  /** "2 lb", "6"; "" when none. */
+  amount: string;
+  note: string | null;
+  toBuy: boolean;
+  got: boolean;
+  elsewhere: string[];
+};
 
 export type DashboardRecipe = {
   documentId: string;
@@ -54,12 +68,33 @@ export type Dashboard = {
   current: string | null;
   kitchens: DashboardKitchen[];
   useSoon: Array<{ kitchenId: string; kitchen: string; canEdit: boolean; items: DashboardUseSoonItem[] }>;
-  shopping: Array<{ kitchenId: string; kitchen: string; documentId: string; items: DashboardShoppingItem[] }>;
+  shopping: Array<{ kitchenId: string; kitchen: string; documentId: string; canEdit: boolean; items: DashboardShoppingItem[] }>;
   /** Every recipe, ranked for `kitchen` (title order when there is none). */
   recipes: DashboardRecipe[];
   /** The waste log's summary; the action adds it, `buildDashboard` does not. */
   waste?: WasteSummary;
 };
+
+/** The whole `Food` page (docs/32_KITCHEN_PLAN.md §5.7); each block also stands alone. */
+export const NEW_DASHBOARD = [
+  ":::kitchens",
+  "",
+  "## Cook tonight",
+  "",
+  ":::cookable",
+  "",
+  "## Use soon",
+  "",
+  ":::use-soon",
+  "",
+  "## Shopping",
+  "",
+  ":::shopping",
+  "",
+  "## Recipes",
+  "",
+  ":::recipes",
+].join("\n");
 
 const ASSET = /!\[\[asset:([0-9a-f-]{36})(?:\|[^\]]*)?\]\]/i;
 const WIKI_URL = /!\[\[(https:\/\/[^\]|\s]+)(?:\|[^\]]*)?\]\]/i;
@@ -130,7 +165,7 @@ export function buildDashboard({
         canEdit: kitchen.canEdit,
         items: stock.filter((entry) => !entry.item.out).length,
         useSoon: urgent.length,
-        toBuy: kitchen.pantry.items.filter((item) => item.buy).length,
+        toBuy: kitchen.pantry.items.filter((item) => item.buy && !item.got).length,
       },
       urgent: urgent.map(({ item, freshness }) => ({
         ref: { line: item.line, raw: item.raw },
@@ -182,10 +217,17 @@ export function buildDashboard({
         kitchenId: kitchen.id,
         kitchen: kitchen.name,
         documentId: kitchen.documentId,
+        canEdit: kitchen.canEdit,
+        // Stock lines to buy, then the To buy section: one list (docs/33_KITCHEN_POLISH_PLAN.md §4.6).
         items: kitchen.pantry.items
           .filter((item) => item.buy)
           .map((item) => ({
+            ref: { line: item.line, raw: item.raw },
             name: item.name,
+            amount: item.toBuy ? amountWords(item.amount) : "",
+            note: item.toBuy ? item.note : null,
+            toBuy: item.toBuy,
+            got: item.got,
             elsewhere: elsewhere(kitchens, kitchen.id, item.name).map((entry) => entry.kitchen.name),
           })),
       }))

@@ -5,6 +5,7 @@
  * this only reads them. Times in a step ("20–25 minutes") become timers.
  */
 import { findBlocks } from "./blocks";
+import { coreWords, headOf } from "./match";
 
 const ORDERED = /^\s{0,3}\d+[.)]\s+(.*)$/;
 const BULLET = /^\s{0,3}[-*+]\s+(?:\[[ xX]\]\s+)?(.*)$/;
@@ -107,6 +108,8 @@ export function cardIndexOf(markdown: string, body: string): number {
 export type StepTimer = {
   /** As written: "20–25 minutes". */
   label: string;
+  /** For the chip: "20 min", "35–40 min", "1 h 30 min". */
+  short: string;
   /** Seconds for the timer: the lower end of a range. */
   seconds: number;
 };
@@ -129,9 +132,60 @@ export function timersIn(step: string): StepTimer[] {
     const scale = unit.startsWith("h") ? 3600 : unit.startsWith("m") ? 60 : 1;
     const seconds = Math.round(amountOf(match[1]) * scale);
     if (!Number.isFinite(seconds) || seconds <= 0 || seconds > 24 * 3600) continue;
-    timers.push({ label: match[0].trim(), seconds });
+    timers.push({ label: match[0].trim(), short: shortDuration(match, seconds), seconds });
   }
   return timers;
+}
+
+/** "20 min", "35–40 min", "45 sec", "1 h 30 min": what a timer chip says. */
+function shortDuration(match: RegExpMatchArray, seconds: number): string {
+  const unit = match[3].toLowerCase();
+  const word = unit.startsWith("h") ? "h" : unit.startsWith("m") ? "min" : "sec";
+  const low = amountOf(match[1]);
+  const high = match[2] ? amountOf(match[2]) : null;
+  const wholeNumber = (value: number) => Number.isInteger(value);
+  // "half an hour" or "1.5 hours" read better in minutes.
+  if (word === "h" && !(wholeNumber(low) && (high === null || wholeNumber(high)))) {
+    const minutes = Math.round(seconds / 60);
+    const top = high === null ? null : Math.round(high * 60);
+    return top === null ? minutesWords(minutes) : `${minutes}–${top} min`;
+  }
+  const number = (value: number) => String(Math.round(value * 100) / 100);
+  return high === null ? `${number(low)} ${word}` : `${number(low)}–${number(high)} ${word}`;
+}
+
+function minutesWords(minutes: number): string {
+  return minutes >= 60 && minutes % 60 !== 0 ? `${Math.floor(minutes / 60)} h ${minutes % 60} min` : `${minutes} min`;
+}
+
+/**
+ * The ingredients a step names, for the amounts shown under it in cook mode.
+ * An ingredient is named when every word that says what it is appears in the
+ * step ("garlic powder" needs both), or when its main word does and no other
+ * ingredient shares it ("butter" in "melt the butter", but not "peanut
+ * butter" while a plain "butter" is also on the card).
+ */
+export function ingredientsInStep<T extends { name: string }>(step: string, ingredients: readonly T[]): T[] {
+  const words = new Set(coreWords(step));
+  if (words.size === 0) return [];
+  const heads = ingredients.map((ingredient) => headOf(ingredient.name)[0] ?? null);
+  const cores = ingredients.map((ingredient) => coreWords(ingredient.name));
+  const named = ingredients.map((_, index) => {
+    const core = cores[index];
+    if (core.length === 0) return false;
+    if (core.every((word) => words.has(word))) return true;
+    const head = heads[index];
+    return head !== null && words.has(head) && heads.filter((other) => other === head).length === 1;
+  });
+  // "Add garlic powder" names the powder, not also the plain "garlic" it contains.
+  return ingredients.filter(
+    (_, index) =>
+      named[index] &&
+      !cores.some(
+        (other, otherIndex) =>
+          otherIndex !== index && named[otherIndex] && other.length > cores[index].length && cores[index].every((word) => other.includes(word)),
+      ),
+  );
 }
 
 /** "1:05:00", "12:30", "0:45". */

@@ -50,7 +50,7 @@ test.describe("Kitchen on a phone", () => {
     const pantry = page.locator(".vault-pantry");
     await expect(pantry).toBeVisible();
     expect((await pantry.boundingBox())!.width).toBeLessThanOrEqual(width);
-    await expect(pantry.locator(".vault-pantry-card")).toHaveCount(2); // milk past, spinach tomorrow
+    await expect(pantry.getByRole("list", { name: "Use soon" }).getByRole("listitem")).toHaveCount(2); // milk past, spinach tomorrow
     await pantry.getByRole("button", { name: "One less Eggs" }).tap();
     await expect.poll(() => editorText(page)).toContain(`- 5 Eggs :bought[${localDay(-2)}]`);
     await pantry.getByRole("button", { name: /^Pasta/ }).tap();
@@ -62,7 +62,8 @@ test.describe("Kitchen on a phone", () => {
     await page.screenshot({ path: testInfo.outputPath("pantry-sheet.png") });
     await page.keyboard.press("Escape");
 
-    // Paste a list, by touch (the button is in the dock).
+    // Paste a list, by touch (the dock's panel offers it while the field is empty).
+    await page.locator("[data-extension-dock]").getByPlaceholder("Add or find…").tap();
     await page.locator("[data-extension-dock]").getByRole("button", { name: "Paste a list" }).tap();
     const paste = page.getByRole("dialog");
     await paste.getByRole("textbox", { name: "List to add" }).fill("Fridge:\n- 2 lemons\n- Butter");
@@ -190,7 +191,7 @@ ${markdown}`, { folderId: folder });
       await expect(dock).toBeVisible();
       // The pantry runs on for screens below; the add field is here anyway.
       expect((await pantry.boundingBox())!.y + (await pantry.boundingBox())!.height).toBeGreaterThan(viewport.height * 2);
-      await onScreen(await dock.getByPlaceholder(/Find or add/).boundingBox());
+      await onScreen(await dock.getByPlaceholder("Add or find…").boundingBox());
       await page.screenshot({ path: testInfo.outputPath(shot) });
     };
 
@@ -208,7 +209,7 @@ ${markdown}`, { folderId: folder });
 
     // Typing in the dock filters, but writes nothing until Add.
     const before = await editorText(page);
-    const field = dock.getByPlaceholder(/Find or add/);
+    const field = dock.getByPlaceholder("Add or find…");
     await field.fill("Zucchini");
     await expect(dock.locator(".vault-pantry-preview")).toContainText("Zucchini");
     await page.waitForTimeout(300);
@@ -230,14 +231,15 @@ ${markdown}`, { folderId: folder });
     await expect.poll(() => editorText(page)).toContain("- 1 Lemons");
 
     // Each sheet fits the screen with its main action on it.
-    const sheetFits = async (primary: RegExp, shot: string) => {
+    const sheetFits = async (primary: RegExp | string, shot: string) => {
       const sheet = page.getByRole("dialog");
       await expect(sheet).toBeVisible();
       await page.waitForTimeout(400); // the open animation
       const box = (await sheet.boundingBox())!;
       expect(box.y).toBeGreaterThanOrEqual(-1);
       expect(box.y + box.height).toBeLessThanOrEqual(viewport.height + 1);
-      const button = sheet.locator(".vault-kitchen-sheet-foot").getByRole("button", { name: primary });
+      const foot = sheet.locator(".vault-kitchen-sheet-foot");
+      const button = typeof primary === "string" ? foot.getByPlaceholder(primary) : foot.getByRole("button", { name: primary });
       const target = (await button.boundingBox())!;
       expect(target.y).toBeGreaterThanOrEqual(box.y);
       expect(target.y + target.height).toBeLessThanOrEqual(Math.min(viewport.height, box.y + box.height) + 1);
@@ -251,11 +253,13 @@ ${markdown}`, { folderId: folder });
     await sheetFits(/^Used up$/, "sheet-item.png");
     await pantry.evaluate((el) => el.scrollIntoView({ block: "start" }));
     await dock.getByRole("button", { name: /Shopping list/ }).tap();
-    await sheetFits(/Tick what you bought|Put away/, "sheet-shopping.png");
+    await sheetFits("Add to the list… e.g. 2 lb ground beef", "sheet-shopping.png");
+    await field.tap();
     await dock.getByRole("button", { name: "Paste a list" }).tap();
     await sheetFits(/Nothing to add yet|^Add/, "sheet-paste.png");
-    await pantry.locator(".vault-pantry-chip--dashed").tap();
-    await sheetFits(/Skip/, "sheet-triage.png");
+    await pantry.locator(".vault-pantry-undated").evaluate((el) => el.scrollIntoView({ block: "center" }));
+    await pantry.locator(".vault-pantry-undated").tap();
+    await sheetFits(/One at a time/, "sheet-triage.png");
 
     // Read mode: the same dock, and Used up from the sheet with Undo.
     await page.locator('button[title="Read mode"]').dispatchEvent("click");
@@ -298,5 +302,407 @@ ${markdown}`, { folderId: folder });
     await openDoc(page, plain);
     await expect(page.getByText("Nothing to cook here.")).toBeVisible();
     await expect(page.locator("[data-extension-dock]")).toHaveCount(0);
+  });
+
+  test.describe("the polished pantry (docs/33_KITCHEN_POLISH_PLAN.md steps 2–5)", () => {
+    /** No element in the block is wider than the block, and the page does not scroll sideways. */
+    const fits = async (page: import("@playwright/test").Page) => {
+      const pantry = page.locator(".vault-pantry").first();
+      const wide = await pantry.evaluate((root) => {
+        const limit = root.getBoundingClientRect().right + 1;
+        return Array.from(root.querySelectorAll("*")).filter((el) => el.getBoundingClientRect().right > limit).length;
+      });
+      expect(wide).toBe(0);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(1);
+    };
+
+    test("the list: one-line rows, rings only for what goes off, Use soon, Ran out and dating in bulk", async (
+      { page, seedDoc, seedFolder, setExtension },
+      testInfo,
+    ) => {
+      const folder = await seedFolder("phone list food");
+      const kitchen = await seedDoc(
+        "phone list kitchen",
+        [
+          "# Kitchen",
+          "",
+          ":::pantry",
+          "### Fridge",
+          "- 6 Eggs",
+          `- Spinach :bought[${localDay(-4)}]`,
+          `- Yogurt :exp[${localDay(1)}]`,
+          `- Milk :exp[${localDay(-1)}]`,
+          `- Cream :exp[${localDay()}]`,
+          "- Mayo :level[low]",
+          "- Chives",
+          "### Pantry",
+          `- 900g Fusilli :bought[${localDay(-30)}]`,
+          "- Salt",
+          `- Bread :bought[${localDay(-1)}]`,
+          ":::",
+        ].join("\n"),
+        { folderId: folder },
+      );
+      await setExtension("vault.kitchen", true, { folderId: folder, currentKitchen: kitchen });
+      await openDoc(page, kitchen);
+      const pantry = page.locator(".vault-pantry");
+      const toast = page.locator("[data-workspace-toast]");
+      await expect(pantry.locator(".vault-pantry-row").first()).toBeVisible();
+
+      // The header: no name (it is the page's title), only counts that are not zero.
+      await expect(pantry.locator(".vault-pantry-title")).toHaveCount(0);
+      await expect(pantry.locator(".vault-pantry-counts")).toHaveText("10 items");
+
+      // Use soon: a short list, three then "1 more".
+      const soon = pantry.getByRole("list", { name: "Use soon" }).getByRole("listitem");
+      await expect(soon).toHaveCount(3);
+      await pantry.getByRole("button", { name: "1 more" }).tap();
+      await expect(soon).toHaveCount(4);
+      await expect(soon.first()).toContainText("past date");
+
+      // Rings and dated lines only for things that go off; nothing to say, nothing shown.
+      const row = (name: string) => pantry.locator(".vault-pantry-sections .vault-pantry-row").filter({ hasText: name });
+      await expect(row("Fusilli").locator(".vault-pantry-ring")).toHaveCount(0);
+      await expect(row("Fusilli").locator(".vault-kitchen-row-detail")).toHaveCount(0);
+      await expect(row("Salt").locator(".vault-kitchen-row-detail")).toHaveCount(0);
+      await expect(row("Bread").locator(".vault-pantry-ring")).toHaveCount(1);
+      await expect(row("Eggs").locator(".vault-pantry-ring")).toHaveCount(0);
+      await expect(row("Mayo")).toContainText("Low");
+      await expect(row("Spinach")).toContainText("bought 4 days ago · about 1 day left");
+      await fits(page);
+      await page.screenshot({ path: testInfo.outputPath("list-top.png") });
+
+      // The undated link counts only fridge things that go off (eggs, chives; not mayo).
+      const link = pantry.getByRole("button", { name: "2 things in the fridge have no date" });
+      await link.tap();
+      const sheet = page.getByRole("dialog");
+      await expect(sheet).toContainText("All of these came in");
+      await page.screenshot({ path: testInfo.outputPath("triage-bulk.png") });
+      await sheet.getByRole("button", { name: "This week" }).tap();
+      await expect.poll(() => editorText(page)).toContain(`- 6 Eggs :bought[${localDay(-3)}]`);
+      expect(await editorText(page)).toContain(`- Chives :bought[${localDay(-3)}]`);
+      await expect(toast).toContainText("Dated 2 things");
+      await expect(link).toHaveCount(0);
+      await toast.getByRole("button", { name: "Undo" }).tap();
+      await expect(link).toBeVisible();
+
+      // "Not sure" puts the link away, and it stays away after a reload.
+      await link.tap();
+      await page.getByRole("dialog").getByRole("button", { name: "Not sure" }).tap();
+      await expect(link).toHaveCount(0);
+      await page.waitForTimeout(800); // the settings write
+      await page.reload();
+      await expect(pantry.locator(".vault-pantry-row").first()).toBeVisible();
+      await expect(pantry.getByRole("button", { name: /have no date|has no date/ })).toHaveCount(0);
+
+      // Used up and ⋯ → Freeze from Use soon, each with Undo.
+      await soon.filter({ hasText: "Milk" }).getByRole("button", { name: "Used up" }).tap();
+      await expect.poll(() => editorText(page)).toContain(`- Milk :exp[${localDay(-1)}] :out`);
+      await expect(toast).toContainText("Milk used up");
+      await soon.filter({ hasText: "Cream" }).getByRole("button", { name: "More for Cream" }).tap();
+      await page.getByRole("menuitem", { name: "Freeze" }).tap();
+      await expect.poll(() => editorText(page)).toMatch(/### Freezer\n- Cream :exp\[[\d-]+\] :frozen\[/);
+
+      // Ran out: collapsed, plain (no strike-through), a quiet Restock.
+      const out = pantry.getByRole("button", { name: /Ran out · 1/ });
+      await out.evaluate((el) => el.scrollIntoView({ block: "center" }));
+      await out.tap();
+      const milk = pantry.getByRole("list", { name: "Ran out" }).getByRole("listitem").filter({ hasText: "Milk" });
+      await expect(milk.getByRole("button", { name: "Restock" })).toBeVisible();
+      expect(await milk.locator(".vault-kitchen-row-title").evaluate((el) => getComputedStyle(el).textDecorationLine)).toBe("none");
+      await page.screenshot({ path: testInfo.outputPath("list-ran-out.png") });
+
+      // The same at 360 × 640.
+      await page.setViewportSize({ width: 360, height: 640 });
+      await pantry.evaluate((el) => el.scrollIntoView({ block: "start" }));
+      await fits(page);
+      await page.screenshot({ path: testInfo.outputPath("list-360.png") });
+      await page.locator('button[title="Read mode"]').dispatchEvent("click");
+      await expect(pantry.locator(".vault-pantry-row").first()).toBeVisible();
+      await fits(page);
+      await page.screenshot({ path: testInfo.outputPath("list-360-read.png") });
+    });
+
+    test("the dock: a panel above the field, top-up, chips to change, paste that tops up, the keyboard", async (
+      { page, seedDoc, seedFolder, setExtension },
+      testInfo,
+    ) => {
+      const viewport = page.viewportSize()!;
+      const folder = await seedFolder("phone dock2 food");
+      const markdown = readFileSync("extensions/kitchen/fixtures/real-pantry.md", "utf8");
+      const kitchen = await seedDoc("phone dock2 kitchen", `# Dock\n\n${markdown}`, { folderId: folder });
+      await setExtension("vault.kitchen", true, { folderId: folder, currentKitchen: kitchen });
+      await openDoc(page, kitchen);
+      const pantry = page.locator(".vault-pantry");
+      const dock = page.locator("[data-extension-dock]");
+      const field = dock.getByPlaceholder("Add or find…");
+      const panel = dock.locator(".vault-pantry-preview");
+      await expect(pantry.locator(".vault-pantry-row").first()).toBeVisible();
+
+      // Focused and empty: Paste a list.
+      await field.tap();
+      await expect(panel.getByRole("button", { name: "Paste a list" })).toBeVisible();
+
+      // A count already there is topped up; the list filters in place.
+      await field.fill("3 jumbo chicken sausages");
+      await expect(panel).toContainText("topped up: 4 → 7");
+      await expect(pantry.locator(".vault-pantry-sections .vault-pantry-row")).toHaveCount(1);
+      await page.screenshot({ path: testInfo.outputPath("dock-topup.png") });
+      await field.press("Enter");
+      await expect.poll(() => editorText(page)).toContain("- 7 Jumbo chicken sausages");
+      await expect(page.locator("[data-workspace-toast]")).toContainText("Jumbo chicken sausages: 4 → 7");
+
+      // A new thing: its place and date are chips to change before adding.
+      await field.fill("2 zucchini");
+      await expect(pantry.locator(".vault-pantry-sections .vault-pantry-row").first()).toBeVisible(); // nothing matches: the list stays
+      await panel.getByRole("combobox", { name: "Where Zucchini goes" }).selectOption("Fridge");
+      await panel.getByRole("combobox", { name: "When Zucchini was bought" }).selectOption("");
+      await page.screenshot({ path: testInfo.outputPath("dock-new.png") });
+      await field.press("Enter");
+      await expect.poll(() => editorText(page)).toMatch(/- 2 Zucchini\n\n### Freezer/);
+
+      // With the keyboard up (a shorter visible screen), the field and its panel stay on screen.
+      await field.tap();
+      await field.fill("milk, eggs, 2 lemons");
+      await page.setViewportSize({ width: viewport.width, height: 430 });
+      await page.waitForTimeout(300);
+      for (const box of [await field.boundingBox(), await panel.boundingBox()]) {
+        expect(box).not.toBeNull();
+        expect(box!.y).toBeGreaterThanOrEqual(0);
+        expect(box!.y + box!.height).toBeLessThanOrEqual(430 + 1);
+      }
+      await page.screenshot({ path: testInfo.outputPath("dock-keyboard.png") });
+      await page.setViewportSize(viewport);
+      await field.fill("");
+
+      // Paste a list: a count there is topped up and ticked.
+      await field.tap();
+      await panel.getByRole("button", { name: "Paste a list" }).tap();
+      const paste = page.getByRole("dialog");
+      await paste.getByRole("textbox", { name: "List to add" }).fill("Fridge:\n- 2 jumbo chicken sausages\n- Kiwi");
+      const rows = paste.getByRole("list", { name: "Items to add" }).getByRole("listitem");
+      await expect(rows.first()).toContainText("Jumbo chicken sausages: 7 → 9");
+      await expect(rows.first().getByRole("checkbox")).toBeChecked();
+      await page.screenshot({ path: testInfo.outputPath("paste-topup.png") });
+      await paste.getByRole("button", { name: "Add 2 items" }).tap();
+      await expect.poll(() => editorText(page)).toContain("- 9 Jumbo chicken sausages");
+      await fits(page);
+    });
+
+    test("the item sheet fixes everything on the line, batches and groups included", async (
+      { page, seedDoc, seedFolder, setExtension, storedMarkdown },
+      testInfo,
+    ) => {
+      const viewport = page.viewportSize()!;
+      const folder = await seedFolder("phone sheet food");
+      const kitchen = await seedDoc(
+        "phone sheet kitchen",
+        [
+          "# Kitchen",
+          "",
+          ":::pantry",
+          "### Fridge",
+          "- 2L Milk",
+          "- Eggs",
+          `- 2 Yogurt :bought[${localDay(-3)}]`,
+          `- 2 Yogurt :bought[${localDay()}]`,
+          `- Pasta sauce :opened[${localDay(-4)}] — from mum`,
+          "### Pantry",
+          "- Spices: Salt, BP, Cayenne powder",
+          "- 1 Lemons",
+          "- 900g Fusilli",
+          ":::",
+        ].join("\n"),
+        { folderId: folder },
+      );
+      await setExtension("vault.kitchen", true, { folderId: folder, currentKitchen: kitchen });
+      await openDoc(page, kitchen);
+      const pantry = page.locator(".vault-pantry");
+      const sheet = page.getByRole("dialog");
+      const open = async (name: RegExp) => {
+        const target = pantry.locator(".vault-pantry-sections").getByRole("button", { name }).first();
+        await target.evaluate((el) => el.scrollIntoView({ block: "center" }));
+        await target.tap();
+        await expect(sheet).toBeVisible();
+        await page.waitForTimeout(350);
+      };
+      const close = async () => {
+        await sheet.getByRole("button", { name: "Close" }).tap();
+        await expect(sheet).toHaveCount(0);
+      };
+      const fitsScreen = async () => {
+        const box = (await sheet.boundingBox())!;
+        expect(box.y).toBeGreaterThanOrEqual(-1);
+        expect(box.y + box.height).toBeLessThanOrEqual(page.viewportSize()!.height + 1);
+        const foot = await sheet.locator(".vault-kitchen-sheet-foot").boundingBox();
+        if (foot) expect(foot.y + foot.height).toBeLessThanOrEqual(page.viewportSize()!.height + 1);
+      };
+
+      // Rename by tapping the name; a note from its line.
+      await open(/^Lemons/);
+      await sheet.getByRole("button", { name: /^Lemons.*rename/ }).tap();
+      await sheet.getByRole("textbox", { name: "Name" }).fill("Lemon");
+      await sheet.getByRole("textbox", { name: "Name" }).press("Enter");
+      await expect.poll(() => editorText(page)).toContain("- 1 Lemon\n");
+      await expect(sheet.getByRole("heading", { name: /Lemon/ })).toBeVisible();
+      await sheet.getByRole("button", { name: /^Note/ }).tap();
+      await sheet.getByRole("textbox", { name: "Note" }).fill("from the market");
+      await sheet.getByRole("textbox", { name: "Note" }).press("Enter");
+      await expect.poll(() => editorText(page)).toContain("- 1 Lemon — from the market");
+      await close();
+
+      // The exact amount, a fraction of it, how it is counted.
+      await open(/^Milk/);
+      await sheet.getByRole("textbox", { name: "How much Milk" }).fill("1.5");
+      await sheet.getByRole("textbox", { name: "How much Milk" }).press("Enter");
+      await expect.poll(() => editorText(page)).toContain("- 1.5L Milk");
+      await sheet.getByRole("button", { name: "Used half" }).tap();
+      await expect.poll(() => editorText(page)).toContain("- 0.75L Milk");
+      await sheet.getByRole("combobox", { name: "Counted as" }).selectOption("level");
+      await expect.poll(() => editorText(page)).toContain("- Milk :level[full]");
+      await close();
+      await open(/^Eggs/);
+      await sheet.getByRole("combobox", { name: "Counted as" }).selectOption("count");
+      await expect.poll(() => editorText(page)).toContain("- 1 Eggs");
+      await close();
+
+      // Dates: each a line with a small picker; one "Dates" line for things that keep.
+      await open(/^Pasta sauce/);
+      await sheet.getByRole("button", { name: /^Best before/ }).tap();
+      await page.screenshot({ path: testInfo.outputPath("item-dates.png") });
+      await sheet.getByRole("group", { name: "Best before" }).getByRole("button", { name: "Today" }).tap();
+      await expect.poll(() => editorText(page)).toContain(`- Pasta sauce :opened[${localDay(-4)}] :exp[${localDay()}] — from mum`);
+      await fitsScreen();
+      await close();
+      await open(/^Fusilli/);
+      await expect(sheet.getByRole("button", { name: /^Dates/ })).toContainText("None needed");
+      await sheet.getByRole("button", { name: /^Dates/ }).tap();
+      await expect(sheet.getByRole("button", { name: /^Bought/ })).toBeVisible();
+      await close();
+
+      // Batches, each with its own stepper.
+      await open(/^Yogurt/);
+      await expect(sheet.getByRole("list", { name: "Batches" }).getByRole("listitem")).toHaveCount(2);
+      await sheet.getByRole("button", { name: "One more in batch 2" }).tap();
+      await expect.poll(() => editorText(page)).toContain(`- 3 Yogurt :bought[${localDay()}]`);
+      await page.screenshot({ path: testInfo.outputPath("item-batches.png") });
+      await fitsScreen();
+      await close();
+
+      // A group: members as chips with ×, a field to add one, Delete.
+      await open(/^Spices/);
+      await expect(sheet.getByRole("button", { name: "Delete" })).toBeVisible();
+      await sheet.getByRole("button", { name: "Remove BP" }).tap();
+      await expect.poll(() => editorText(page)).toContain("- Spices: Salt, Cayenne powder\n");
+      await sheet.getByRole("textbox", { name: "Add to Spices" }).fill("cumin");
+      await sheet.getByRole("textbox", { name: "Add to Spices" }).press("Enter");
+      await expect.poll(() => editorText(page)).toContain("- Spices: Salt, Cayenne powder, Cumin");
+      await page.screenshot({ path: testInfo.outputPath("item-group.png") });
+      await close();
+
+      // At 360 × 640 the tallest sheet still fits with its footer.
+      await page.setViewportSize({ width: 360, height: 640 });
+      await open(/^Pasta sauce/);
+      await fitsScreen();
+      await page.screenshot({ path: testInfo.outputPath("item-360.png") });
+      await close();
+      await page.setViewportSize(viewport);
+
+      // Read mode: the same edits go through the server.
+      await page.locator('button[title="Read mode"]').dispatchEvent("click");
+      await expect(pantry.locator(".vault-pantry-row").first()).toBeVisible();
+      await open(/^Fusilli/);
+      await sheet.getByRole("button", { name: /^Note/ }).tap();
+      await sheet.getByRole("textbox", { name: "Note" }).fill("the big bag");
+      await sheet.getByRole("textbox", { name: "Note" }).press("Enter");
+      await expect.poll(() => storedMarkdown(kitchen), { timeout: 15_000 }).toContain("- 900g Fusilli — the big bag");
+      await page.screenshot({ path: testInfo.outputPath("item-read.png") });
+    });
+
+    test("shopping: ticks written down, put away asks only when it must, amounts and the dashboard list", async (
+      { page, seedDoc, seedFolder, setExtension, storedMarkdown },
+      testInfo,
+    ) => {
+      await page.setViewportSize({ width: 360, height: 640 });
+      const folder = await seedFolder("phone shop food");
+      const markdown = readFileSync("extensions/kitchen/fixtures/real-pantry.md", "utf8");
+      const kitchen = await seedDoc("phone shop kitchen", `# Shop\n\n${markdown}`, { folderId: folder });
+      const food = await seedDoc("phone shop food page", "# Food\n\n:::shopping", { folderId: folder });
+      await setExtension("vault.kitchen", true, { folderId: folder, currentKitchen: kitchen });
+      await openDoc(page, kitchen);
+      const pantry = page.locator(".vault-pantry");
+      const dock = page.locator("[data-extension-dock]");
+      const sheet = page.getByRole("dialog");
+      await expect(pantry.locator(".vault-pantry-row").first()).toBeVisible();
+      await pantry.evaluate((el) => el.scrollIntoView({ block: "start" }));
+
+      // Never-stocked lines show under To buy, and move there on the first edit.
+      await dock.getByRole("button", { name: /Shopping list/ }).tap();
+      await expect(sheet.getByRole("list", { name: "Shopping list" }).getByRole("listitem")).toHaveCount(8);
+      await sheet.getByRole("button", { name: "Cucumber", exact: true }).tap();
+      await expect.poll(() => editorText(page)).toContain("- Cucumber :got");
+      const text = await editorText(page);
+      expect(text).toContain("### To buy\n- Ground beef (1 lb)\n- Ground beef (extra 1 lb for meat sauce)\n- Cucumber :got");
+      expect(text).not.toContain("Cucumber :out :buy");
+      await expect.poll(() => storedMarkdown(kitchen), { timeout: 15_000 }).toContain("- Cucumber :got");
+
+      // A tick survives a reload.
+      await page.reload();
+      await expect(pantry.locator(".vault-pantry-row").first()).toBeVisible();
+      await pantry.evaluate((el) => el.scrollIntoView({ block: "start" }));
+      await dock.getByRole("button", { name: /Shopping list/ }).tap();
+      await expect(sheet.getByRole("button", { name: "Cucumber", exact: true })).toHaveAttribute("aria-pressed", "true");
+
+      // The list is full screen, with the add field pinned at the bottom and Put away above it.
+      await page.waitForTimeout(350);
+      const box = (await sheet.boundingBox())!;
+      expect(box.height).toBeGreaterThanOrEqual(640 - 2);
+      const add = sheet.getByPlaceholder(/Add to the list/);
+      const addBox = (await add.boundingBox())!;
+      expect(addBox.y + addBox.height).toBeLessThanOrEqual(640);
+      await add.fill("2 lb chicken thighs");
+      await add.press("Enter");
+      await expect.poll(() => editorText(page)).toContain("- 2lb Chicken thighs");
+      await expect(sheet.getByRole("button", { name: "2 lb Chicken thighs", exact: true })).toBeVisible();
+
+      // Amounts and notes on To-buy lines.
+      await sheet.getByRole("button", { name: "More for Ground beef (1 lb)" }).tap();
+      await page.getByRole("menuitem", { name: "Change amount or note" }).tap();
+      await sheet.getByRole("textbox", { name: "Change Ground beef (1 lb)" }).fill("1 lb ground beef — for meat sauce");
+      await sheet.getByRole("textbox", { name: "Change Ground beef (1 lb)" }).press("Enter");
+      await expect.poll(() => editorText(page)).toContain("- 1lb Ground beef — for meat sauce");
+
+      // Put away: stock restocks, a new thing goes where its kind says, and asks only when nothing says.
+      await sheet.getByRole("button", { name: "Mayo", exact: true }).tap();
+      await sheet.getByRole("button", { name: "2 lb Chicken thighs", exact: true }).tap();
+      const put = sheet.locator(".vault-kitchen-sheet-foot").getByRole("button", { name: /Put away|Where/ });
+      await expect(put).toHaveText("Where does 1 go?");
+      await expect(put).toBeDisabled();
+      await page.screenshot({ path: testInfo.outputPath("shop-ask.png") });
+      await sheet.getByRole("group", { name: "Where Cucumber goes" }).getByRole("button", { name: "Fridge" }).tap();
+      await expect(put).toHaveText("Put away 3 items");
+      await put.tap();
+      await expect.poll(() => editorText(page)).toMatch(/### Fridge\n(- .*\n)*- Cucumber :bought\[/);
+      const after = await editorText(page);
+      expect(after).toContain(`- Mayo :level[full] :bought[${localDay()}]`);
+      expect(after).toMatch(/### Fridge\n(- .*\n)*- 2lb Chicken thighs :bought\[/);
+      expect(after).not.toContain(":got");
+      await expect(page.locator("[data-workspace-toast]")).toContainText("3 items put away · bought today");
+      await expect.poll(() => storedMarkdown(kitchen), { timeout: 15_000 }).toContain("- 2lb Chicken thighs :bought");
+
+      // The dashboard's :::shopping: the same list, tickable.
+      await openDoc(page, food);
+      const shopping = page.getByRole("region", { name: "Shopping" });
+      await expect(shopping.getByRole("button", { name: "Pasta", exact: true })).toBeVisible();
+      await shopping.getByRole("button", { name: "Pasta", exact: true }).tap();
+      await expect.poll(() => storedMarkdown(kitchen), { timeout: 15_000 }).toContain("- Pasta :got");
+      await expect(shopping).toContainText("Put away 1 in");
+      const wide = await shopping.evaluate((root) => {
+        const limit = root.getBoundingClientRect().right + 1;
+        return Array.from(root.querySelectorAll("*")).filter((el) => el.getBoundingClientRect().right > limit).length;
+      });
+      expect(wide).toBe(0);
+      await page.screenshot({ path: testInfo.outputPath("dashboard-shopping-360.png") });
+    });
   });
 });

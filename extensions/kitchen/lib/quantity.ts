@@ -189,6 +189,8 @@ function pluralUnit(unit: string, value: number): string {
 export function convert(value: number, from: string, to: string): number | null {
   const a = unitInfo(from);
   const b = unitInfo(to);
+  // A unit in itself is itself, counting words too: 1 can of 2 cans.
+  if (from.toLowerCase() === to.toLowerCase() || (a && b && a.canonical === b.canonical)) return value;
   if (!a || !b || a.dimension !== b.dimension || a.base === undefined || b.base === undefined) return null;
   return (value * a.base) / b.base;
 }

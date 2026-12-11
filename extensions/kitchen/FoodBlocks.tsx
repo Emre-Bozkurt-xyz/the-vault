@@ -12,7 +12,7 @@ import { madeSummary } from "./lib/cook";
 import type { Dashboard, DashboardRecipe, DashboardUseSoonItem } from "./lib/dashboard";
 import { freshnessLabel, KITCHEN_CHANGED } from "./lib/freshness";
 import { Ring } from "./Ring";
-import { WORDS } from "./ui/words";
+import { Button, Chip, Menu, Row, WORDS, type MenuItem } from "./ui";
 
 /*
  * The `Food` dashboard blocks (docs/32_KITCHEN_PLAN.md §5.7). Every block on
@@ -133,10 +133,6 @@ function Shell({ ctx, label, loaded, children }: { ctx: Ctx; label: string; load
   );
 }
 
-function plural(count: number, one: string, many = `${one}s`): string {
-  return `${count} ${count === 1 ? one : many}`;
-}
-
 function numberAttribute(value: string | undefined, fallback: number, max: number): number {
   const parsed = Number.parseInt(value ?? "", 10);
   return Number.isFinite(parsed) && parsed > 0 ? Math.min(parsed, max) : fallback;
@@ -207,43 +203,36 @@ export function KitchensBlock({ ctx }: BlockProps) {
             <ul className="vault-food-kitchens">
               {data.kitchens.map((kitchen) => {
                 const here = kitchen.id === data.current;
+                // Only what is not zero: a calm kitchen has just its name.
+                const facts = [
+                  kitchen.toBuy > 0 ? `${kitchen.toBuy} to buy` : "",
+                  kitchen.useSoon > 0 ? `${kitchen.useSoon} to use soon` : "",
+                ]
+                  .filter(Boolean)
+                  .join(" · ");
                 return (
-                  <li key={kitchen.id} className={cn("vault-food-kitchen", here && "vault-food-kitchen--here")}>
-                    <div className="vault-food-kitchen-top">
+                  <Row
+                    key={kitchen.id}
+                    className={cn("vault-food-kitchen", here && "vault-food-kitchen--here")}
+                    title={
                       <DocLink documentId={kitchen.documentId} className="vault-food-kitchen-name">
                         {kitchen.name}
                       </DocLink>
-                      {here ? (
-                        <span className="vault-pantry-here">
-                          <span className="vault-pantry-here-dot" aria-hidden="true" />
+                    }
+                    detail={facts || undefined}
+                    trailing={
+                      here ? (
+                        <span className="vault-food-here">
+                          <span className="vault-food-here-dot" aria-hidden="true" />
                           You&apos;re here
                         </span>
                       ) : (
-                        <button
-                          type="button"
-                          className="vault-food-chip"
-                          disabled={busy !== null}
-                          onClick={() => pick(kitchen.id)}
-                        >
+                        <Chip disabled={busy !== null} onClick={() => pick(kitchen.id)}>
                           I&apos;m here now
-                        </button>
-                      )}
-                    </div>
-                    <dl className="vault-food-counts">
-                      <div>
-                        <dt>items</dt>
-                        <dd>{kitchen.items}</dd>
-                      </div>
-                      <div className={cn(kitchen.useSoon > 0 && "vault-food-count--soon")}>
-                        <dt>use soon</dt>
-                        <dd>{kitchen.useSoon}</dd>
-                      </div>
-                      <div>
-                        <dt>to buy</dt>
-                        <dd>{kitchen.toBuy}</dd>
-                      </div>
-                    </dl>
-                  </li>
+                        </Chip>
+                      )
+                    }
+                  />
                 );
               })}
             </ul>
@@ -275,7 +264,8 @@ export function UseSoonBlock({ ctx, attributes }: BlockProps) {
   const loaded = useDashboard(ctx, null);
   const quick = useExtensionAction(ctx, "vault.kitchen.quickStock");
   const restore = useExtensionAction(ctx, "vault.kitchen.restoreKitchen");
-  const limit = numberAttribute(attributes.limit, 6, 50);
+  const limit = numberAttribute(attributes.limit, 3, 50);
+  const [expanded, setExpanded] = useState<ReadonlySet<string>>(new Set());
   const [pending, setPending] = useState<string | null>(null);
 
   const act = (kitchenId: string, item: DashboardUseSoonItem, action: "used" | "freeze" | "toss") => {
@@ -314,58 +304,67 @@ export function UseSoonBlock({ ctx, attributes }: BlockProps) {
             </p>
           ) : (
             data.useSoon.map((group) => {
-              const kitchen = data.kitchens.find((entry) => entry.id === group.kitchenId);
+              const open = expanded.has(group.kitchenId);
+              const shown = open ? group.items : group.items.slice(0, limit);
               const hidden = group.items.length - limit;
               return (
                 <div key={group.kitchenId} className="vault-food-group">
                   <p className="vault-food-eyebrow">{group.kitchen}</p>
                   <ul className="vault-food-soon">
-                    {group.items.slice(0, limit).map((item) => {
+                    {shown.map((item) => {
                       const busy = pending === `${group.kitchenId}:${item.ref.line}`;
+                      const menu: MenuItem[] = [
+                        ...(item.freezeTo
+                          ? [{ label: "Freeze", icon: <Snowflake aria-hidden="true" />, onSelect: () => act(group.kitchenId, item, "freeze") }]
+                          : []),
+                        { label: WORDS.tossed, icon: <Trash2 aria-hidden="true" />, onSelect: () => act(group.kitchenId, item, "toss") },
+                      ];
                       return (
-                        <li key={`${item.ref.line}:${item.ref.raw}`} className={cn("vault-food-soon-row", busy && "vault-food-busy")}>
-                          <Ring freshness={item.freshness} />
-                          <span className="vault-food-soon-name">
-                            {item.name}
-                            {item.location ? <span className="vault-food-muted"> · {item.location}</span> : null}
-                          </span>
-                          <span className={cn("vault-pantry-state", `vault-pantry-state--${item.freshness.state}`)}>
-                            {freshnessLabel(item.freshness)}
-                          </span>
-                          {group.canEdit ? (
-                            <span className="vault-food-soon-actions">
-                              <button type="button" disabled={busy} onClick={() => act(group.kitchenId, item, "used")}>
-                                {WORDS.usedUp}
-                              </button>
-                              {item.freezeTo ? (
-                                <button
-                                  type="button"
-                                  disabled={busy}
-                                  aria-label={`Freeze ${item.name}`}
-                                  title={`Move to ${item.freezeTo}`}
-                                  onClick={() => act(group.kitchenId, item, "freeze")}
-                                >
-                                  <Snowflake aria-hidden="true" />
-                                </button>
+                        <Row
+                          key={`${item.ref.line}:${item.ref.raw}`}
+                          className={cn("vault-food-soon-row", busy && "vault-food-busy")}
+                          leading={<Ring freshness={item.freshness} />}
+                          title={
+                            <>
+                              {item.name}
+                              {item.location ? <span className="vault-food-muted"> · {item.location}</span> : null}
+                            </>
+                          }
+                          trailing={
+                            <>
+                              <span className={cn("vault-food-state", `vault-food-state--${item.freshness.state}`)}>
+                                {freshnessLabel(item.freshness)}
+                              </span>
+                              {group.canEdit ? (
+                                <>
+                                  <Button className="vault-food-used" disabled={busy} onClick={() => act(group.kitchenId, item, "used")}>
+                                    {WORDS.usedUp}
+                                  </Button>
+                                  <Menu label={`More for ${item.name}`} items={menu} />
+                                </>
                               ) : null}
-                              <button
-                                type="button"
-                                disabled={busy}
-                                aria-label={`Toss ${item.name}`}
-                                onClick={() => act(group.kitchenId, item, "toss")}
-                              >
-                                <Trash2 aria-hidden="true" />
-                              </button>
-                            </span>
-                          ) : null}
-                        </li>
+                            </>
+                          }
+                        />
                       );
                     })}
                   </ul>
-                  {hidden > 0 && kitchen ? (
-                    <DocLink documentId={kitchen.documentId} className="vault-food-more">
-                      {plural(hidden, "more item")} in {group.kitchen}
-                    </DocLink>
+                  {hidden > 0 ? (
+                    <button
+                      type="button"
+                      className="vault-food-more"
+                      aria-expanded={open}
+                      onClick={() =>
+                        setExpanded((current) => {
+                          const next = new Set(current);
+                          if (next.has(group.kitchenId)) next.delete(group.kitchenId);
+                          else next.add(group.kitchenId);
+                          return next;
+                        })
+                      }
+                    >
+                      {open ? "Show fewer" : `${hidden} more`}
+                    </button>
                   ) : null}
                 </div>
               );
@@ -381,8 +380,37 @@ export function UseSoonBlock({ ctx, attributes }: BlockProps) {
 // ---------------------------------------------------------------------------
 // :::shopping
 
+/**
+ * Every kitchen's shopping list (docs/33_KITCHEN_POLISH_PLAN.md §4.6): the
+ * same lines as each pantry's list, one section per kitchen, tickable here
+ * (written to that pantry as `:got`), so one trip can cover both homes.
+ * Putting away happens in each pantry, where a new thing's place can be asked.
+ */
 export function ShoppingBlock({ ctx }: BlockProps) {
   const loaded = useDashboard(ctx, null);
+  const tick = useExtensionAction(ctx, "vault.kitchen.shopTick");
+  // Ticks show at once; the next snapshot replaces them.
+  const [ticks, setTicks] = useState<Record<string, boolean>>({});
+  const [pending, setPending] = useState<string | null>(null);
+
+  const toggle = (kitchenId: string, item: Dashboard["shopping"][number]["items"][number], got: boolean) => {
+    const key = `${kitchenId}:${item.ref.raw}`;
+    setTicks((value) => ({ ...value, [key]: got }));
+    setPending(key);
+    void tick({ kitchen: kitchenId, ref: item.ref, got }).then((outcome) => {
+      setPending(null);
+      if (!outcome.ok) {
+        setTicks((value) => {
+          const next = { ...value };
+          delete next[key];
+          return next;
+        });
+        showToast({ message: outcome.error, tone: "error" });
+      }
+      refreshDashboards();
+    });
+  };
+
   return (
     <Shell ctx={ctx} label="Shopping" loaded={loaded}>
       {(data) => (
@@ -392,23 +420,47 @@ export function ShoppingBlock({ ctx }: BlockProps) {
               <Check aria-hidden="true" /> Nothing on the shopping lists.
             </p>
           ) : (
-            data.shopping.map((list) => (
-              <div key={list.kitchenId} className="vault-food-group">
-                <DocLink documentId={list.documentId} className="vault-food-eyebrow vault-food-eyebrow-link">
-                  {list.kitchen}
-                </DocLink>
-                <ul className="vault-food-chips">
-                  {list.items.map((item) => (
-                    <li key={item.name} className="vault-food-buy">
-                      {item.name}
-                      {item.elsewhere.length ? (
-                        <span className="vault-food-hint"> · {item.elsewhere.join(", ")} has some</span>
-                      ) : null}
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            ))
+            data.shopping.map((list) => {
+              const gotOf = (item: (typeof list.items)[number]) => ticks[`${list.kitchenId}:${item.ref.raw}`] ?? item.got;
+              const inBasket = list.items.filter(gotOf).length;
+              return (
+                <div key={list.kitchenId} className="vault-food-group">
+                  <DocLink documentId={list.documentId} className="vault-food-eyebrow vault-food-eyebrow-link">
+                    {list.kitchen}
+                  </DocLink>
+                  <ul className="vault-food-shop" aria-label={`${list.kitchen} shopping list`}>
+                    {list.items.map((item) => {
+                      const got = gotOf(item);
+                      const key = `${list.kitchenId}:${item.ref.raw}`;
+                      const label = `${item.amount ? `${item.amount} ` : ""}${item.name}`;
+                      const detail = [item.note, item.elsewhere.length ? `${item.elsewhere.join(", ")} has some` : null].filter(Boolean).join(" · ");
+                      return (
+                        <Row
+                          key={key}
+                          className={cn("vault-food-shop-row", got && "is-got", pending === key && "vault-food-busy")}
+                          pressed={list.canEdit ? got : undefined}
+                          openLabel={label}
+                          onOpen={list.canEdit ? () => toggle(list.kitchenId, item, !got) : undefined}
+                          leading={<span className="vault-pantry-check">{got ? <Check aria-hidden="true" /> : null}</span>}
+                          title={
+                            <>
+                              {item.amount ? <span className="vault-food-shop-amount">{item.amount} </span> : null}
+                              {item.name}
+                            </>
+                          }
+                          detail={detail || null}
+                        />
+                      );
+                    })}
+                  </ul>
+                  {inBasket > 0 ? (
+                    <DocLink documentId={list.documentId} className="vault-food-more">
+                      Put away {inBasket} in {list.kitchen}
+                    </DocLink>
+                  ) : null}
+                </div>
+              );
+            })
           )}
         </section>
       )}
@@ -497,12 +549,13 @@ export function CookableBlock({ ctx, attributes }: BlockProps) {
                                     Uses {recipe.usesSoon.slice(0, 2).join(", ").toLowerCase()}
                                   </span>
                                 ) : null}
+                                {shown.length ? <span className="vault-food-needs">Needs </span> : null}
                                 {shown.map((name) => (
                                   <span key={name} className="vault-food-tag">
-                                    needs {name}
+                                    {name}
                                   </span>
                                 ))}
-                                {more > 0 ? <span className="vault-food-tag">+{more} more</span> : null}
+                                {more > 0 ? <span className="vault-food-tag">+{more}</span> : null}
                               </span>
                             ) : null}
                           </span>
@@ -567,36 +620,42 @@ export function RecipesBlock({ ctx, attributes }: BlockProps) {
               <ul className="vault-food-gallery">
                 {shown.map((recipe) => {
                   const full = recipe.needed > 0 && recipe.have === recipe.needed;
+                  // Two facts at most: what you have of it, then how long and how many, else how often it was made.
+                  const facts: ReactNode[] = [
+                    data.kitchen && recipe.needed > 0 ? (
+                      <span key="cover" className={cn("vault-food-cover", full && "vault-food-cover--full")}>
+                        {full ? `Everything at ${data.kitchen.name}` : `${recipe.have} of ${recipe.needed} at ${data.kitchen.name}`}
+                      </span>
+                    ) : null,
+                    recipe.time || recipe.serves ? (
+                      <span key="facts" className="vault-food-recipe-facts">
+                        {recipe.time ? (
+                          <span>
+                            <Clock aria-hidden="true" /> {recipe.time}
+                          </span>
+                        ) : null}
+                        {recipe.serves ? (
+                          <span>
+                            <Users aria-hidden="true" /> {recipe.serves}
+                          </span>
+                        ) : null}
+                      </span>
+                    ) : null,
+                    recipe.made > 0 ? (
+                      <span key="made" className="vault-food-muted">
+                        {madeLabel(recipe, data.today).replace(/ · last.*$/, "")}
+                      </span>
+                    ) : null,
+                  ]
+                    .filter(Boolean)
+                    .slice(0, 2);
                   return (
                     <li key={recipe.documentId}>
                       <DocLink documentId={recipe.documentId} className="vault-food-recipe">
-                        <span className={cn("vault-food-recipe-art", `vault-food-tint--${tintOf(recipe.title)}`)}>
-                          <RecipeImage recipe={recipe} className="vault-food-recipe-tile" initial={false} />
-                          <span className="vault-food-recipe-title">{recipe.title}</span>
-                        </span>
+                        <RecipeImage recipe={recipe} className="vault-food-recipe-tile" />
                         <span className="vault-food-recipe-meta">
-                          <span className="vault-food-muted">
-                            {[recipe.folder, madeLabel(recipe, data.today)].filter(Boolean).join(" · ")}
-                          </span>
-                          {recipe.time || recipe.serves ? (
-                            <span className="vault-food-recipe-facts">
-                              {recipe.time ? (
-                                <span>
-                                  <Clock aria-hidden="true" /> {recipe.time}
-                                </span>
-                              ) : null}
-                              {recipe.serves ? (
-                                <span>
-                                  <Users aria-hidden="true" /> {recipe.serves}
-                                </span>
-                              ) : null}
-                            </span>
-                          ) : null}
-                          {data.kitchen && recipe.needed > 0 ? (
-                            <span className={cn("vault-food-cover", full && "vault-food-cover--full")}>
-                              {full ? `Everything at ${data.kitchen.name}` : `${recipe.have} of ${recipe.needed} at ${data.kitchen.name}`}
-                            </span>
-                          ) : null}
+                          <span className="vault-food-recipe-title">{recipe.title}</span>
+                          {facts}
                         </span>
                       </DocLink>
                     </li>

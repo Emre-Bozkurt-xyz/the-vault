@@ -1,108 +1,97 @@
 "use client";
 
-import { Minus, Plus } from "lucide-react";
-
 import { cn } from "@/lib/utils";
 
 import { freshnessLabel, isUrgent } from "../lib/freshness";
 import { refOf, type PantryOp } from "../lib/ops";
-import type { PantryLevel } from "../lib/pantry";
+import { formatNumber } from "../lib/quantity";
 import { Ring } from "../Ring";
-import { amountText, dateLine, LEVEL_FILL, LEVEL_LABEL, totalCount, type PantryRowModel } from "./shared";
+import { Row, Stepper } from "../ui";
+import { WORDS, plural } from "../ui/words";
+import { amountText, dateLine, displayName, totalCount, type PantryRowModel } from "./shared";
 
-function LevelGauge({ level }: { level: PantryLevel }) {
-  const fill = LEVEL_FILL[level];
-  return (
-    <span className={cn("vault-pantry-gauge", level === "low" && "vault-pantry-gauge--low")} aria-hidden="true">
-      {[1, 2, 3].map((bar) => (
-        <span key={bar} className={cn("vault-pantry-gauge-bar", bar <= fill && "is-filled")} />
-      ))}
-    </span>
-  );
-}
-
-/** One item in a location: its ring, name, date line and amount control. */
+/**
+ * One thing in a place (docs/33_KITCHEN_POLISH_PLAN.md §4.3): one line by
+ * default. A ring only for a dated thing that goes off; on the right the
+ * amount as it is (a stepper for a count, words for a measure or a level,
+ * nothing for "have it"). A second line only for a freshness state worth
+ * knowing, a note, a group's members or several batches. The whole row opens
+ * the sheet; nothing on it removes anything in one tap but the stepper's
+ * last minus, which says so with Undo.
+ */
 export function PantryRow({
   row,
   today,
   editable,
+  ringColumn,
   onOpen,
   onOp,
 }: {
   row: PantryRowModel;
   today: string;
   editable: boolean;
+  /** Keep the ring's column (empty without one) so names line up with ringed rows. */
+  ringColumn: boolean;
   onOpen: () => void;
   onOp: (ops: PantryOp[], message?: string) => void;
 }) {
   const { first, batches, freshness } = row;
-  const label = freshnessLabel(freshness);
+  const name = displayName(first.name);
   const urgent = isUrgent(freshness.state);
-  const dates = dateLine(first, today, batches.length);
+  const ring = row.goesOff && freshness.state !== "none";
   const count = totalCount(batches);
   const newest = batches[batches.length - 1];
 
+  const detail: string[] = [];
+  if (first.members) detail.push(first.members.join(", "));
+  if (first.amount.kind === "count" && first.amount.size) detail.push(`${formatNumber(first.amount.size.value)} ${first.amount.size.unit} each`);
+  const dates = urgent || ring ? dateLine(first, today, 1) : "";
+  if (batches.length > 1) detail.push(plural(batches.length, "batch", "batches"));
+  if (first.note) detail.push(first.note);
+
+  const stateWords = urgent ? freshnessLabel(freshness) : "";
+  const showDates = urgent && (dates || stateWords);
+  const words = count === null ? amountText(first.amount) : editable ? "" : formatNumber(count);
+  const low = first.amount.kind === "level" && first.amount.level === "low";
+
   return (
-    <li className="vault-pantry-row">
-      <button type="button" className="vault-pantry-row-main" onClick={onOpen}>
-        <Ring freshness={freshness} />
-        <span className="vault-pantry-row-text">
-          <span className="vault-pantry-row-name">{first.name}</span>
-          <span className="vault-pantry-row-sub">
-            {first.members ? first.members.join(" · ") : dates || (freshness.state === "none" ? "no date" : "")}
-            {label ? (
+    <Row
+      className={cn("vault-pantry-row", urgent && "is-urgent")}
+      leading={ringColumn ? <span className="vault-pantry-ring-slot">{ring ? <Ring freshness={freshness} /> : null}</span> : null}
+      title={name}
+      openLabel={words ? `${name}: ${words}` : name}
+      onOpen={onOpen}
+      detail={
+        showDates || detail.length ? (
+          <>
+            {showDates ? (
               <>
-                {dates ? " · " : ""}
-                <span className={cn(urgent && "vault-pantry-state", urgent && `vault-pantry-state--${freshness.state}`)}>{label}</span>
+                {dates ? `${dates} · ` : ""}
+                <span className={cn("vault-pantry-state", `vault-pantry-state--${freshness.state}`)}>{stateWords}</span>
+                {detail.length ? " · " : ""}
               </>
             ) : null}
-            {first.note ? ` · ${first.note}` : ""}
-          </span>
-        </span>
-      </button>
-      {first.amount.kind === "count" && count !== null ? (
-        editable ? (
-          <span className="vault-pantry-stepper">
-            <button
-              type="button"
-              aria-label={`One less ${first.name}`}
-              onClick={() =>
-                onOp(
-                  [{ op: "use", ref: refOf(first) }],
-                  first.amount.kind === "count" && first.amount.count <= 1 && batches.length === 1 ? `${first.name} used up` : undefined,
-                )
-              }
-            >
-              <Minus aria-hidden="true" />
-            </button>
-            <span className="vault-pantry-stepper-value">{count}</span>
-            <button type="button" aria-label={`One more ${first.name}`} onClick={() => onOp([{ op: "more", ref: refOf(newest) }])}>
-              <Plus aria-hidden="true" />
-            </button>
-          </span>
-        ) : (
-          <span className="vault-pantry-amount">{count}</span>
-        )
-      ) : first.amount.kind === "level" ? (
-        <button
-          type="button"
-          className="vault-pantry-level"
-          disabled={!editable}
-          aria-label={`${first.name}: ${LEVEL_LABEL[first.amount.level]}${editable ? (first.amount.level === "low" ? ", tap to open" : ", tap for less") : ""}`}
-          onClick={() => (first.amount.kind === "level" && first.amount.level === "low" ? onOpen() : onOp([{ op: "use", ref: refOf(first) }]))}
-        >
-          <LevelGauge level={first.amount.level} />
-          <span>{LEVEL_LABEL[first.amount.level]}</span>
-        </button>
-      ) : first.amount.kind === "measure" ? (
-        <button type="button" className="vault-pantry-amount vault-pantry-amount--button" onClick={onOpen}>
-          {amountText(first.amount)}
-        </button>
-      ) : (
-        <button type="button" className="vault-pantry-amount vault-pantry-amount--button vault-pantry-amount--quiet" onClick={onOpen}>
-          Have
-        </button>
-      )}
-    </li>
+            {detail.join(" · ")}
+          </>
+        ) : null
+      }
+      meta={words ? <span className={cn("vault-pantry-amount", low && "is-low")}>{words}</span> : null}
+      trailing={
+        editable && count !== null ? (
+          <Stepper
+            className="vault-pantry-stepper"
+            value={formatNumber(count)}
+            name={name}
+            onLess={() =>
+              onOp(
+                [{ op: "use", ref: refOf(first) }],
+                first.amount.kind === "count" && first.amount.count <= 1 ? `${name} ${WORDS.usedUp.toLowerCase()}` : undefined,
+              )
+            }
+            onMore={() => onOp([{ op: "more", ref: refOf(newest) }])}
+          />
+        ) : null
+      }
+    />
   );
 }

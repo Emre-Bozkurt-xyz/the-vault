@@ -3,15 +3,18 @@
  * (`docs/33_KITCHEN_POLISH_PLAN.md` §4.2: one file per piece).
  */
 import type { Freshness, ShelfLifeRule } from "../lib/freshness";
-import type { PantryItem, PantryLevel } from "../lib/pantry";
+import { amountWords, type PantryItem, type PantryLevel } from "../lib/pantry";
 import { dayWords, plural } from "../ui/words";
 
 export type OtherKitchen = { id: string; name: string; canEdit: boolean; items: string[] };
 
 /** What `vault.kitchen.widgetContext` returns for one pantry. */
 export type WidgetContext = {
-  /** This pantry as a kitchen; `canEdit` is the server's word, for Read mode. */
-  self: { id: string; name: string; canEdit: boolean } | null;
+  /**
+   * This pantry as a kitchen; `canEdit` is the server's word, for Read mode;
+   * `title` is its document's, so a name that only repeats it is not shown.
+   */
+  self: { id: string; name: string; canEdit: boolean; title?: string | null } | null;
   current: string | null;
   kitchens: OtherKitchen[];
   /** The user's shelf-life overrides from the rules note. */
@@ -25,10 +28,11 @@ export type PantryRowModel = {
   /** The batch an action applies to: the oldest. */
   first: PantryItem;
   freshness: Freshness;
+  /** Whether its dates matter (`goesOff`): only then a ring and a dated line. */
+  goesOff: boolean;
 };
 
 export const LEVEL_LABEL: Record<PantryLevel, string> = { full: "Full", half: "Half", low: "Low" };
-export const LEVEL_FILL: Record<PantryLevel, number> = { full: 3, half: 2, low: 1 };
 
 /** The row's date line: "opened 3 days ago · best before 21 Nov · 2 batches". */
 export function dateLine(item: PantryItem, today: string, batches: number): string {
@@ -46,19 +50,19 @@ export function dateLine(item: PantryItem, today: string, batches: number): stri
 /** The total of a row's batches when they are all counts, else null. */
 export function totalCount(batches: PantryItem[]): number | null {
   if (!batches.every((batch) => batch.amount.kind === "count")) return null;
-  return batches.reduce((sum, batch) => sum + (batch.amount.kind === "count" ? batch.amount.count : 0), 0);
+  const total = batches.reduce((sum, batch) => sum + (batch.amount.kind === "count" ? batch.amount.count : 0), 0);
+  return Math.round(total * 1000) / 1000;
 }
 
 /** An amount as it reads on a row: "12", "6 × 330 ml", "2 L", "Low". */
-export function amountText(amount: PantryItem["amount"]): string {
-  switch (amount.kind) {
-    case "count":
-      return amount.size ? `${amount.count} × ${amount.size.value} ${amount.size.unit}` : String(amount.count);
-    case "measure":
-      return `${amount.value} ${amount.unit}`;
-    case "level":
-      return LEVEL_LABEL[amount.level];
-    case "none":
-      return "";
-  }
+export const amountText = amountWords;
+
+/** "garlic" → "Garlic": names read the same however they were typed. */
+export function displayName(name: string): string {
+  return name ? name.charAt(0).toUpperCase() + name.slice(1) : name;
+}
+
+/** Whether an item has any date at all. */
+export function isDated(item: PantryItem): boolean {
+  return Object.keys(item.dates).length > 0;
 }

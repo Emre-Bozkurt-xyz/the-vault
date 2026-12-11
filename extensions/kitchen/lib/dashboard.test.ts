@@ -119,10 +119,39 @@ describe("buildDashboard", () => {
   });
 
   it("lists shopping per kitchen with where else it is", () => {
-    expect(dashboard("home").shopping).toEqual([
-      { kitchenId: "away", kitchen: "Away", documentId: "away", items: [{ name: "Flour", elsewhere: [] }] },
-      { kitchenId: "home", kitchen: "Home", documentId: "home", items: [{ name: "Butter", elsewhere: ["Away"] }] },
+    const shopping = dashboard("home").shopping.map(({ kitchen, canEdit, items }) => ({
+      kitchen,
+      canEdit,
+      items: items.map(({ name, elsewhere, toBuy, got }) => ({ name, elsewhere, toBuy, got })),
+    }));
+    expect(shopping).toEqual([
+      { kitchen: "Away", canEdit: false, items: [{ name: "Flour", elsewhere: [], toBuy: false, got: false }] },
+      { kitchen: "Home", canEdit: true, items: [{ name: "Butter", elsewhere: ["Away"], toBuy: false, got: false }] },
     ]);
+  });
+
+  it("lists To-buy lines with their amounts and ticks, and never counts them as stock", () => {
+    const kitchens = kitchensIn([
+      { documentId: "t", title: "Trip", path: "Food/Trip", canEdit: true, markdown: ":::pantry\n### Fridge\n- Milk\n### To buy\n- 2lb Ground beef — for sauce\n- Cucumber :got\n:::" },
+    ]);
+    const data = buildDashboard({
+      kitchens,
+      recipes: [],
+      sources: new Map(),
+      rules: parseRules(null),
+      shelfLife: [],
+      today,
+      current: null,
+      kitchenRef: null,
+      isFreezer: () => false,
+      imageUrl: () => "",
+    });
+    expect(data.kitchens[0]).toMatchObject({ items: 1, toBuy: 1 });
+    expect(data.shopping[0].items.map(({ name, amount, note, toBuy, got }) => ({ name, amount, note, toBuy, got }))).toEqual([
+      { name: "Ground beef", amount: "2 lb", note: "for sauce", toBuy: true, got: false },
+      { name: "Cucumber", amount: "", note: null, toBuy: true, got: true },
+    ]);
+    expect(data.shopping[0].items[1].ref.raw).toBe("- Cucumber :got");
   });
 
   it("ranks recipes for the current kitchen, one entry per document", () => {

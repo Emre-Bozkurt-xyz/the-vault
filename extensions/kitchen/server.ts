@@ -8,13 +8,13 @@ import { defineServer, type ExtensionAgentActionContext } from "@/lib/extension-
 import { expiryEvents } from "./lib/agenda";
 import { updateBlockAttributes, updateBlockBody } from "./lib/blocks";
 import { cookPlan, leftoverName } from "./lib/cook";
-import { buildDashboard } from "./lib/dashboard";
+import { buildDashboard, NEW_DASHBOARD } from "./lib/dashboard";
 import { storageOf, type Freshness } from "./lib/freshness";
 import { ideasFor } from "./lib/ideas";
 import { recipeFolder, recipeMarkdown, type RecipeDraft } from "./lib/save-recipe";
 import { elsewhere, kitchensIn, resolveKitchen, stockOf, useSoonOf, type Kitchen, type StockEntry } from "./lib/kitchens";
 import { applyPantryOp, draftForOtherKitchen, findItem, refOf, type PantryOp } from "./lib/ops";
-import { groupBatches, normalizeName, parseItemLine, type PantryAmount, type PantryItem } from "./lib/pantry";
+import { amountWords, groupBatches, normalizeName, parseItemLine, type PantryAmount, type PantryItem } from "./lib/pantry";
 import { parseQuickAdd } from "./lib/quick-add";
 import { coverageOf, rankRecipes, recipesIn, type Recipe } from "./lib/recipes";
 import { cardIndexOf, stepsForCard } from "./lib/steps";
@@ -121,9 +121,8 @@ function requireKitchen(kitchens: Kitchen[], ref: string | undefined, current: s
 function amountText(amount: PantryAmount): string | null {
   switch (amount.kind) {
     case "count":
-      return amount.size ? `${amount.count} × ${amount.size.value} ${amount.size.unit}` : String(amount.count);
     case "measure":
-      return `${amount.value} ${amount.unit}`;
+      return amountWords(amount);
     case "level":
       return amount.level;
     case "none":
@@ -139,6 +138,7 @@ function describeEntry({ item, freshness }: StockEntry) {
     amount: amountText(item.amount),
     out: item.out,
     onShoppingList: item.buy,
+    ...(item.buy && item.got ? { ticked: true } : {}),
     dates: item.dates,
     freshness: describeFreshness(freshness),
     note: item.note ?? undefined,
@@ -222,13 +222,24 @@ const pantryOpSchema = z.discriminatedUnion("op", [
   z.object({ op: z.literal("more"), ref: refSchema, by: z.number().positive().max(100000).optional() }),
   z.object({ op: z.literal("setAmount"), ref: refSchema, amount: amountSchema }),
   z.object({ op: z.literal("out"), ref: refSchema, buy: z.boolean().optional() }),
-  z.object({ op: z.literal("restock"), ref: refSchema, today: day, bought: day.optional() }),
+  z.object({ op: z.literal("restock"), ref: refSchema, today: day, bought: day.optional(), amount: amountSchema.optional() }),
   z.object({ op: z.literal("setBuy"), ref: refSchema, buy: z.boolean() }),
   z.object({ op: z.literal("setDates"), ref: refSchema, dates: datesSchema }),
   z.object({ op: z.literal("move"), ref: refSchema, location: name, today: day }),
   z.object({ op: z.literal("rename"), ref: refSchema, name, note: z.string().max(500).nullable().optional() }),
+  z.object({ op: z.literal("setNote"), ref: refSchema, note: z.string().max(500).nullable() }),
+  z.object({ op: z.literal("setMembers"), ref: refSchema, members: z.array(name).max(60) }),
   z.object({ op: z.literal("remove"), ref: refSchema }),
   z.object({ op: z.literal("list"), names: z.array(name).min(1).max(60) }),
+  z.object({ op: z.literal("got"), ref: refSchema, got: z.boolean() }),
+  z.object({ op: z.literal("editBuy"), ref: refSchema, text: z.string().trim().min(1).max(300) }),
+  z.object({
+    op: z.literal("putAway"),
+    today: day,
+    bought: day.optional(),
+    places: z.record(z.string().max(200), name).optional(),
+  }),
+  z.object({ op: z.literal("migrate") }),
 ]);
 
 type CookChange = { ref: { line: number; raw: string }; set: PantryAmount | null };
@@ -325,7 +336,7 @@ const changeSchema = z.object({
   action: z
     .enum(["add", "use", "set", "out", "toss", "open", "restock", "move", "buy", "unbuy", "remove"])
     .describe(
-      "add: new stock (restocks an item that is out); use: one less, or `by` less; set: replace the amount; out/toss: none left (toss = thrown away); open: mark opened today; restock: back in stock; move: to `location` or `toKitchen`; buy/unbuy: shopping list; remove: delete the line.",
+      "add: new stock (restocks an item that is out, or puts away one from the To buy list); use: one less, or `by` less; set: replace the amount; out/toss: none left (toss = thrown away); open: mark opened today; restock: back in stock; move: to `location` or `toKitchen`; buy/unbuy: shopping list (buy for something not in the kitchen adds it to To buy, with `amount`; unbuy takes a To-buy line off); remove: delete the line.",
     ),
   amount: z.string().trim().max(40).optional().describe('For add/set/restock: "12", "900g", "2x400g", "half", "low".'),
   by: z.number().positive().max(100000).optional().describe("For use: how much, in the item's own unit."),
@@ -348,13 +359,17 @@ function opFor(kitchen: Kitchen, change: Change, today: string): PantryOp | stri
     if (!entry) return `Could not read "${change.item}".`;
     const outItem = findByName(kitchen, entry.draft.name, true);
     if (outItem?.out && !change.location) {
-      return { op: "restock", ref: refOf(outItem), today, bought: change.bought };
+      // A To-buy line is put away; a line that ran out is back, with the amount given.
+      const amount = entry.draft.amount.kind !== "none" ? { amount: entry.draft.amount } : {};
+      return { op: "restock", ref: refOf(outItem), today, bought: change.bought, ...amount };
     }
     const dates = { ...entry.draft.dates, ...(change.bought ? { bought: change.bought } : {}), ...(change.exp ? { exp: change.exp } : {}) };
     return { op: "add", location: change.location ?? entry.location, drafts: [{ ...entry.draft, dates }] };
   }
 
   const item = findByName(kitchen, change.item, change.action === "restock" || change.action === "unbuy");
+  // Something the kitchen has never had goes under To buy.
+  if (!item && change.action === "buy") return { op: "list", names: [[change.amount, change.item].filter(Boolean).join(" ")] };
   if (!item) return `${kitchen.name} has no "${change.item}".`;
   const ref = refOf(item);
 
@@ -401,6 +416,31 @@ async function moveAcross(
   return `Moved ${item.name} from ${from.name} to ${to.name}.`;
 }
 
+/** The dashboard blocks, anywhere in a document: it already is a Food page. */
+const DASHBOARD_BLOCK = /^\s*:::\s*(?:kitchens|use-soon|shopping|cookable|recipes)\b/im;
+const hasDashboard = (markdown: string): boolean => DASHBOARD_BLOCK.test(markdown);
+
+/** The dashboard under whatever the document says already; never over it. */
+function withDashboard(markdown: string): string {
+  const text = markdown.replace(/\s+$/, "");
+  return `${text ? `${text}\n\n` : ""}${NEW_DASHBOARD}\n`;
+}
+
+/**
+ * The food folder's hub: the document directly in it titled like the folder
+ * ("Food/Food"). `name` is the folder's own name, from where its documents
+ * sit, else "Food". Null when no food folder is set.
+ */
+async function foodHub(context: ExtensionAgentActionContext) {
+  const list = context.documents?.listWithMarkdown;
+  const folderId = settingsOf(context).folderId;
+  if (!list || !folderId) return null;
+  const direct = await list({ folder: folderId, recursive: false });
+  const name = direct.find((document) => document.folderPath)?.folderPath?.split("/").filter(Boolean).pop() ?? "Food";
+  const hub = direct.find((document) => normalizeName(document.title) === normalizeName(name)) ?? null;
+  return { name, hub };
+}
+
 export default defineServer(manifest, {
   async loadWorkspaceAgendaEvents({ from, to, settings, documents }) {
     const parsed = kitchenSettingsSchema.safeParse(settings);
@@ -435,7 +475,8 @@ export default defineServer(manifest, {
             locations: kitchen.pantry.locations.map((location) => location.name),
             items: stock.filter((entry) => !entry.item.out).length,
             useSoon: useSoonOf(stock).length,
-            toBuy: kitchen.pantry.items.filter((item) => item.buy).length,
+            // Stock lines to buy and the To buy section, not yet ticked.
+            toBuy: kitchen.pantry.items.filter((item) => item.buy && !item.got).length,
           };
         });
         return { data: { kitchens: data }, message: `${data.length} kitchen(s).` };
@@ -462,7 +503,9 @@ export default defineServer(manifest, {
         const kitchens = kitchensIn(documents);
         const kitchen = requireKitchen(kitchens, args.kitchen, settingsOf(context).currentKitchen);
         const location = args.location ? normalizeName(args.location) : null;
+        // To-buy lines are the shopping list, never stock (shoppingList has them).
         const items = stockOf(kitchen, today, rulesIn(documents).shelfLife)
+          .filter((entry) => !entry.item.toBuy)
           .filter((entry) => args.includeOut || !entry.item.out)
           .filter((entry) => !location || normalizeName(entry.item.location ?? "") === location)
           .map(describeEntry);
@@ -497,7 +540,7 @@ export default defineServer(manifest, {
       id: "vault.kitchen.shoppingList",
       title: "Get a shopping list",
       description:
-        "Items on a kitchen's shopping list, each with any other kitchen that already has it (so it is not bought twice).",
+        "Items on a kitchen's shopping list: stock running low or out (`restock`, with its location) and things to buy that are not stock (the pantry's To buy section, with an amount and a note). `ticked` means already in the basket, not yet put away. Each comes with any other kitchen that already has it (so it is not bought twice).",
       scope: "workspace",
       mutates: false,
       permissions: ["document:read"],
@@ -512,11 +555,16 @@ export default defineServer(manifest, {
             .filter((item) => item.buy)
             .map((item) => ({
               name: item.name,
-              location: item.location,
+              kind: item.toBuy ? "new" : "restock",
+              location: item.toBuy ? null : item.location,
+              amount: item.toBuy ? amountText(item.amount) : null,
+              note: item.toBuy ? item.note : null,
+              ticked: item.got,
               elsewhere: elsewhere(kitchens, kitchen.id, item.name).map((entry) => entry.kitchen.name),
             })),
         }));
-        return { data: { kitchens: data } };
+        const total = data.reduce((sum, entry) => sum + entry.items.length, 0);
+        return { data: { kitchens: data }, message: `${total} item(s) on the list.` };
       },
     },
     {
@@ -742,22 +790,41 @@ export default defineServer(manifest, {
       id: "vault.kitchen.addToShoppingList",
       title: "Add to a shopping list",
       description:
-        "Puts items on a kitchen's shopping list by name. Items the kitchen already has a line for are marked to buy; new names get a line of their own, marked out and to buy.",
+        "Puts items on a kitchen's shopping list by name, each with an optional amount (\"2 lb\") and note. Items the kitchen already has a line for are marked to buy; anything else goes under the pantry's To buy heading. Items already on the list are left alone.",
       scope: "workspace",
       mutates: true,
       permissions: ["document:read", "document:write"],
       input: z.object({
         kitchen: kitchenInput,
-        items: z.array(z.string().trim().min(1).max(200)).min(1).max(60),
+        items: z
+          .array(
+            z.union([
+              z.string().trim().min(1).max(200),
+              z.object({
+                name: z.string().trim().min(1).max(200),
+                amount: z.string().trim().max(40).optional().describe('How much to buy: "2 lb", "12", "500g".'),
+                note: z.string().trim().max(200).optional(),
+              }),
+            ]),
+          )
+          .min(1)
+          .max(60)
+          .describe('Names ("cucumber"), or { name, amount, note } to say how much.'),
       }),
       async handler(input, context) {
-        const args = input as { kitchen?: string; items: string[] };
+        const args = input as { kitchen?: string; items: Array<string | { name: string; amount?: string; note?: string }> };
         const kitchens = await loadKitchens(context);
         const kitchen = requireKitchen(kitchens, args.kitchen, settingsOf(context).currentKitchen);
-        const changed = await writeKitchen(context, kitchen, (body) => applyPantryOp(body, { op: "list", names: args.items }));
+        // One line of text each, read the way the list reads: "2 lb Ground beef — for sauce".
+        const names = args.items.map((entry) =>
+          typeof entry === "string"
+            ? entry
+            : `${entry.amount ? `${entry.amount} ` : ""}${entry.name.replace(/\s+(?:—|--)\s+/g, " ")}${entry.note ? ` — ${entry.note}` : ""}`,
+        );
+        const changed = await writeKitchen(context, kitchen, (body) => applyPantryOp(body, { op: "list", names }));
         return {
-          data: { kitchen: kitchen.name, items: args.items },
-          message: changed ? `Added ${args.items.length} item(s) to ${kitchen.name}'s list.` : `Already on ${kitchen.name}'s list.`,
+          data: { kitchen: kitchen.name, items: names },
+          message: changed ? `Added ${names.length} item(s) to ${kitchen.name}'s list.` : `Already on ${kitchen.name}'s list.`,
         };
       },
     },
@@ -960,7 +1027,10 @@ export default defineServer(manifest, {
         const others = kitchens.filter((kitchen) => kitchen.id !== self?.id);
         return {
           data: {
-            self: self ? { id: self.id, name: self.name, canEdit: self.canEdit } : null,
+            // `title`: the pantry hides its name when it only repeats the document's title.
+            self: self
+              ? { id: self.id, name: self.name, canEdit: self.canEdit, title: documents.find((entry) => entry.documentId === self.documentId)?.title ?? null }
+              : null,
             current: current?.id ?? null,
             shelfLife: rulesIn(documents).shelfLife,
             kitchens: others.map((kitchen) => ({
@@ -1010,6 +1080,47 @@ export default defineServer(manifest, {
       },
     },
     {
+      id: "vault.kitchen.foodPageStatus",
+      title: "Food page status",
+      description: "Whether to offer \"Set up the Food page\": a food folder is set and its hub document has no dashboard yet.",
+      scope: "workspace",
+      mutates: false,
+      agent: false,
+      permissions: ["document:read"],
+      input: z.object({}),
+      async handler(_input, context) {
+        const found = await foodHub(context);
+        const offer = Boolean(found && (!found.hub || (found.hub.canEdit && !hasDashboard(found.hub.markdown))));
+        return { data: { offer, title: found?.name ?? null } };
+      },
+    },
+    {
+      id: "vault.kitchen.setUpFoodPage",
+      title: "Set up the Food page",
+      description:
+        "Puts the Food dashboard in the food folder's hub document (the one titled like the folder), creating it when there is none. Existing text stays: the dashboard is added under it.",
+      scope: "workspace",
+      mutates: true,
+      agent: false,
+      permissions: ["document:read", "document:write"],
+      input: z.object({}),
+      async handler(_input, context) {
+        const access = context.documents;
+        if (!access?.update || !access.create) throw new Error("Document write access is required.");
+        const found = await foodHub(context);
+        const folderId = settingsOf(context).folderId;
+        if (!found || !folderId) throw new Error("Choose your Food folder in the Kitchen settings first.");
+        if (found.hub) {
+          if (!found.hub.canEdit) throw new Error(`You cannot edit ${found.hub.title}.`);
+          if (hasDashboard(found.hub.markdown)) return { data: { documentId: found.hub.documentId, title: found.hub.title }, message: "The Food page is already set up." };
+          await access.update(found.hub.documentId, (markdown) => withDashboard(markdown));
+          return { data: { documentId: found.hub.documentId, title: found.hub.title }, message: `Added the dashboard to ${found.hub.title}.` };
+        }
+        const created = await access.create({ title: found.name, markdown: withDashboard(`# ${found.name}`), folderIds: [folderId] });
+        return { data: { documentId: created.documentId, title: created.title }, message: `Created ${created.title} with the dashboard.` };
+      },
+    },
+    {
       id: "vault.kitchen.quickStock",
       title: "Use, freeze or toss an item",
       description: "The dashboard's use-soon buttons: one item in one kitchen is used up, frozen or tossed. Returns the pantry before and after, for Undo.",
@@ -1047,6 +1158,47 @@ export default defineServer(manifest, {
         const tossed = changed && args.action === "toss" ? { day: args.today, name: item.name, kitchen: kitchen.name } : null;
         if (tossed) await recordWaste(context, [tossed]);
         return { data: changed ? { kitchen: kitchen.id, before, after, tossed } : null, message: changed ? message : "No change" };
+      },
+    },
+    {
+      id: "vault.kitchen.shopTick",
+      title: "Tick a shopping-list line",
+      description: "The dashboard's shopping list: ticks or unticks one line (`:got`) in one kitchen, written to its pantry.",
+      scope: "workspace",
+      mutates: true,
+      agent: false,
+      permissions: ["document:read", "document:write"],
+      input: z.object({ kitchen: z.string().min(1).max(200), ref: refSchema, got: z.boolean() }),
+      async handler(input, context) {
+        const args = input as { kitchen: string; ref: { line: number; raw: string }; got: boolean };
+        const kitchens = await loadKitchens(context);
+        const kitchen = requireKitchen(kitchens, args.kitchen, null);
+        const item = findItem(kitchen.pantry.lines.join("\n"), args.ref);
+        if (!item || !item.buy) throw new Error("That item has changed; refresh and try again.");
+        // writeKitchen checks the user may edit this kitchen.
+        const changed = await writeKitchen(context, kitchen, (body) => applyPantryOp(body, { op: "got", ref: args.ref, got: args.got }));
+        return { data: { changed }, message: changed ? (args.got ? `${item.name} ticked` : `${item.name} unticked`) : "No change" };
+      },
+    },
+    {
+      id: "vault.kitchen.dismissUndated",
+      title: "Not sure when these came in",
+      description:
+        "For the pantry's date triage: remembers, in the user's own Kitchen settings, the undated things they could not date, so the \"no date\" link stays away until something new arrives undated.",
+      scope: "workspace",
+      mutates: true,
+      agent: false,
+      permissions: ["document:read"],
+      input: z.object({ kitchen: z.string().min(1).max(200), names: z.array(z.string().trim().min(1).max(200)).max(300) }),
+      async handler(input, context) {
+        const args = input as { kitchen: string; names: string[] };
+        const kitchens = await loadKitchens(context);
+        const kitchen = requireKitchen(kitchens, args.kitchen, null);
+        if (!context.updateSettings) throw new Error("Settings cannot be changed here.");
+        const seen = settingsOf(context).undatedSeen;
+        const names = [...new Set([...(seen[kitchen.id] ?? []), ...args.names.map(normalizeName)])].slice(-300);
+        await context.updateSettings({ undatedSeen: { ...seen, [kitchen.id]: names } });
+        return { data: { kitchen: kitchen.id, names }, message: "Noted" };
       },
     },
     {

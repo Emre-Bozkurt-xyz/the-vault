@@ -164,165 +164,124 @@
     gap: 0.35rem;
   }
 
-  /* :::kitchens */
+  /* :::kitchens: one compact row per kitchen. */
 
   .vault-food-kitchens {
-    display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(min(100%, 16rem), 1fr));
-    gap: 0.75rem;
-  }
-
-  .vault-food-kitchen {
-    position: relative;
     display: flex;
     flex-direction: column;
-    gap: 0.9rem;
-    padding: 1rem 1.1rem;
     border: 1px solid color-mix(in oklab, var(--border) 85%, transparent);
-    border-radius: 0.9rem;
+    border-radius: 0.85rem;
     background: var(--card);
     color: var(--card-foreground);
-    transition: border-color 120ms ease;
   }
 
-  .vault-food-kitchen:hover,
-  .vault-food-kitchen--here {
-    border-color: color-mix(in oklab, var(--foreground) 22%, var(--border));
+  /* The whole row opens the kitchen; its button stays above the link. */
+  .vault-food-kitchens .vault-food-kitchen {
+    position: relative;
+    padding: 0 0.6rem 0 0.9rem;
   }
 
-  .vault-food-kitchen-top {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 0.6rem;
-    /* The same height with the button or the badge, so counts line up. */
-    min-height: 2.25rem;
+  .vault-food-kitchens .vault-food-kitchen + .vault-food-kitchen {
+    border-top: 1px solid color-mix(in oklab, var(--border) 55%, transparent);
+  }
+
+  .vault-food-kitchens .vault-food-kitchen:hover {
+    background: color-mix(in oklab, var(--muted) 45%, transparent);
   }
 
   .vault-food a.vault-food-kitchen-name {
-    min-width: 0;
-    overflow: hidden;
-    font-family: var(--font-heading);
-    font-size: 1.65rem;
-    line-height: 1.05;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    font-weight: 600;
   }
 
-  /* The whole card opens the kitchen; the button stays above the link. */
   .vault-food a.vault-food-kitchen-name::after {
     content: "";
     position: absolute;
     inset: 0;
-    border-radius: inherit;
   }
 
-  .vault-food-kitchen-top .vault-food-chip,
-  .vault-food-kitchen-top .vault-pantry-here {
+  .vault-food-kitchens .vault-kitchen-row-trailing {
     position: relative;
     z-index: 1;
-    flex: none;
   }
 
-  .vault-food-counts {
-    display: flex;
-    gap: 1.5rem;
-    margin: 0;
-  }
-
-  .vault-food-counts div {
-    display: flex;
-    flex-direction: column-reverse;
-  }
-
-  .vault-food-counts dt {
-    color: var(--muted-foreground);
+  .vault-food-here {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4rem;
+    padding: 0.3rem 0.65rem;
+    border-radius: 999px;
+    background: var(--muted);
     font-size: 0.75rem;
   }
 
-  .vault-food-counts dd {
-    margin: 0;
-    font-size: 1.5rem;
-    font-weight: 600;
-    font-variant-numeric: tabular-nums;
-    line-height: 1.1;
+  .vault-food-here-dot {
+    width: 0.45rem;
+    height: 0.45rem;
+    border-radius: 50%;
+    background: var(--pantry-here);
   }
 
-  .vault-food-count--soon dd {
-    color: var(--pantry-soon-text);
-  }
-
-  /* :::use-soon */
+  /* :::use-soon: the same one-line rows as the pantry's Use soon list. */
 
   .vault-food-group {
     display: flex;
     flex-direction: column;
   }
 
-  .vault-food-soon-row {
+  .vault-food-soon {
     display: flex;
-    align-items: center;
-    gap: 0.6rem;
-    min-height: 2.75rem;
-    border-bottom: 1px solid color-mix(in oklab, var(--border) 60%, transparent);
+    flex-direction: column;
+  }
+
+  .vault-food-soon-row {
+    border-bottom: 1px solid color-mix(in oklab, var(--border) 55%, transparent);
+  }
+
+  .vault-food-soon-row .vault-kitchen-row-main {
+    padding-block: 0.2rem;
   }
 
   .vault-food-busy {
     opacity: 0.55;
   }
 
-  .vault-food-soon-name {
-    flex: 1;
-    min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
+  .vault-food-state {
+    font-size: 0.75rem;
+    font-weight: 600;
     white-space: nowrap;
   }
 
-  .vault-food-soon-actions {
-    display: flex;
-    gap: 0.25rem;
+  .vault-food-state--soon,
+  .vault-food-state--today,
+  .vault-food-state--check {
+    color: var(--pantry-soon-text);
   }
 
-  .vault-food-soon-actions button {
-    display: inline-grid;
-    place-items: center;
-    min-width: 2.25rem;
-    height: 2.25rem;
-    padding: 0 0.6rem;
-    border: 1px solid var(--border);
-    border-radius: 0.5rem;
-    background: var(--card);
-    font-size: 0.75rem;
+  .vault-food-state--past {
+    color: var(--pantry-past);
   }
 
-  .vault-food-soon-actions button:hover:not(:disabled) {
-    background: var(--muted);
+  .vault-food .vault-food-used {
+    min-height: 2.25rem;
+    padding: 0 0.7rem;
+    border-radius: 0.6rem;
+    font-size: 0.8125rem;
   }
 
-  .vault-food a.vault-food-more {
+  .vault-food .vault-food-soon-row .vault-kitchen-row-trailing {
+    gap: 0.5rem;
+  }
+
+  .vault-food button.vault-food-more {
     align-self: flex-start;
-    margin-top: 0.4rem;
+    min-height: 2.25rem;
+    padding: 0;
+    border: 0;
+    background: transparent;
     color: var(--muted-foreground);
     font-size: 0.8125rem;
     text-decoration: underline;
     text-underline-offset: 2px;
-  }
-
-  @container (max-width: 26rem) {
-    .vault-food-soon-row {
-      flex-wrap: wrap;
-      padding-block: 0.4rem;
-    }
-
-    .vault-food-soon-actions {
-      width: 100%;
-      padding-left: 1.85rem;
-    }
-
-    .vault-food-soon-actions button:first-child {
-      flex: 1;
-    }
   }
 
   /* :::shopping */
@@ -442,6 +401,11 @@
     font-size: 0.75rem;
   }
 
+  .vault-food-needs {
+    color: var(--muted-foreground);
+    font-size: 0.75rem;
+  }
+
   .vault-food-tag--soon {
     background: var(--pantry-soon-wash);
     color: var(--pantry-soon-text);
@@ -471,71 +435,66 @@
 
   .vault-food-gallery {
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(min(100%, 12.5rem), 1fr));
-    gap: 0.85rem;
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 10.5rem), 1fr));
+    gap: 0.85rem 0.7rem;
   }
 
   @container (max-width: 30rem) {
     .vault-food-gallery {
       grid-template-columns: repeat(2, minmax(0, 1fr));
-      gap: 0.6rem;
+      gap: 0.75rem 0.6rem;
     }
   }
 
+  /* Photo first; the title and two facts sit under it. */
   .vault-food a.vault-food-recipe {
     display: flex;
     flex-direction: column;
+    gap: 0.45rem;
     height: 100%;
-    overflow: hidden;
-    border: 1px solid color-mix(in oklab, var(--border) 85%, transparent);
-    border-radius: 0.85rem;
-    background: var(--card);
-    color: var(--card-foreground);
-    transition: border-color 120ms ease;
-  }
-
-  .vault-food a.vault-food-recipe:hover {
-    border-color: color-mix(in oklab, var(--foreground) 22%, var(--border));
-  }
-
-  .vault-food-recipe-art {
-    position: relative;
-    display: block;
-    height: 7rem;
+    min-width: 0;
   }
 
   .vault-food-recipe-tile {
-    display: block;
+    display: grid;
     width: 100%;
-    height: 100%;
-  }
-
-  .vault-food-recipe-title {
-    position: absolute;
-    inset: auto 0 0;
-    padding: 0.7rem 0.8rem;
+    aspect-ratio: 4 / 3;
+    place-items: center;
+    border-radius: 0.7rem;
     font-family: var(--font-heading);
-    font-size: 1.45rem;
-    line-height: 1.05;
-    overflow-wrap: anywhere;
+    font-size: 2.1rem;
+    line-height: 1;
+    transition: opacity 120ms ease;
   }
 
-  .vault-food-image + .vault-food-recipe-title {
-    background: linear-gradient(transparent, oklch(0 0 0 / 0.6));
-    color: white;
+  .vault-food a.vault-food-recipe:hover .vault-food-recipe-tile {
+    opacity: 0.88;
   }
 
   .vault-food-recipe-meta {
     display: flex;
+    min-width: 0;
     flex-direction: column;
-    gap: 0.25rem;
-    padding: 0.6rem 0.8rem 0.75rem;
+    gap: 0.1rem;
     font-size: 0.75rem;
+    line-height: 1.35;
+  }
+
+  .vault-food-recipe-title {
+    display: -webkit-box;
+    overflow: hidden;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    font-size: 0.875rem;
+    font-weight: 600;
+    line-height: 1.3;
+    overflow-wrap: anywhere;
   }
 
   .vault-food-recipe-facts {
     display: flex;
-    gap: 0.75rem;
+    flex-wrap: wrap;
+    gap: 0 0.7rem;
     color: var(--muted-foreground);
   }
 
@@ -552,7 +511,6 @@
 
   .vault-food-cover {
     color: var(--muted-foreground);
-    font-weight: 600;
   }
 
   .vault-food-cover--full {
@@ -578,5 +536,26 @@
     .vault-food-loading {
       animation: none;
     }
+  }
+
+  /* "Set up the Food page": a quiet offer in an empty state. */
+  .vault-food-offer {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem 0.75rem;
+    margin: 0;
+    padding: 0.7rem 0.9rem;
+    border: 1px dashed var(--border);
+    border-radius: 0.75rem;
+    color: var(--muted-foreground);
+    font-family: var(--font-sans);
+    font-size: 0.8125rem;
+  }
+
+  .vault-food-offer span {
+    min-width: 12rem;
+    flex: 1;
   }
 }

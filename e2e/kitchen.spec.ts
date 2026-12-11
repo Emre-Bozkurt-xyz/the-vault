@@ -39,7 +39,7 @@ test.describe("the pantry widget", () => {
     const pantry = page.locator(".vault-pantry");
     await expect(pantry).toBeVisible();
     await expect(pantry.getByRole("heading", { name: "Test kitchen" })).toBeVisible();
-    await expect(pantry.locator(".vault-pantry-card")).toHaveCount(2); // spinach today, milk past date
+    await expect(pantry.getByRole("list", { name: "Use soon" }).getByRole("listitem")).toHaveCount(2); // spinach today, milk past date
     await page.screenshot({ path: testInfo.outputPath("pantry.png"), fullPage: false });
 
     await pantry.getByRole("button", { name: "One less Eggs" }).click();
@@ -53,7 +53,7 @@ test.describe("the pantry widget", () => {
     // The find-or-add bar is the host's dock, fixed to the bottom of the pane.
     const dock = page.locator("[data-extension-dock]");
     await expect(dock).toHaveCount(1);
-    const input = dock.getByPlaceholder(/Find or add/);
+    const input = dock.getByPlaceholder("Add or find…");
     await input.fill("2 lemons exp in 9 days");
     await expect(dock.locator(".vault-pantry-preview")).toContainText("Lemons");
     await input.press("Enter");
@@ -71,7 +71,7 @@ test.describe("the pantry widget", () => {
 
     await dock.getByRole("button", { name: /Shopping list/ }).click();
     const shop = page.getByRole("dialog");
-    await shop.getByRole("button", { name: /Gruyère/ }).click();
+    await shop.getByRole("button", { name: "Gruyère", exact: true }).click();
     await page.screenshot({ path: testInfo.outputPath("shopping.png") });
     await shop.getByRole("button", { name: "Put away 1 item" }).click();
     await expect.poll(() => editorText(page)).toContain(`- Gruyère :bought[${localDay()}]`);
@@ -81,7 +81,8 @@ test.describe("the pantry widget", () => {
     await expect(toast).toContainText("1 item put away · bought today");
     await page.screenshot({ path: testInfo.outputPath("dock-and-toast.png") });
     await toast.getByRole("button", { name: "Undo" }).click();
-    await expect.poll(() => editorText(page)).toContain("- Gruyère :out :buy");
+    // Undo puts the tick back; Gruyère was never stocked, so it lives under To buy now.
+    await expect.poll(() => editorText(page)).toContain("### To buy\n- Gruyère :got");
     expect(await editorText(page)).toContain("After the pantry.");
   });
 
@@ -151,44 +152,56 @@ test.describe("the ingredient card", () => {
     await openDoc(page, recipe);
     const card = page.locator(".vault-ingredients");
     await expect(card).toBeVisible();
-    await expect(card.locator(".vault-ingredients-coverage")).toContainText("4 of 8 at Recipe kitchen");
-    await expect(card.getByRole("button", { name: "Recipe kitchen", exact: true })).toHaveAttribute("aria-pressed", "true");
+    const status = card.locator(".vault-ingredients-status");
+    await expect(status).toContainText("At");
+    await expect(status.getByRole("combobox", { name: "Kitchen" })).toHaveValue(/.+/);
+    await expect(status.locator("option:checked")).toHaveText("Recipe kitchen");
+    // Marks are for exceptions only: what the kitchen has carries none, and there is no bar or "n of n".
+    await expect(status).toContainText("1 missing · 3 to confirm");
+    await expect(card.locator(".vault-ingredients-bar")).toHaveCount(0);
+    await expect(card.getByRole("checkbox", { name: /garlic powder/ })).toBeVisible();
+    await expect(card.locator(".vault-ingredients-item", { hasText: "garlic powder" }).locator(".vault-ingredients-tag")).toHaveCount(0);
+    await expect(card.locator(".vault-ingredients-item", { hasText: "all-purpose flour" }).locator(".vault-ingredients-tag")).toHaveText("low");
+    await expect(card.locator(".vault-ingredients-item", { hasText: "evaporated milk" }).locator(".vault-ingredients-tag")).toHaveText("missing");
     await page.screenshot({ path: testInfo.outputPath("card.png") });
 
     // Scaling and units change the display only.
-    await card.getByRole("button", { name: "Metric" }).click();
+    await card.getByRole("button", { name: "Units and scale" }).click();
+    await page.getByRole("menuitem", { name: "Metric" }).click();
     await expect(card).toContainText("454 g dry cavatappi");
     await card.getByRole("button", { name: "More servings" }).click();
-    await expect(card.locator(".vault-ingredients-stepper-value")).toHaveText("7");
+    await expect(card.locator(".vault-kitchen-stepper-value")).toHaveText("7");
     await expect(card).toContainText("529 g dry cavatappi");
-    await card.getByRole("button", { name: "As written" }).click();
+    await card.getByRole("button", { name: "Units and scale" }).click();
+    await page.getByRole("menuitem", { name: "Amounts as written" }).click();
 
     // Confirming a likely match is remembered in the rules note.
     const cheddar = card.locator(".vault-ingredients-item", { hasText: "sharp cheddar" });
     await expect(cheddar).toContainText("Use your Shredded cheese?");
     await cheddar.getByRole("button", { name: "Yes" }).click();
-    await expect(card.locator(".vault-ingredients-coverage")).toContainText("5 of 8");
+    await expect(status).toContainText("1 missing · 2 to confirm");
     const gruyere = card.locator(".vault-ingredients-item", { hasText: "Gruyère" });
     await gruyere.getByRole("button", { name: "No" }).click();
     await expect(gruyere).toContainText("at Other kitchen");
 
     await card.getByRole("button", { name: "Add 2 missing to Recipe kitchen's list" }).click();
     await expect.poll(() => storedMarkdown(kitchen), { timeout: 15_000 }).toContain("- Evaporated milk :out :buy");
-    expect(await storedMarkdown(kitchen)).toContain("- Gruyère :out :buy");
-    await expect(card.locator(".vault-ingredients-coverage")).toContainText("2 on the list");
+    // Gruyère was never in this kitchen: it goes under To buy (docs/33_KITCHEN_POLISH_PLAN.md §4.6).
+    expect(await storedMarkdown(kitchen)).toContain("### To buy\n- Gruyère");
+    await expect(status).toContainText("2 on the list");
 
     // Ticking a line is for this session only.
-    await card.getByRole("button", { name: /garlic powder/ }).click();
+    await card.getByRole("checkbox", { name: /garlic powder/ }).check();
     await expect(card.locator(".vault-ingredients-item.is-ticked")).toHaveCount(1);
     expect(await editorText(page)).toBe(RECIPE);
 
     await page.reload();
     await page.waitForSelector(".vault-ingredients");
-    await expect(page.locator(".vault-ingredients-coverage")).toContainText("5 of 8");
+    await expect(page.locator(".vault-ingredients-status")).toContainText("2 on the list");
 
     // Read mode shows the same card, coverage included.
     await page.locator('button[title="Read mode"]').dispatchEvent("click");
-    await expect(page.locator(".vault-ingredients-coverage")).toContainText("5 of 8");
+    await expect(page.locator(".vault-ingredients-status")).toContainText("2 on the list");
     await page.locator('button[title="Read mode"]').dispatchEvent("click");
 
     await page.setViewportSize({ width: 390, height: 844 });
@@ -224,15 +237,19 @@ test.describe("cook mode", () => {
 
     await openDoc(page, recipe);
     const card = page.locator(".vault-ingredients");
-    await expect(card.locator(".vault-ingredients-coverage")).toContainText("3 of 3");
+    await expect(card.locator(".vault-ingredients-status")).toContainText("At Cooking kitchen");
+    await expect(card.locator(".vault-ingredients-gaps")).toHaveCount(0); // nothing missing: nothing said
     await card.getByRole("button", { name: "Cook", exact: true }).click();
 
     const cook = page.getByRole("dialog");
     await expect(cook.getByText("Step 1 of 2")).toBeVisible();
     await expect(cook.locator(".vault-cook-step")).toHaveText("Whisk the eggs and milk.");
+    // Under the step: what it uses, with amounts.
+    await expect(cook.locator(".vault-cook-uses")).toHaveText("4 eggs · 200 ml milk");
     await cook.getByRole("button", { name: "Next" }).click();
     await expect(cook.locator(".vault-cook-step")).toHaveText("Cook for 3 minutes, stirring.");
-    await cook.getByRole("button", { name: /Start 3:00/ }).click();
+    await expect(cook.getByRole("button", { name: "Start 3 min timer" })).toHaveText("3 min");
+    await cook.getByRole("button", { name: "Start 3 min timer" }).click();
     await expect(cook.getByRole("timer")).toHaveText(/^(3:00|2:5\d)$/);
     await cook.getByRole("button", { name: "Ingredients" }).click();
     await cook.getByRole("button", { name: /4 eggs/ }).click();
@@ -244,7 +261,7 @@ test.describe("cook mode", () => {
     await expect(made.getByRole("heading", { name: "I made this" })).toBeVisible();
     await expect(made.getByRole("group", { name: "Eggs after cooking" }).getByRole("button", { name: "2 left" })).toHaveAttribute("aria-pressed", "true");
     await made.getByRole("group", { name: "Milk after cooking" }).getByRole("button", { name: "Keep" }).click();
-    await made.getByLabel("Keep leftovers").check();
+    await made.getByRole("button", { name: "More portions" }).click();
     await page.screenshot({ path: testInfo.outputPath("made.png") });
     await made.getByRole("button", { name: /Update Cooking kitchen · 1 change/ }).click();
 
@@ -328,24 +345,38 @@ test.describe("the Food dashboard", () => {
     const kitchens = page.getByRole("region", { name: "Kitchens" });
     const homeCard = kitchens.getByRole("listitem").filter({ hasText: "Dash home" });
     await expect(homeCard).toContainText("You're here");
-    await expect(homeCard.locator("dd").first()).toHaveText("5");
-    await expect(kitchens.getByRole("listitem").filter({ hasText: "Dash away" })).toContainText("I'm here now");
+    // One compact row each, with only the facts that are not zero.
+    await expect(homeCard).toContainText("1 to buy · 2 to use soon");
+    await expect(homeCard.locator("dd")).toHaveCount(0);
+    const awayCard = kitchens.getByRole("listitem").filter({ hasText: "Dash away" });
+    await expect(awayCard).toContainText("I'm here now");
+    await expect(awayCard).toContainText("1 to buy");
+    await expect(awayCard).not.toContainText("use soon");
 
     const cookable = page.getByRole("region", { name: "Recipes to cook" });
     await expect(cookable).toContainText("At Dash home");
     const first = cookable.getByRole("listitem").first();
     await expect(first).toContainText("E2E spinach pasta");
     await expect(first).toContainText("2 of 3");
-    await expect(first).toContainText("needs cream");
+    await expect(first).toContainText("Needs cream"); // the name only, not the whole line
     await expect(first).toContainText("Uses spinach");
 
     const shopping = page.getByRole("region", { name: "Shopping" });
-    await expect(shopping).toContainText("Butter · Dash away has some");
+    // The same list as each pantry's, tickable here, one section per kitchen.
+    const butter = shopping.getByRole("button", { name: "Butter" });
+    await expect(shopping.getByRole("listitem").filter({ hasText: "Butter" })).toContainText("Dash away has some");
     await expect(shopping).toContainText("Flour");
+    await butter.click();
+    await expect(butter).toHaveAttribute("aria-pressed", "true");
+    await expect.poll(() => storedMarkdown(home), { timeout: 15_000 }).toContain("- Butter :out :buy :got");
+    await expect(shopping).toContainText("Put away 1 in Dash home");
+    await shopping.getByRole("button", { name: "Butter" }).click();
+    await expect.poll(() => storedMarkdown(home), { timeout: 15_000 }).toContain("- Butter :out :buy\n");
 
     const recipes = page.getByRole("region", { name: "Recipes", exact: true });
     await expect(recipes.getByRole("listitem")).toHaveCount(2);
-    await expect(recipes.getByRole("listitem").filter({ hasText: "E2E spinach pasta" })).toContainText("made twice · last ");
+    // Photo (or tint) first, then the title and two facts.
+    await expect(recipes.getByRole("listitem").filter({ hasText: "E2E spinach pasta" })).toContainText("2 of 3 at Dash home");
     await recipes.getByRole("button", { name: "E2E sides" }).click();
     await expect(recipes.getByRole("listitem")).toHaveCount(1);
     await expect(recipes.getByRole("listitem")).toContainText("E2E omelette");
@@ -359,7 +390,10 @@ test.describe("the Food dashboard", () => {
     const soon = page.getByRole("region", { name: "Use soon" });
     const milkRow = soon.getByRole("listitem").filter({ hasText: "Milk" });
     await expect(milkRow).toContainText("past date");
-    await expect(milkRow.getByRole("button", { name: "Freeze Milk" })).toHaveCount(0);
+    await milkRow.getByRole("button", { name: "More for Milk" }).click();
+    await expect(page.getByRole("menuitem", { name: "Freeze" })).toHaveCount(0);
+    await expect(page.getByRole("menuitem", { name: "Tossed" })).toBeVisible();
+    await page.keyboard.press("Escape");
     await milkRow.getByRole("button", { name: "Used up" }).click();
     const toast = page.locator("[data-workspace-toast]");
     await expect(toast).toContainText("Milk used up");
@@ -369,7 +403,8 @@ test.describe("the Food dashboard", () => {
     await expect.poll(() => storedMarkdown(home), { timeout: 15_000 }).toContain(milk);
     await expect(soon.getByRole("listitem").filter({ hasText: "Milk" })).toHaveCount(1);
 
-    await soon.getByRole("button", { name: "Freeze Spinach" }).click();
+    await soon.getByRole("button", { name: "More for Spinach" }).click();
+    await page.getByRole("menuitem", { name: "Freeze" }).click();
     await expect.poll(() => storedMarkdown(home), { timeout: 15_000 }).toMatch(/### Freezer\n(- .*\n)*- Spinach .*:frozen\[/);
 
     // Moving kitchens re-ranks the recipes for the new one.
@@ -415,6 +450,7 @@ test.describe("moving in, the waste log and Read mode", () => {
     await expect(pantry).toBeVisible();
 
     // Paste: headings set the place, what is already here starts unticked.
+    await page.locator("[data-extension-dock]").getByPlaceholder("Add or find…").click();
     await page.locator("[data-extension-dock]").getByRole("button", { name: "Paste a list" }).click();
     const sheet = page.getByRole("dialog");
     await sheet.getByRole("textbox", { name: "List to add" }).fill("Fridge:\n- 12 eggs\n- Cream (almost out)\nFreezer:\n- Peas\n[[doc:x|Back to Food]]");
@@ -428,8 +464,8 @@ test.describe("moving in, the waste log and Read mode", () => {
     await page.screenshot({ path: testInfo.outputPath("paste.png") });
     await sheet.getByRole("button", { name: "Add 2 items" }).click();
     await expect.poll(() => editorText(page)).toMatch(/- Lettuce\n- Cream :level\[low\]\n\n### Freezer\n- Peas/);
-    // Undated stock goes straight to dating.
-    await expect(page.getByRole("dialog")).toContainText("When did this come in?");
+    // Undated stock that goes off goes straight to dating, all at once first.
+    await expect(page.getByRole("dialog")).toContainText("All of these came in");
     await page.keyboard.press("Escape");
 
     // Tossed from the item sheet: out in the pantry, a line in the waste log.
@@ -444,7 +480,7 @@ test.describe("moving in, the waste log and Read mode", () => {
     await page.locator('button[title="Read mode"]').dispatchEvent("click");
     const readPantry = page.locator(".vault-pantry");
     await readPantry.getByRole("button", { name: "One less Eggs" }).click();
-    await expect(readPantry.locator(".vault-pantry-stepper-value").first()).toHaveText("5"); // shown at once
+    await expect(readPantry.locator(".vault-kitchen-stepper-value").first()).toHaveText("5"); // shown at once
     await expect.poll(() => storedMarkdown(kitchen), { timeout: 15_000 }).toContain(`- 5 Eggs :bought[${localDay(-2)}]`);
     await readPantry.getByRole("button", { name: /Cream: Low/ }).click();
     await page.getByRole("dialog").getByRole("button", { name: "Used up" }).click();

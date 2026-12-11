@@ -146,3 +146,12 @@ export function wrapAsIngredientCard(selected: string): string {
   return `:::ingredients${serves ? `{serves=${serves}}` : ""}\n${body.join("\n")}\n:::`;
 }
 
+
+/**
+ * Whether `text` (a heading's or label's visible text) is just "Ingredients":
+ * the card then drops its own label instead of repeating it. "Ingredients for
+ * the sauce" is not: it says more than the card does.
+ */
+export function isIngredientsHeading(text: string): boolean {
+  return /^\s*(?:#{1,6}\s+)?(?:the\s+)?ingredients?\s*:?\s*$/i.test(text.replace(/[*_`]/g, ""));
+}

@@ -13,7 +13,7 @@ import { freshnessLabel, freshnessOf, isUrgent, storageOf, withUserRules, type S
 import { resolveKitchen, type Kitchen } from "./kitchens";
 import { coreWords, familyOf, headOf, matchIngredient, type KitchenRules } from "./match";
 import type { PantryAmount, PantryItem } from "./pantry";
-import { rankRecipes, type Recipe } from "./recipes";
+import { isRemark, rankRecipes, type Recipe } from "./recipes";
 
 export type IdeaItem = {
   name: string;
@@ -136,6 +136,8 @@ export function ideasFor(input: {
       const usesIt = (recipe: Recipe) =>
         recipe.groups.some((group) =>
           group.items.some((ingredient) => {
+            // A remark ("more cheese for topping, as needed") is not an ingredient.
+            if (isRemark(ingredient, matchIngredient(ingredient.name, kitchen.pantry.items, input.rules))) return false;
             const status = matchIngredient(ingredient.name, matches, noStaples).status;
             if (status === "have" || status === "low") return true;
             const own = new Set(coreWords(ingredient.name));

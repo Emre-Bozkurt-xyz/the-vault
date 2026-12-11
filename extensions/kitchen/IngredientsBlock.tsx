@@ -1,7 +1,7 @@
 "use client";
 
-import { Check, Minus, Play, Plus, ShoppingCart } from "lucide-react";
-import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import { Check, Play, ShoppingCart } from "lucide-react";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 
 import type { BlockProps } from "@/lib/extension-api";
 import { todayDayKey } from "@/lib/extension-api/dates";
@@ -11,12 +11,13 @@ import { cn } from "@/lib/utils";
 import { CookMode, type CookIngredient } from "./CookMode";
 import { cookPlan, leftoverName, madeSummary } from "./lib/cook";
 import type { ShelfLifeRule } from "./lib/freshness";
-import { formatIngredientAmount, parseIngredients, type Ingredient } from "./lib/ingredients";
-import { matchIngredient, type IngredientMatch, type KitchenRules, type MatchStatus } from "./lib/match";
+import { formatIngredientAmount, isIngredientsHeading, parseIngredients, type Ingredient } from "./lib/ingredients";
+import { matchIngredient, type IngredientMatch, type KitchenRules } from "./lib/match";
 import { parsePantry, type PantryItem } from "./lib/pantry";
-import type { UnitSystem } from "./lib/quantity";
+import { unitInfo, type UnitSystem } from "./lib/quantity";
 import { coverageOf, missingNames, type CoverageRow } from "./lib/recipes";
 import { MadeThis, type MadeThisResult } from "./MadeThis";
+import { Button, Checkbox, Menu, Select, Stepper, type MenuItem } from "./ui";
 
 type KitchenSnapshot = { id: string; name: string; canEdit: boolean; body: string };
 type RecipeContext = {
@@ -32,14 +33,6 @@ type RecipeDetails = { title: string; canEdit: boolean; steps: string[] };
 const UNITS_KEY = "vault.kitchen.units";
 /** Multipliers offered when the card does not say how many it serves. */
 const FACTORS = [0.5, 1, 1.5, 2, 3, 4];
-
-const STATUS_LABEL: Record<MatchStatus, string> = {
-  have: "",
-  low: "low",
-  missing: "missing",
-  staple: "staple",
-  maybe: "?",
-};
 
 // The units choice is the reader's, kept in this browser for every card.
 const unitListeners = new Set<() => void>();
@@ -67,20 +60,29 @@ function factorLabel(factor: number): string {
   return factor === 0.5 ? "×½" : factor === 1.5 ? "×1½" : `×${factor}`;
 }
 
-/** The status dot: filled for have, half for low, ring for missing, dashed for a guess. */
-function StatusDot({ status }: { status: MatchStatus | null }) {
-  return (
-    <svg
-      className={cn("vault-ingredients-dot", status && `vault-ingredients-dot--${status}`)}
-      width="14"
-      height="14"
-      viewBox="0 0 14 14"
-      aria-hidden="true"
-    >
-      <circle cx="7" cy="7" r="5.5" />
-      {status === "low" ? <path d="M7 1.5a5.5 5.5 0 0 1 0 11z" /> : null}
-    </svg>
-  );
+/**
+ * Whether the block sits right under a heading that already says
+ * "Ingredients" (Read mode: the rendered heading; Live mode: its source
+ * line). The block does not get the document's text, so this looks at the
+ * page: an element just before the block, called Ingredients, that is a
+ * heading. It is a heuristic: a heading separated from the card by other
+ * content is not noticed, and the card then keeps its own label.
+ */
+function followsIngredientsHeading(element: HTMLElement): boolean {
+  let node: HTMLElement | null = element;
+  for (let depth = 0; node && depth < 6; depth += 1) {
+    let sibling = node.previousElementSibling as HTMLElement | null;
+    // An empty spacer line does not count as content.
+    while (sibling && !(sibling.textContent ?? "").trim() && !sibling.querySelector("img, svg, canvas")) {
+      sibling = sibling.previousElementSibling as HTMLElement | null;
+    }
+    if (sibling) {
+      const heading = /^H[1-6]$/.test(sibling.tagName) || /head/i.test(sibling.className.toString());
+      return heading && isIngredientsHeading(sibling.textContent ?? "");
+    }
+    node = node.parentElement;
+  }
+  return false;
 }
 
 /**
@@ -93,6 +95,12 @@ function noteFor(ingredient: Ingredient, changed: boolean): string {
   const note = changed ? ingredient.note.replace(/\(\s*[~≈]?\s*[\d¼½¾⅓⅔⅛][^)]*\)\s*/g, "").trim() : ingredient.note;
   if (!note) return "";
   return note.startsWith("(") ? ` ${note}` : `, ${note}`;
+}
+
+/** The amount scaled and in the chosen units; "as written" keeps each unit as it was written. */
+function amountOf(ingredient: Ingredient, factor: number, system: UnitSystem | null): string {
+  const own = ingredient.unit ? unitInfo(ingredient.unit)?.system : undefined;
+  return formatIngredientAmount(ingredient, factor, system ?? own ?? "metric");
 }
 
 export default function IngredientsBlock({ ctx, attributes, body }: BlockProps) {
@@ -116,6 +124,8 @@ export default function IngredientsBlock({ ctx, attributes, body }: BlockProps) 
   const [details, setDetails] = useState<RecipeDetails | null>(null);
   // A cook session: closing cook mode by accident resumes it; "I made this" ends it.
   const [cookSession, setCookSession] = useState(0);
+  const sectionRef = useRef<HTMLElement>(null);
+  const [followsHeading, setFollowsHeading] = useState(false);
 
   const loadContext = useExtensionAction(ctx, "vault.kitchen.recipeContext");
   const loadDetails = useExtensionAction(ctx, "vault.kitchen.recipeDetails");
@@ -151,6 +161,11 @@ export default function IngredientsBlock({ ctx, attributes, body }: BlockProps) 
       window.removeEventListener("focus", onVisible);
     };
   }, [ctx.enabled, loadContext]);
+
+  // Looked up once the card is on the page (and again when its text changes).
+  useEffect(() => {
+    setFollowsHeading(sectionRef.current ? followsIngredientsHeading(sectionRef.current) : false);
+  }, [body]);
 
   const setUnits = writeUnits;
 
@@ -278,7 +293,7 @@ export default function IngredientsBlock({ ctx, attributes, body }: BlockProps) 
   const counts = coverage?.counts ?? null;
   const toList = coverage ? missingNames(coverage) : [];
   const onList = coverage
-    ? coverage.groups.flatMap((group) => group.rows).filter((row) => !row.remark && row.match.status === "missing" && row.match.onList).length
+    ? coverage.groups.flatMap((group) => group.rows).filter((row) => !row.remark && !row.ingredient.optional && row.match.status === "missing" && row.match.onList).length
     : 0;
   const canCook = ctx.enabled && Boolean(ctx.documentId);
   const madeLine = madeSummary(Number.parseInt(attributes.made ?? "", 10), attributes.last, todayDayKey());
@@ -286,7 +301,7 @@ export default function IngredientsBlock({ ctx, attributes, body }: BlockProps) 
     group.items.map((ingredient) => ({
       key: ingredient.line,
       group: group.name,
-      amount: formatIngredientAmount(ingredient, factor, system ?? "metric"),
+      amount: amountOf(ingredient, factor, system),
       name: system === null && factor === 1 && !ingredient.quantity ? ingredient.text : ingredient.name,
       note: system === null && factor === 1 && !ingredient.quantity ? "" : noteFor(ingredient, changed),
     })),
@@ -295,125 +310,110 @@ export default function IngredientsBlock({ ctx, attributes, body }: BlockProps) 
     (coverage?.groups ?? []).flatMap((group) => group.rows.map((row) => [row.ingredient.line, row] as const)),
   );
 
+  // What the card says above its rows: the cook time and the cook log. Its own
+  // "Ingredients" label goes when a heading already says so.
+  const meta = [attributes.time, madeLine].filter(Boolean).join(" · ");
+  const showLabel = !followsHeading;
+
+  const menuItems: MenuItem[] = [
+    ...(["written", "metric", "us"] as const).map((option) => ({
+      label: option === "written" ? "Amounts as written" : option === "metric" ? "Metric" : "US units",
+      icon: units === option ? <Check aria-hidden="true" /> : <span className="vault-ingredients-menu-gap" aria-hidden="true" />,
+      onSelect: () => setUnits(option),
+    })),
+    ...(hasServes
+      ? []
+      : FACTORS.map((value, index) => ({
+          label: value === 1 ? "Scale: as written" : `Scale: ${factorLabel(value)}`,
+          icon: factorIndex === index ? <Check aria-hidden="true" /> : <span className="vault-ingredients-menu-gap" aria-hidden="true" />,
+          onSelect: () => setFactorIndex(index),
+          separated: index === 0,
+        }))),
+  ];
+
+  const gaps = counts
+    ? [counts.missing - onList > 0 ? `${counts.missing - onList} missing` : "", onList ? `${onList} on the list` : "", counts.maybe ? `${counts.maybe} to confirm` : ""].filter(Boolean)
+    : [];
+
   return (
-    <section className="vault-pantry vault-ingredients" aria-label="Ingredients">
+    <section ref={sectionRef} className="vault-pantry vault-ingredients" aria-label="Ingredients">
       <div className="vault-ingredients-head">
-        <div className="vault-ingredients-row">
-          <span className="vault-ingredients-label">
-            Ingredients
-            {attributes.time ? <span className="vault-ingredients-time"> · {attributes.time}</span> : null}
-            {madeLine ? <span className="vault-ingredients-time"> · {madeLine}</span> : null}
-          </span>
-          <div className="vault-ingredients-segment" role="group" aria-label="Units">
-            {(["written", "metric", "us"] as const).map((option) => (
-              <button
-                key={option}
-                type="button"
-                aria-pressed={units === option}
-                className={cn(units === option && "is-active")}
-                onClick={() => setUnits(option)}
-              >
-                {option === "written" ? "As written" : option === "metric" ? "Metric" : "US"}
-              </button>
-            ))}
-          </div>
-        </div>
+        {showLabel || meta ? (
+          <p className="vault-ingredients-label">
+            {showLabel ? "Ingredients" : null}
+            {showLabel && meta ? " · " : null}
+            {meta ? <span className="vault-ingredients-time">{meta}</span> : null}
+          </p>
+        ) : null}
 
         <div className="vault-ingredients-row">
-          <div className="vault-ingredients-stepper">
-            <span className="vault-ingredients-stepper-label">{hasServes ? "Serves" : "Scale"}</span>
-            <button
-              type="button"
-              aria-label={hasServes ? "Fewer servings" : "Smaller batch"}
-              disabled={hasServes ? serves <= 1 : factorIndex === 0}
-              onClick={() => (hasServes ? setServes((value) => Math.max(1, value - 1)) : setFactorIndex((index) => Math.max(0, index - 1)))}
-            >
-              <Minus aria-hidden="true" />
-            </button>
-            <span className="vault-ingredients-stepper-value" aria-live="polite">
-              {hasServes ? serves : factorLabel(FACTORS[factorIndex])}
-            </span>
-            <button
-              type="button"
-              aria-label={hasServes ? "More servings" : "Bigger batch"}
-              disabled={hasServes ? serves >= 99 : factorIndex === FACTORS.length - 1}
-              onClick={() =>
-                hasServes ? setServes((value) => Math.min(99, value + 1)) : setFactorIndex((index) => Math.min(FACTORS.length - 1, index + 1))
-              }
-            >
-              <Plus aria-hidden="true" />
-            </button>
-          </div>
-
-          {kitchens.length > 1 && kitchens.length <= 3 ? (
-            <div className="vault-ingredients-segment" role="group" aria-label="Kitchen">
-              {kitchens.map((entry) => (
-                <button
-                  key={entry.id}
-                  type="button"
-                  aria-pressed={entry.id === kitchen?.id}
-                  className={cn(entry.id === kitchen?.id && "is-active")}
-                  onClick={() => setKitchenId(entry.id)}
-                >
-                  {entry.name}
-                </button>
-              ))}
+          {hasServes ? (
+            <div className="vault-ingredients-serves">
+              <span className="vault-ingredients-serves-label">Serves</span>
+              <Stepper
+                value={serves}
+                lessLabel="Fewer servings"
+                moreLabel="More servings"
+                canLess={serves > 1}
+                canMore={serves < 99}
+                onLess={() => setServes((value) => Math.max(1, value - 1))}
+                onMore={() => setServes((value) => Math.min(99, value + 1))}
+              />
             </div>
-          ) : kitchens.length > 3 ? (
-            <label className="vault-ingredients-select">
-              <span className="sr-only">Kitchen</span>
-              <select value={kitchen?.id ?? ""} onChange={(event) => setKitchenId(event.target.value || null)}>
-                {kitchen ? null : <option value="">Pick a kitchen</option>}
-                {kitchens.map((entry) => (
-                  <option key={entry.id} value={entry.id}>
-                    {entry.name}
-                  </option>
-                ))}
-              </select>
-            </label>
-          ) : null}
+          ) : factor !== 1 ? (
+            <span className="vault-ingredients-serves-label">Scaled {factorLabel(factor)}</span>
+          ) : (
+            <span />
+          )}
+          <Menu label="Units and scale" items={menuItems} />
         </div>
 
         {counts && kitchen ? (
-          <div className="vault-ingredients-coverage">
-            <div className="vault-ingredients-coverage-line">
-              <span>
-                <strong>
-                  {counts.covered} of {counts.needed}
-                </strong>{" "}
-                at {kitchen.name}
-              </span>
-              <span className="vault-ingredients-gaps">
-                {[
-                  counts.missing ? `${counts.missing} missing` : "",
-                  onList ? `${onList} on the list` : "",
-                  counts.maybe ? `${counts.maybe} to confirm` : "",
-                ]
-                  .filter(Boolean)
-                  .join(" · ") || "You have everything"}
-              </span>
-            </div>
-            <div
-              className="vault-ingredients-bar"
-              role="progressbar"
-              aria-label="Ingredients you have"
-              aria-valuemin={0}
-              aria-valuemax={counts.needed}
-              aria-valuenow={counts.covered}
-            >
-              <span style={{ width: `${counts.needed ? (counts.covered / counts.needed) * 100 : 0}%` }} />
-            </div>
+          <div className="vault-ingredients-status">
+            <span className="vault-ingredients-at">
+              At{" "}
+              {kitchens.length > 1 ? (
+                <Select
+                  label="Kitchen"
+                  value={kitchen.id}
+                  options={kitchens.map((entry) => ({ value: entry.id, label: entry.name }))}
+                  onChange={(value) => setKitchenId(value)}
+                  className="vault-ingredients-kitchen"
+                />
+              ) : (
+                <strong>{kitchen.name}</strong>
+              )}
+            </span>
+            {gaps.length > 0 ? <span className="vault-ingredients-gaps">{gaps.join(" · ")}</span> : null}
             {toList.length > 0 && kitchen.canEdit ? (
-              <button type="button" className="vault-pantry-button vault-ingredients-list-button" disabled={busy} onClick={listMissing}>
+              <Button
+                variant="quiet"
+                className="vault-ingredients-add"
+                disabled={busy}
+                aria-label={`Add ${toList.length} missing to ${kitchen.name}'s list`}
+                onClick={listMissing}
+              >
                 <ShoppingCart aria-hidden="true" />
-                Add {toList.length} missing to {kitchen.name}&apos;s list
-              </button>
+                Add to list
+              </Button>
             ) : null}
           </div>
         ) : ctx.enabled && context && kitchens.length === 0 ? (
           <p className="vault-ingredients-hint">Add a pantry to a note to see what you have for this.</p>
         ) : ctx.enabled && context && !kitchen ? (
-          <p className="vault-ingredients-hint">Pick a kitchen to check what you have.</p>
+          <div className="vault-ingredients-status">
+            <span className="vault-ingredients-at">
+              Check what you have at{" "}
+              <Select
+                label="Kitchen"
+                value=""
+                placeholder="Pick a kitchen"
+                options={kitchens.map((entry) => ({ value: entry.id, label: entry.name }))}
+                onChange={(value) => setKitchenId(value || null)}
+                className="vault-ingredients-kitchen"
+              />
+            </span>
+          </div>
         ) : null}
       </div>
 
@@ -423,48 +423,61 @@ export default function IngredientsBlock({ ctx, attributes, body }: BlockProps) 
           <ul className="vault-ingredients-list">
             {group.items.map((ingredient) => {
               const row = rowsByLine.get(ingredient.line);
+              if (row?.remark) {
+                // A remark is read, not ticked, and never counted.
+                return (
+                  <li key={ingredient.line} className="vault-ingredients-item vault-ingredients-remark">
+                    {ingredient.text}
+                  </li>
+                );
+              }
               const match: IngredientMatch | null = row?.match ?? null;
-              const status = row?.remark ? null : (match?.status ?? null);
+              const status = match?.status ?? null;
               const done = ticked.has(ingredient.line);
-              const amount = formatIngredientAmount(ingredient, factor, system ?? "metric");
+              const amount = amountOf(ingredient, factor, system);
               const written = system === null && factor === 1;
               const where = status === "missing" && !match?.onList ? elsewhereFor(ingredient) : null;
-              const tag =
-                status === "missing" && match?.onList
-                  ? "on list"
-                  : where ?? (status ? STATUS_LABEL[status] : "");
+              // Marks are for exceptions: what you have has none.
+              const mark =
+                status === "low"
+                  ? { text: "low", kind: "low" }
+                  : status === "missing"
+                    ? match?.onList
+                      ? { text: "on list", kind: "listed" }
+                      : where
+                        ? { text: where, kind: "elsewhere" }
+                        : { text: ingredient.optional ? "optional" : "missing", kind: "missing" }
+                    : null;
               return (
                 <li key={ingredient.line} className={cn("vault-ingredients-item", done && "is-ticked", ingredient.optional && "is-optional")}>
-                  <button type="button" className="vault-ingredients-item-main" aria-pressed={done} onClick={() => toggle(ingredient.line)}>
-                    <StatusDot status={status} />
-                    <span className="vault-ingredients-text">
-                      {written ? (
-                        <span>{ingredient.text}</span>
-                      ) : (
-                        <>
-                          {amount ? <strong>{amount} </strong> : null}
-                          <span>{ingredient.name}</span>
-                          <span className="vault-ingredients-note">{noteFor(ingredient, changed)}</span>
-                        </>
-                      )}
-                    </span>
-                    {done ? (
-                      <Check className="vault-ingredients-check" aria-label="Done" />
-                    ) : tag ? (
-                      <span className={cn("vault-ingredients-tag", status && `vault-ingredients-tag--${status}`, where && "is-elsewhere")}>
-                        {ingredient.optional && status === "missing" ? "optional" : tag}
+                  <Checkbox
+                    checked={done}
+                    onChange={() => toggle(ingredient.line)}
+                    className="vault-ingredients-check"
+                    label={
+                      <span className="vault-ingredients-line">
+                        <span className="vault-ingredients-text">
+                          {written ? (
+                            <span>{ingredient.text}</span>
+                          ) : (
+                            <>
+                              {amount ? <strong>{amount} </strong> : null}
+                              <span>{ingredient.name}</span>
+                              <span className="vault-ingredients-note">{noteFor(ingredient, changed)}</span>
+                            </>
+                          )}
+                        </span>
+                        {mark ? <span className={cn("vault-ingredients-tag", `vault-ingredients-tag--${mark.kind}`)}>{mark.text}</span> : null}
                       </span>
-                    ) : null}
-                  </button>
+                    }
+                  />
                   {status === "maybe" && match?.suggestion && row ? (
                     <div className="vault-ingredients-maybe">
                       <span>Use your {match.suggestion}?</span>
-                      <button type="button" className="vault-pantry-primary" onClick={() => void answer(row, true)}>
+                      <Button variant="primary" onClick={() => void answer(row, true)}>
                         Yes
-                      </button>
-                      <button type="button" className="vault-pantry-button" onClick={() => void answer(row, false)}>
-                        No
-                      </button>
+                      </Button>
+                      <Button onClick={() => void answer(row, false)}>No</Button>
                     </div>
                   ) : null}
                 </li>
@@ -476,13 +489,11 @@ export default function IngredientsBlock({ ctx, attributes, body }: BlockProps) 
 
       {canCook ? (
         <div className="vault-ingredients-actions">
-          <button type="button" className="vault-pantry-primary" onClick={openCook}>
+          <Button variant="primary" onClick={openCook}>
             <Play aria-hidden="true" />
             Cook
-          </button>
-          <button type="button" className="vault-pantry-button" onClick={openMade}>
-            I made this
-          </button>
+          </Button>
+          <Button onClick={openMade}>I made this</Button>
         </div>
       ) : null}
 
@@ -503,7 +514,6 @@ export default function IngredientsBlock({ ctx, attributes, body }: BlockProps) 
           key={madeOpen}
           kitchenName={kitchen?.canEdit ? kitchen.name : null}
           lines={coverage && kitchen?.canEdit ? cookPlan(coverage, factor) : []}
-          defaultLeftovers={hasServes ? Math.max(1, serves - 2) : 2}
           busy={busy}
           onClose={() => setMadeOpen(0)}
           onApply={(result) => void finishCook(result)}

@@ -71,12 +71,20 @@ export function coverageOf(
   return { groups: covered, counts };
 }
 
+const AMOUNT_WORDS = /^(?:(?:a|an|some|one)\s+)?(?:(?:small|big|large|good|generous)\s+)?(?:pinch(?:es)?|dash(?:es)?|splash(?:es)?|handful|bunch|knob|drizzle|squeeze|glug)\s+(?:of\s+)?/i;
+
+/** What a missing line is called on a chip or the list: the thing, without its amount word ("Pinch of cayenne" is cayenne). */
+export function shortName(name: string): string {
+  const cut = name.replace(AMOUNT_WORDS, "").trim();
+  return cut || name;
+}
+
 /** Names to put on the list for the missing lines: the pantry's own name when it has one. */
 export function missingNames(coverage: Coverage): string[] {
   const names: string[] = [];
   for (const row of coverage.groups.flatMap((group) => group.rows)) {
     if (row.ingredient.optional || row.remark || row.match.status !== "missing" || row.match.onList) continue;
-    const name = row.match.item?.name ?? row.ingredient.name;
+    const name = row.match.item?.name ?? shortName(row.ingredient.name);
     if (!names.some((existing) => existing.toLowerCase() === name.toLowerCase())) names.push(name);
   }
   return names;

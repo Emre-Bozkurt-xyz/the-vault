@@ -4,9 +4,8 @@ import { useMemo, useState } from "react";
 
 import { cn } from "@/lib/utils";
 
-import type { PantryOp } from "../lib/ops";
-import { refOf } from "../lib/ops";
-import { normalizeName, type PantryItem } from "../lib/pantry";
+import { planAdd, type AddPlan, type PantryOp } from "../lib/ops";
+import type { PantryItem } from "../lib/pantry";
 import { cleanLine, parsePastedList, pasteRowOf, type PasteRow } from "../lib/paste";
 import { Button, Checkbox, Segmented, Select, Sheet } from "../ui";
 import { dayWords, plural } from "../ui/words";
@@ -16,9 +15,10 @@ type RowEdit = { text?: string; location?: string; include?: boolean };
 /**
  * Moving in (docs/32_KITCHEN_PLAN.md §5.4): paste a list, a note or a
  * receipt; every line becomes a row whose wording (amount, `exp …`) and place
- * can be fixed before saving. Things the kitchen already has start unticked,
- * so nothing is counted twice. Step 3 of docs/33_KITCHEN_POLISH_PLAN.md
- * moves this into the dock's panel.
+ * can be fixed before saving. A count the kitchen already has is topped up
+ * ("Eggs: 6 → 18", docs/33_KITCHEN_POLISH_PLAN.md §4.5); anything else it
+ * already has starts unticked, so nothing is counted twice. Opened from the
+ * dock's panel and from the empty pantry.
  */
 export function PasteSheet({
   open,
@@ -49,7 +49,7 @@ export function PasteSheet({
   }
 
   const parsed = useMemo(() => parsePastedList(text, today, kitchen, { dated }), [text, today, kitchen, dated]);
-  const rows = parsed.map((row, index): { row: PasteRow; include: boolean; text: string } => {
+  const rows = parsed.map((row, index): { row: PasteRow; plan: AddPlan; include: boolean; text: string } => {
     const edit = edits[index] ?? {};
     let current = row;
     if (edit.text !== undefined || edit.location !== undefined) {
@@ -60,7 +60,9 @@ export function PasteSheet({
           : null;
       if (again) current = again;
     }
-    return { row: current, include: edit.include ?? !current.existing, text: edit.text ?? row.text };
+    const plan = planAdd(current, kitchen.items, today);
+    const fresh = plan.kind === "new" || plan.kind === "topUp" || plan.kind === "restock";
+    return { row: current, plan, include: edit.include ?? fresh, text: edit.text ?? row.text };
   });
   const chosen = rows.filter((entry) => entry.include);
   const locations = [...new Set([...kitchen.locations, ...parsed.map((row) => row.location)])];
@@ -69,13 +71,11 @@ export function PasteSheet({
     setEdits((value) => ({ ...value, [index]: { ...value[index], ...patch } }));
 
   const save = () => {
-    const ops: PantryOp[] = chosen.map(({ row }) => {
-      const out = kitchen.items.find((item) => item.out && normalizeName(item.name) === normalizeName(row.draft.name));
-      return out
-        ? { op: "restock", ref: refOf(out), today, bought: row.draft.dates.bought }
-        : { op: "add", location: row.location, drafts: [row.draft] };
-    });
-    if (ops.length) onSave(ops, ops.length, dated);
+    // "Already here" ticked anyway is added beside what is there.
+    const ops: PantryOp[] = chosen.flatMap(({ row, plan }) =>
+      plan.ops.length ? plan.ops : [{ op: "add" as const, location: row.location, drafts: [row.draft] }],
+    );
+    if (chosen.length) onSave(ops, chosen.length, dated);
   };
 
   return (
@@ -116,7 +116,7 @@ export function PasteSheet({
       </div>
       {rows.length ? (
         <ul className="vault-pantry-paste-rows" aria-label="Items to add">
-          {rows.map(({ row, include, text: rowText }, index) => (
+          {rows.map(({ row, plan, include, text: rowText }, index) => (
             <li key={index} className={cn("vault-pantry-paste-row", !include && "is-skipped")}>
               <Checkbox checked={include} aria-label={`Add ${row.draft.name}`} onChange={(checked) => edit(index, { include: checked })} />
               <span className="vault-pantry-paste-main">
@@ -126,7 +126,11 @@ export function PasteSheet({
                   aria-label="Item"
                   onChange={(event) => edit(index, { text: event.target.value })}
                 />
-                {row.existing ? <span className="vault-pantry-paste-hint">Already here</span> : null}
+                {plan.kind === "topUp" || plan.kind === "restock" ? (
+                  <span className="vault-pantry-paste-hint is-good">{plan.note}</span>
+                ) : plan.kind === "apart" || plan.kind === "here" ? (
+                  <span className="vault-pantry-paste-hint">{include && plan.kind === "apart" ? plan.note : "Already here"}</span>
+                ) : null}
                 {row.draft.amount.kind === "level" ? <span className="vault-pantry-paste-hint">Low</span> : null}
                 {row.draft.note ? <span className="vault-pantry-paste-hint">{row.draft.note}</span> : null}
                 {row.draft.dates.exp ? (

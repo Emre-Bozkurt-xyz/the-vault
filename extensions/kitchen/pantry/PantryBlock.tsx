@@ -1,41 +1,57 @@
 "use client";
 
-import { ShoppingCart, Snowflake, Trash2 } from "lucide-react";
+import { ChevronDown } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import type { BlockProps } from "@/lib/extension-api";
-import { todayDayKey } from "@/lib/extension-api/dates";
+import { addDaysToDayKey, todayDayKey } from "@/lib/extension-api/dates";
 import { showToast, useExtensionAction } from "@/lib/extension-api/react";
 import { cn } from "@/lib/utils";
 
+import { FoodPageOffer } from "../FoodPageOffer";
 import {
   KITCHEN_CHANGED,
   freshnessLabel,
   freshnessOf,
+  goesOff,
   isUrgent,
   storageOf,
   urgencyRank,
   withUserRules,
 } from "../lib/freshness";
-import { applyPantryOp, refOf, type PantryOp } from "../lib/ops";
+import { applyPantryOp, migrateNeverStocked, planAdd, refOf, type PantryOp } from "../lib/ops";
 import { groupBatches, normalizeName, parsePantry, type PantryItem } from "../lib/pantry";
 import { parseQuickAdd } from "../lib/quick-add";
 import { Ring } from "../Ring";
-import { dayWords, plural, WORDS } from "../ui/words";
+import { Chip, Menu, Row } from "../ui";
+import { plural, WORDS } from "../ui/words";
 import { ItemSheet } from "./ItemSheet";
-import { PantryDock } from "./PantryDock";
+import { PantryDock, type DockEntry, type EntryChange } from "./PantryDock";
 import { PantryRow } from "./PantryRow";
 import { PasteSheet } from "./PasteSheet";
-import type { PantryRowModel, WidgetContext } from "./shared";
+import { displayName, isDated, type PantryRowModel, type WidgetContext } from "./shared";
 import { ShoppingSheet } from "./ShoppingSheet";
 import { TriageSheet } from "./TriageSheet";
 
+/** How many Use soon rows show before "N more". */
+const SOON_SHOWN = 3;
+
+/** The "not sure" names the user's settings hold for this kitchen. */
+function seenIn(settings: unknown, kitchen: string | null): string[] {
+  if (!kitchen || !settings || typeof settings !== "object") return [];
+  const seen = (settings as { undatedSeen?: unknown }).undatedSeen;
+  if (!seen || typeof seen !== "object") return [];
+  const names = (seen as Record<string, unknown>)[kitchen];
+  return Array.isArray(names) ? names.filter((name): name is string => typeof name === "string") : [];
+}
+
 /**
- * The `:::pantry` widget (docs/32_KITCHEN_PLAN.md §5, docs/33_KITCHEN_POLISH_PLAN.md):
- * the list, with the dock, the sheets and every write. In Live mode writes go
- * through `editBody`; in Read mode, for someone who may edit the kitchen,
- * through the `editPantry` action. Every write with a message shows the host
- * toast with Undo.
+ * The `:::pantry` widget (docs/32_KITCHEN_PLAN.md §5, docs/33_KITCHEN_POLISH_PLAN.md
+ * §4.3): the list, with the dock, the sheets and every write. In Live mode
+ * writes go through `editBody`; in Read mode, for someone who may edit the
+ * kitchen, through the `editPantry` action. Every write with a message shows
+ * the host toast with Undo. Never-stocked `:out :buy` lines show (and are
+ * written, on the first edit) under To buy.
  */
 export default function PantryBlock({ ctx, attributes, body, editBody }: BlockProps) {
   const rootRef = useRef<HTMLElement | null>(null);
@@ -54,16 +70,20 @@ export default function PantryBlock({ ctx, attributes, body, editBody }: BlockPr
     shownRef.current = shown;
   }, [shown]);
   const queue = useRef<Promise<unknown>>(Promise.resolve());
-  const pantry = useMemo(() => parsePantry(shown), [shown]);
+  // The view moves never-stocked lines into To buy; the document follows on the first edit.
+  const pantry = useMemo(() => parsePantry(migrateNeverStocked(shown)), [shown]);
   const editable = Boolean(editBody) || remote;
   const [tab, setTab] = useState<string>("All");
   const [query, setQuery] = useState("");
+  const [changes, setChanges] = useState<Record<number, EntryChange>>({});
   // The open item, by line and name: its text changes with every edit made
   // from the sheet, and a move changes its line, so neither alone is stable.
   const [selected, setSelected] = useState<{ line: number; name: string } | null>(null);
   const [mode, setMode] = useState<null | "shop" | "triage" | "paste">(null);
   const [pasted, setPasted] = useState("");
   const [showOut, setShowOut] = useState(false);
+  const [allSoon, setAllSoon] = useState(false);
+  const [notSure, setNotSure] = useState<string[]>([]);
 
   const loadContext = useExtensionAction(ctx, "vault.kitchen.widgetContext");
   const setCurrent = useExtensionAction(ctx, "vault.kitchen.setCurrentKitchen");
@@ -71,6 +91,7 @@ export default function PantryBlock({ ctx, attributes, body, editBody }: BlockPr
   const editPantry = useExtensionAction(ctx, "vault.kitchen.editPantry");
   const restoreKitchen = useExtensionAction(ctx, "vault.kitchen.restoreKitchen");
   const logWaste = useExtensionAction(ctx, "vault.kitchen.logWaste");
+  const dismissUndated = useExtensionAction(ctx, "vault.kitchen.dismissUndated");
 
   // The date rolls over at midnight for a page left open.
   useEffect(() => {
@@ -91,10 +112,12 @@ export default function PantryBlock({ ctx, attributes, body, editBody }: BlockPr
 
   const sayError = (message: string) => showToast({ message, tone: "error" });
 
-  /** Applies ops to the body the editor holds now; the toast can undo them. */
+  /** Applies ops to the body the editor holds now (To buy first); the toast can undo them. */
   function run(ops: PantryOp[], message?: string, onUndo?: () => void) {
+    if (ops.length === 0) return;
+    const all: PantryOp[] = [{ op: "migrate" }, ...ops];
     if (!editBody) {
-      if (remote) runRemote(ops, message, onUndo);
+      if (remote) runRemote(all, message, onUndo);
       return;
     }
     const edit = editBody;
@@ -102,7 +125,7 @@ export default function PantryBlock({ ctx, attributes, body, editBody }: BlockPr
     let after: string | null = null;
     edit((current) => {
       before = current;
-      after = ops.reduce((text, op) => applyPantryOp(text, op), current);
+      after = all.reduce((text, op) => applyPantryOp(text, op), current);
       return after;
     });
     if (message) {
@@ -160,10 +183,14 @@ export default function PantryBlock({ ctx, attributes, body, editBody }: BlockPr
   }
 
   const name = attributes.name?.trim() || context?.self?.name || "Pantry";
+  // The name only repeats the document's title on a kitchen's own page: then it is not shown.
+  const showName = Boolean(attributes.name?.trim() || context?.self) && normalizeName(name) !== normalizeName(context?.self?.title ?? (attributes.name ? "" : name));
   const locations = pantry.locations.map((location) => location.name);
-  const live = pantry.items.filter((item) => !item.out);
-  const outItems = pantry.items.filter((item) => item.out);
+  const stock = pantry.items.filter((item) => !item.toBuy);
+  const live = stock.filter((item) => !item.out);
+  const outItems = stock.filter((item) => item.out);
   const buyItems = pantry.items.filter((item) => item.buy);
+  const toBuyCount = buyItems.filter((item) => !item.got).length;
 
   const lifeRules = useMemo(() => withUserRules(context?.shelfLife), [context?.shelfLife]);
   const rowsFor = useCallback(
@@ -173,22 +200,38 @@ export default function PantryBlock({ ctx, attributes, body, editBody }: BlockPr
         batches,
         first: batches[0],
         freshness: freshnessOf(batches[0], today, lifeRules),
+        goesOff: goesOff(batches[0], lifeRules),
       })),
     [today, lifeRules],
   );
 
-  const quickAdd = useMemo(
-    () => (query.trim() ? parseQuickAdd(query, today, { locations, items: pantry.items }) : []),
-    // `locations` is derived from `pantry`.
+  const parsed = useMemo(
+    () => (query.trim() ? parseQuickAdd(query, today, { locations, items: stock }) : []),
+    // `locations` and `stock` are derived from `pantry`.
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [query, today, pantry],
   );
-  const filterKey = quickAdd.length === 1 ? normalizeName(quickAdd[0].draft.name) : normalizeName(query);
-  const visible = live.filter(
-    (item) =>
-      (tab === "All" || item.location === tab) &&
-      (!filterKey || normalizeName(item.name).includes(filterKey) || item.members?.some((m) => normalizeName(m).includes(filterKey))),
-  );
+  const entries: DockEntry[] = parsed.map((entry, index) => {
+    const change = changes[index] ?? {};
+    const location = change.location ?? entry.location;
+    const dates = { ...entry.draft.dates };
+    if (change.bought !== undefined) {
+      delete dates.bought;
+      delete dates.frozen;
+      if (change.bought) dates.bought = change.bought;
+    }
+    if (storageOf(location) === "freezer" && dates.bought) dates.frozen = dates.bought;
+    else if (change.location !== undefined && storageOf(location) !== "freezer") delete dates.frozen;
+    const next = { ...entry, location, draft: { ...entry.draft, dates } };
+    return { entry: next, plan: planAdd(next, stock, today) };
+  });
+
+  const filterKey = parsed.length === 1 ? normalizeName(parsed[0].draft.name) : normalizeName(query);
+  const matching = filterKey
+    ? live.filter((item) => normalizeName(item.name).includes(filterKey) || item.members?.some((m) => normalizeName(m).includes(filterKey)))
+    : live;
+  // Typing filters the list in place; a new name that matches nothing leaves it as it is.
+  const visible = (matching.length ? matching : live).filter((item) => tab === "All" || item.location === tab);
   const sections = (locations.length ? locations : [null]).map((location) => ({
     location,
     rows: rowsFor(visible.filter((item) => item.location === location)),
@@ -199,9 +242,17 @@ export default function PantryBlock({ ctx, attributes, body, editBody }: BlockPr
   const urgent = rowsFor(live)
     .filter((row) => isUrgent(row.freshness.state))
     .sort((a, b) => urgencyRank(a.freshness) - urgencyRank(b.freshness));
-  const undated = live.filter((item) => Object.keys(item.dates).length === 0 && !item.members);
   const freezer = locations.find((location) => storageOf(location) === "freezer") ?? "Freezer";
   const isCurrent = context?.self && context.current === context.self.id;
+  const kitchenId = context?.self?.id ?? ctx.documentId ?? null;
+
+  // Undated things that go off, in the fridge or freezer, not already answered "not sure".
+  const seen = new Set([...seenIn(ctx.settings, kitchenId), ...notSure]);
+  const undated = live.filter(
+    (item) => !item.members && !isDated(item) && storageOf(item.location) !== "shelf" && goesOff(item, lifeRules) && !seen.has(normalizeName(item.name)),
+  );
+  const storages = new Set(undated.map((item) => storageOf(item.location)));
+  const undatedWhere = storages.size > 1 ? "the fridge and freezer" : storages.has("freezer") ? "the freezer" : "the fridge";
 
   const elsewhereOf = (itemName: string) => {
     const key = normalizeName(itemName);
@@ -209,15 +260,21 @@ export default function PantryBlock({ ctx, attributes, body, editBody }: BlockPr
   };
 
   const addFromQuery = () => {
-    if (!editable || !quickAdd.length) return;
-    const ops: PantryOp[] = quickAdd.map((entry) => {
-      const outMatch = pantry.items.find((item) => item.out && normalizeName(item.name) === normalizeName(entry.draft.name));
-      return outMatch
-        ? { op: "restock", ref: refOf(outMatch), today, bought: entry.draft.dates.bought }
-        : { op: "add", location: entry.location, drafts: [entry.draft] };
-    });
-    run(ops, quickAdd.length === 1 ? `Added ${quickAdd[0].draft.name} to ${quickAdd[0].location}` : `Added ${plural(quickAdd.length, "item")}`);
+    const adding = entries.filter((entry) => entry.plan.ops.length > 0);
+    if (!editable || !adding.length) return;
+    const first = adding[0];
+    run(
+      adding.flatMap((entry) => entry.plan.ops),
+      adding.length === 1
+        ? first.plan.kind === "topUp" && first.plan.note
+          ? first.plan.note
+          : first.plan.kind === "restock"
+            ? `${first.entry.draft.name} back in stock`
+            : `Added ${first.entry.draft.name} to ${first.entry.location}`
+        : `Added ${plural(adding.length, "item")}`,
+    );
     setQuery("");
+    setChanges({});
   };
 
   const selectedItem = selected
@@ -225,12 +282,13 @@ export default function PantryBlock({ ctx, attributes, body, editBody }: BlockPr
       pantry.items.find((item) => item.name === selected.name) ??
       null)
     : null;
+  const selectedBatches = selectedItem ? (groupBatches(stock).find((group) => group.includes(selectedItem)) ?? [selectedItem]) : null;
   const select = (item: PantryItem) => setSelected({ line: item.line, name: item.name });
   /** Used up, and into the waste log (taken back by Undo). */
   const toss = (item: PantryItem) => {
     const entry = { day: today, name: item.name, kitchen: name };
     const changed = () => window.dispatchEvent(new Event(KITCHEN_CHANGED));
-    run([{ op: "out", ref: refOf(item) }], `${WORDS.tossed} ${item.name}`, () => void logWaste({ entries: [entry], undo: true }).then(changed));
+    run([{ op: "out", ref: refOf(item) }], `${WORDS.tossed} ${displayName(item.name)}`, () => void logWaste({ entries: [entry], undo: true }).then(changed));
     void logWaste({ entries: [entry] }).then(changed);
   };
 
@@ -239,13 +297,23 @@ export default function PantryBlock({ ctx, attributes, body, editBody }: BlockPr
     setMode("paste");
   };
 
-  const counts = `${plural(live.length, "item")} · ${urgent.length} to use soon · ${buyItems.length} to buy`;
+  const forget = (items: PantryItem[]) => {
+    const names = items.map((item) => normalizeName(item.name));
+    setNotSure((value) => [...value, ...names]);
+    if (kitchenId) void dismissUndated({ kitchen: kitchenId, names });
+  };
+
+  const counts = [live.length ? plural(live.length, "item") : "", toBuyCount ? `${toBuyCount} to buy` : ""].filter(Boolean).join(" · ");
+  const soonShown = allSoon ? urgent : urgent.slice(0, SOON_SHOWN);
 
   return (
     <section ref={rootRef} className="vault-pantry" aria-label={name}>
       <header className="vault-pantry-header">
         <div className="vault-pantry-title-row">
-          <h3 className="vault-pantry-title">{name}</h3>
+          <div className="vault-pantry-heading">
+            {showName ? <h3 className="vault-pantry-title">{name}</h3> : null}
+            {counts ? <p className="vault-pantry-counts">{counts}</p> : null}
+          </div>
           {context?.self ? (
             isCurrent ? (
               <span className="vault-pantry-here">
@@ -253,9 +321,7 @@ export default function PantryBlock({ ctx, attributes, body, editBody }: BlockPr
                 You&apos;re here
               </span>
             ) : (
-              <button
-                type="button"
-                className="vault-pantry-chip"
+              <Chip
                 onClick={() => {
                   void setCurrent({ kitchen: context.self?.id }).then((outcome) => {
                     if (outcome.ok) setContext((value) => (value ? { ...value, current: value.self?.id ?? null } : value));
@@ -263,56 +329,74 @@ export default function PantryBlock({ ctx, attributes, body, editBody }: BlockPr
                 }}
               >
                 I&apos;m here now
-              </button>
+              </Chip>
             )
           ) : null}
         </div>
-        <p className="vault-pantry-counts">{counts}</p>
-        {editable && undated.length > 0 ? (
-          <button type="button" className="vault-pantry-chip vault-pantry-chip--dashed" onClick={() => setMode("triage")}>
-            {undated.length} {undated.length === 1 ? "item has" : "items have"} no date · <u>Sort them</u>
-          </button>
-        ) : null}
       </header>
 
       {urgent.length > 0 && !query ? (
-        <div className="vault-pantry-rail-wrap">
+        <div className="vault-pantry-soon">
           <p className="vault-pantry-eyebrow vault-pantry-eyebrow--soon">Use soon</p>
-          <ul className="vault-pantry-rail">
-            {urgent.map((row) => (
-              <li key={row.key} className="vault-pantry-card">
-                <button type="button" className="vault-pantry-card-main" onClick={() => select(row.first)}>
-                  <Ring freshness={row.freshness} />
-                  <span className="vault-pantry-card-name">{row.first.name}</span>
-                </button>
-                <span className={cn("vault-pantry-state", `vault-pantry-state--${row.freshness.state}`)}>
-                  {freshnessLabel(row.freshness)}
-                </span>
-                {editable ? (
-                  <span className="vault-pantry-card-actions">
-                    <button type="button" onClick={() => run([{ op: "out", ref: refOf(row.first) }], `${row.first.name} used up`)}>
-                      {WORDS.usedUp}
-                    </button>
-                    {storageOf(row.first.location) !== "freezer" && row.freshness.state !== "past" ? (
-                      <button
-                        type="button"
-                        aria-label={`Freeze ${row.first.name}`}
-                        onClick={() =>
-                          run([{ op: "move", ref: refOf(row.first), location: freezer, today }], `${row.first.name} frozen · its clock is paused`)
-                        }
-                      >
-                        <Snowflake aria-hidden="true" />
-                      </button>
-                    ) : null}
-                    <button type="button" aria-label={`Toss ${row.first.name}`} onClick={() => toss(row.first)}>
-                      <Trash2 aria-hidden="true" />
-                    </button>
-                  </span>
-                ) : null}
-              </li>
-            ))}
+          <ul className="vault-pantry-list" aria-label="Use soon">
+            {soonShown.map((row) => {
+              const item = row.first;
+              const itemName = displayName(item.name);
+              return (
+                <Row
+                  key={row.key}
+                  className="vault-pantry-row vault-pantry-soon-row"
+                  leading={
+                    <span className="vault-pantry-ring-slot">
+                      <Ring freshness={row.freshness} />
+                    </span>
+                  }
+                  title={itemName}
+                  detail={
+                    <>
+                      <span className={cn("vault-pantry-state", `vault-pantry-state--${row.freshness.state}`)}>{freshnessLabel(row.freshness)}</span>
+                      {item.location ? ` · ${item.location}` : ""}
+                    </>
+                  }
+                  onOpen={() => select(item)}
+                  trailing={
+                    editable ? (
+                      <>
+                        <Chip onClick={() => run([{ op: "out", ref: refOf(item) }], `${itemName} ${WORDS.usedUp.toLowerCase()}`)}>{WORDS.usedUp}</Chip>
+                        <Menu
+                          label={`More for ${itemName}`}
+                          items={[
+                            ...(storageOf(item.location) !== "freezer" && row.freshness.state !== "past"
+                              ? [
+                                  {
+                                    label: "Freeze",
+                                    onSelect: () =>
+                                      run([{ op: "move", ref: refOf(item), location: freezer, today }], `${itemName} frozen · its clock is paused`),
+                                  },
+                                ]
+                              : []),
+                            { label: WORDS.tossed, onSelect: () => toss(item) },
+                          ]}
+                        />
+                      </>
+                    ) : null
+                  }
+                />
+              );
+            })}
           </ul>
+          {urgent.length > SOON_SHOWN ? (
+            <button type="button" className="vault-pantry-more" aria-expanded={allSoon} onClick={() => setAllSoon((value) => !value)}>
+              {allSoon ? "Fewer" : `${urgent.length - SOON_SHOWN} more`}
+            </button>
+          ) : null}
         </div>
+      ) : null}
+
+      {editable && undated.length > 0 && !query ? (
+        <button type="button" className="vault-pantry-link vault-pantry-undated" onClick={() => setMode("triage")}>
+          {plural(undated.length, "thing")} in {undatedWhere} {undated.length === 1 ? "has" : "have"} no date
+        </button>
       ) : null}
 
       {locations.length > 1 ? (
@@ -348,12 +432,20 @@ export default function PantryBlock({ ctx, attributes, body, editBody }: BlockPr
               ) : null}
               <ul className="vault-pantry-list">
                 {section.rows.map((row) => (
-                  <PantryRow key={row.key} row={row} today={today} editable={editable} onOpen={() => select(row.first)} onOp={run} />
+                  <PantryRow
+                    key={row.key}
+                    row={row}
+                    today={today}
+                    editable={editable}
+                    ringColumn={section.rows.some((entry) => entry.goesOff && entry.freshness.state !== "none")}
+                    onOpen={() => select(row.first)}
+                    onOp={run}
+                  />
                 ))}
               </ul>
             </div>
           ))}
-        {visible.length === 0 && !query ? (
+        {live.length === 0 && !query ? (
           <p className="vault-pantry-empty">
             {editable ? (
               <>
@@ -368,6 +460,7 @@ export default function PantryBlock({ ctx, attributes, body, editBody }: BlockPr
             )}
           </p>
         ) : null}
+        {live.length === 0 && !query && editable ? <FoodPageOffer ctx={ctx} /> : null}
       </div>
 
       {outItems.length > 0 && !query ? (
@@ -381,43 +474,28 @@ export default function PantryBlock({ ctx, attributes, body, editBody }: BlockPr
             <span>
               {WORDS.ranOut} · {outItems.length}
             </span>
-            <span aria-hidden="true">{showOut ? "−" : "+"}</span>
+            <ChevronDown aria-hidden="true" className={cn("vault-pantry-out-chevron", showOut && "is-open")} />
           </button>
           {showOut ? (
-            <ul className="vault-pantry-list">
+            <ul className="vault-pantry-list" aria-label={WORDS.ranOut}>
               {outItems.map((item) => {
                 const others = elsewhereOf(item.name);
+                const itemName = displayName(item.name);
                 return (
-                  <li key={`${item.line}:${item.raw}`} className="vault-pantry-row is-out">
-                    <button type="button" className="vault-pantry-row-main" onClick={() => select(item)}>
-                      <span className="vault-pantry-row-text">
-                        <span className="vault-pantry-row-name">{item.name}</span>
-                        <span className="vault-pantry-row-sub vault-pantry-hint">
-                          {others.length ? `Have some at ${others.map((kitchen) => kitchen.name).join(", ")}` : item.buy ? "On the list" : ""}
-                        </span>
-                      </span>
-                    </button>
-                    {editable ? (
-                      <>
-                        <button
-                          type="button"
-                          className={cn("vault-pantry-icon-button", item.buy && "is-on")}
-                          aria-pressed={item.buy}
-                          aria-label={item.buy ? `Take ${item.name} off the list` : `Put ${item.name} on the list`}
-                          onClick={() => run([{ op: "setBuy", ref: refOf(item), buy: !item.buy }])}
-                        >
-                          <ShoppingCart aria-hidden="true" />
-                        </button>
-                        <button
-                          type="button"
-                          className="vault-pantry-button"
-                          onClick={() => run([{ op: "restock", ref: refOf(item), today }], `${item.name} restocked`)}
-                        >
+                  <Row
+                    key={`${item.line}:${item.raw}`}
+                    className="vault-pantry-row is-out"
+                    title={itemName}
+                    detail={[item.buy ? "on the list" : "", others.length ? `${others.map((kitchen) => kitchen.name).join(", ")} has some` : ""].filter(Boolean).join(" · ") || null}
+                    onOpen={() => select(item)}
+                    trailing={
+                      editable ? (
+                        <Chip className="vault-pantry-quiet" onClick={() => run([{ op: "restock", ref: refOf(item), today }], `${itemName} restocked`)}>
                           {WORDS.restock}
-                        </button>
-                      </>
-                    ) : null}
-                  </li>
+                        </Chip>
+                      ) : null
+                    }
+                  />
                 );
               })}
             </ul>
@@ -432,9 +510,14 @@ export default function PantryBlock({ ctx, attributes, body, editBody }: BlockPr
           name={name}
           today={today}
           query={query}
-          quickAdd={quickAdd}
-          buyCount={buyItems.length}
-          onQuery={setQuery}
+          entries={entries}
+          locations={locations}
+          buyCount={toBuyCount}
+          onQuery={(value) => {
+            setQuery(value);
+            setChanges({});
+          }}
+          onChange={(index, change) => setChanges((value) => ({ ...value, [index]: { ...value[index], ...change } }))}
           onAdd={addFromQuery}
           onPasteList={openPaste}
           onShop={() => setMode("shop")}
@@ -442,21 +525,21 @@ export default function PantryBlock({ ctx, attributes, body, editBody }: BlockPr
       ) : null}
 
       <ItemSheet
-        item={selectedItem}
+        batches={selectedBatches}
         today={today}
         lifeRules={lifeRules}
         locations={locations}
         editable={editable}
         otherKitchens={(context?.kitchens ?? []).filter((kitchen) => kitchen.canEdit)}
         onClose={() => setSelected(null)}
-        onOp={(op, message) => run([op], message)}
-        onToss={() => selectedItem && toss(selectedItem)}
-        onMove={(kitchen) => {
-          if (!selectedItem || !ctx.documentId) return;
-          const item = selectedItem;
+        onOp={(ops, message) => run(ops, message)}
+        onRename={(next) => setSelected((value) => (value ? { ...value, name: next } : value))}
+        onToss={toss}
+        onMove={(item, kitchen) => {
+          if (!ctx.documentId) return;
           setSelected(null);
           void moveToKitchen({ documentId: ctx.documentId, index: 0, ref: refOf(item), toKitchen: kitchen.id }).then((outcome) =>
-            outcome.ok ? showToast({ message: `${item.name} moved to ${kitchen.name}` }) : sayError(outcome.error),
+            outcome.ok ? showToast({ message: `${displayName(item.name)} moved to ${kitchen.name}` }) : sayError(outcome.error),
           );
         }}
       />
@@ -465,38 +548,24 @@ export default function PantryBlock({ ctx, attributes, body, editBody }: BlockPr
         open={mode === "shop"}
         name={name}
         items={buyItems}
+        stock={pantry.items}
+        locations={locations}
         today={today}
         editable={editable}
         elsewhereOf={elsewhereOf}
         onClose={() => setMode(null)}
-        onAdd={(text) => {
-          const [entry] = parseQuickAdd(text, today, { locations, items: pantry.items });
-          if (!entry) return;
-          const known = pantry.items.find((item) => normalizeName(item.name) === normalizeName(entry.draft.name));
-          run([
-            known
-              ? { op: "setBuy", ref: refOf(known), buy: true }
-              : { op: "add", location: entry.location, drafts: [{ ...entry.draft, out: true, buy: true, dates: {}, amount: { kind: "none" } }] },
-          ]);
-        }}
-        onPutAway={(refs, bought) => {
-          run(
-            refs.map((ref) => ({ op: "restock", ref, today, bought })),
-            `${plural(refs.length, "item")} put away · bought ${dayWords(bought, today)}`,
-          );
-          setMode(null);
-        }}
+        onOp={run}
       />
 
       <PasteSheet
         open={mode === "paste"}
         initialText={pasted}
-        kitchen={{ name, locations, items: pantry.items }}
+        kitchen={{ name, locations, items: stock }}
         today={today}
         onClose={() => setMode(null)}
         onSave={(ops, count, dated) => {
           run(ops, `Added ${plural(count, "item")}`);
-          // Stock that came in earlier goes straight to dating.
+          // Stock that came in earlier goes straight to dating, when anything needs it.
           setMode(dated ? null : "triage");
         }}
       />
@@ -505,8 +574,21 @@ export default function PantryBlock({ ctx, attributes, body, editBody }: BlockPr
         open={mode === "triage"}
         items={undated}
         today={today}
+        where={undatedWhere}
         onClose={() => setMode(null)}
+        onDateAll={(items, days) => {
+          const bought = addDaysToDayKey(today, -days);
+          run(
+            items.map((item) => ({ op: "setDates", ref: refOf(item), dates: { bought } })),
+            `Dated ${plural(items.length, "thing")}`,
+          );
+          setMode(null);
+        }}
         onDate={(item, dates) => run([{ op: "setDates", ref: refOf(item), dates }])}
+        onNotSure={(items) => {
+          forget(items);
+          if (items.length === undated.length) setMode(null);
+        }}
       />
     </section>
   );

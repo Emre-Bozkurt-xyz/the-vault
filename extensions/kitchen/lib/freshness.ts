@@ -215,6 +215,26 @@ function finish(useBy: string, lifeDays: number, today: string, estimated: boole
   return { state, useBy, daysLeft, estimated, lifeDays, remaining, basis };
 }
 
+/** A life this short or shorter is worth dating (docs/33_KITCHEN_POLISH_PLAN.md §3, principle 2). */
+const SHORT_LIFE_DAYS = 30;
+
+/**
+ * Whether `item` is a thing that goes off, so its dates matter: anything in
+ * the freezer; in the fridge, anything but long keepers (mayo, mustard, hard
+ * cheese, butter, ferments); on a shelf, only kinds with a short shelf life
+ * (bread, fruit, vegetables). Only these get a ring, a dated second line and
+ * date triage; salt never asks.
+ */
+export function goesOff(item: Pick<PantryItem, "name" | "location">, rules: readonly ShelfLifeRule[] = DEFAULT_SHELF_LIFE): boolean {
+  const storage = storageOf(item.location);
+  if (storage === "freezer") return true;
+  const life = ruleFor(item.name, rules)?.life;
+  // A jar kept on a shelf until opened (pasta sauce) is in the fridge because it is open.
+  if (storage === "fridge") return (life?.fridge ?? life?.opened ?? life?.shelf ?? FALLBACK.fridge) <= SHORT_LIFE_DAYS;
+  const days = life?.shelf ?? life?.fridge;
+  return days !== undefined && days <= SHORT_LIFE_DAYS;
+}
+
 /** Whether a state belongs in "use soon". */
 export function isUrgent(state: FreshnessState): boolean {
   return state === "soon" || state === "today" || state === "check" || state === "past";
