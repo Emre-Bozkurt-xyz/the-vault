@@ -3782,14 +3782,6 @@
       );
   }
 
-  .vault-editor-toolbar {
-    scrollbar-width: none;
-  }
-
-  .vault-editor-toolbar::-webkit-scrollbar {
-    display: none;
-  }
-
   .vault-asset-format-panel {
     position: absolute;
     z-index: 45;
@@ -5348,9 +5340,11 @@
     pointer-events: auto;
   }
 
+  /* One row at every width: the toolbar's menus shrink to icons instead
+     (MarkdownToolbar.tsx), so nothing wraps under it. */
   .vault-editor-toolbar-row {
     align-items: center;
-    flex-wrap: wrap;
+    flex-wrap: nowrap;
   }
 
   .vault-editor-mode-switch {

@@ -37,7 +37,11 @@ document by title and edits a link; `live-links.phone.spec.ts`: a tap opens a li
 table, a tap beside it selects the table), block handle and slash menu, rendered
 table/callout clicks, typing and phone-keyboard composition, tab scroll/caret
 memory, early typing across the collab swap, and the board (quick add, filter,
-keys, rename, collapse, subtasks, sheet; phone filter/quick add/subtasks). Not
+keys, rename, collapse, subtasks, sheet; phone filter/quick add/subtasks), and
+the formatting toolbar (`toolbar.spec.ts`, 2026-12-11: one row with no
+overflow at 1440, 768, 390 and 320 px; Text > Heading 2 styles the caret's
+line, the trigger follows the caret and focus returns to the editor; arrow
+keys, Enter/End and Escape; an extension's item in the Insert menu). Not
 in CI: it needs the stack. The collab reconnect after token expiry is checked
 by hand (shorten `defaultTtlSeconds`, restart `npm run collab`).
 

@@ -119,6 +119,11 @@ import {
   type MarkdownFormat,
 } from "@/components/markdown/MarkdownToolbar";
 import {
+  clearBlockStyle,
+  createToolbarCaretStore,
+  toolbarCaretSync,
+} from "@/components/markdown/toolbar-state";
+import {
   createDirectiveCompletionSource,
   createSlashCommandCompletionSource,
   toExtensionSlashCommands,
@@ -611,6 +616,8 @@ export function MarkdownEditor({
   // Where overlay items anchored to text (stickers) find their lines while
   // the source editor is showing (`useOverlayAnchors`).
   const [anchorSurface] = useState(createEditorAnchorSurface);
+  // The caret line's style, which the toolbar's Text and List menus show.
+  const [toolbarCaret] = useState(createToolbarCaretStore);
   const assetInputRef = useRef<HTMLInputElement | null>(null);
   const assetUploadHandlerRef = useRef<
     ((file: File, view: EditorView | null) => Promise<void>) | null
@@ -1547,6 +1554,7 @@ export function MarkdownEditor({
           return true;
         },
       }),
+      toolbarCaretSync(toolbarCaret),
       EditorView.updateListener.of((update) => {
         const dismissal = wikiCompletionDismissal.get();
 
@@ -1940,6 +1948,7 @@ export function MarkdownEditor({
       activeCollabSession,
       editorMode,
       wikiCompletionDismissal,
+      toolbarCaret,
       editorBindings,
       editorShortcutsEnabled,
       assetLinkMap,
@@ -2034,6 +2043,11 @@ export function MarkdownEditor({
       return;
     }
 
+    if (format === "paragraph") {
+      clearBlockStyle(view);
+      return;
+    }
+
     if (format === "assetGroup") {
       insertAssetGroup(view);
       return;
@@ -2081,6 +2095,7 @@ export function MarkdownEditor({
     }
 
     const linePrefix: Record<MarkdownFormat, string | null> = {
+      paragraph: null,
       heading1: "# ",
       heading2: "## ",
       heading3: "### ",
@@ -2466,24 +2481,13 @@ export function MarkdownEditor({
             <div className="min-w-0 flex-1">
               <MarkdownToolbar
                 onFormat={applyFormat}
-                extensionItems={
-                  editorModules.some((editorModule) => editorModule.toolbar.length > 0) ? (
-                    <>
-                      {editorModules.map((editorModule) =>
-                        editorModule.toolbar.length > 0 ? (
-                          <ExtensionToolbarGroup
-                            key={editorModule.manifestId}
-                            items={editorModule.toolbar}
-                            onRun={(commandId) => {
-                              const view = viewRef.current;
-                              if (view) runEditorCommand(view, commandId);
-                            }}
-                          />
-                        ) : null,
-                      )}
-                    </>
-                  ) : undefined
-                }
+                onFocusEditor={() => viewRef.current?.focus()}
+                caretStore={toolbarCaret}
+                extensionModules={editorModules}
+                onRunExtensionCommand={(commandId) => {
+                  const view = viewRef.current;
+                  if (view) runEditorCommand(view, commandId);
+                }}
               />
               <input
                 ref={assetInputRef}
@@ -2817,35 +2821,6 @@ export function MarkdownEditor({
         />
       ) : null}
     </form>
-  );
-}
-
-/** One extension's toolbar buttons, from its editor module (plan §7). */
-function ExtensionToolbarGroup({
-  items,
-  onRun,
-}: {
-  items: EditorModule["toolbar"];
-  onRun: (commandId: string) => void;
-}) {
-  return (
-    <div
-      data-slot="button-group"
-      className="flex shrink-0 items-center rounded-md border border-border/60 bg-card/35 p-0.5 shadow-sm sm:p-1"
-    >
-      {items.map(({ command, label, icon: Icon }) => (
-        <button
-          key={command}
-          type="button"
-          title={label}
-          aria-label={label}
-          onClick={() => onRun(command)}
-          className="grid size-8 place-items-center rounded text-muted-foreground transition hover:bg-accent hover:text-foreground sm:size-9"
-        >
-          <Icon className="size-4" />
-        </button>
-      ))}
-    </div>
   );
 }
 
