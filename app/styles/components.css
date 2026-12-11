@@ -1408,6 +1408,17 @@
     margin-block: 0;
   }
 
+  /* A block never widens the document: it is at most as wide as the editor and
+     clips what overflows. `clip` (not `hidden`) makes no scroll container, so
+     sticky descendants and portals keep working. */
+  .vault-cm-extension-block,
+  .vault-extension-block-read {
+    box-sizing: border-box;
+    max-width: 100%;
+    min-width: 0;
+    overflow-x: clip;
+  }
+
   .vault-markdown-editor-live [data-live-block] {
     border-radius: 0.6rem;
     outline: 2px solid transparent;
@@ -5772,6 +5783,15 @@
     -webkit-backdrop-filter: blur(10px);
   }
 
+  /* On phones the sticky toolbar is opaque, so nothing shows through it. */
+  @media (max-width: 639px) {
+    .vault-editor-toolbar-row {
+      background: var(--background);
+      backdrop-filter: none;
+      -webkit-backdrop-filter: none;
+    }
+  }
+
   .vault-reading-frame {
     position: relative;
     width: 100%;
@@ -6254,13 +6274,19 @@
 
   .vault-pantry-sections {
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
     gap: 0.25rem;
+    min-width: 0;
+  }
+
+  .vault-pantry-sections > * {
+    min-width: 0;
   }
 
   /* Wide blocks show the places side by side; phones stack them. */
   @container (min-width: 46rem) {
     .vault-pantry-sections.is-all {
-      grid-template-columns: repeat(auto-fit, minmax(17rem, 1fr));
+      grid-template-columns: repeat(auto-fit, minmax(min(17rem, 100%), 1fr));
       column-gap: 0.5rem;
     }
   }
@@ -6274,6 +6300,7 @@
   .vault-pantry-row {
     display: flex;
     align-items: center;
+    min-width: 0;
     gap: 0.5rem;
     min-height: 3rem;
     padding: 0.25rem 0.75rem 0.25rem 1rem;
@@ -6306,11 +6333,14 @@
   }
 
   .vault-pantry-row-sub {
+    display: -webkit-box;
     overflow: hidden;
     color: var(--muted-foreground);
     font-size: 0.75rem;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    overflow-wrap: anywhere;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
   }
 
   .vault-pantry-hint {

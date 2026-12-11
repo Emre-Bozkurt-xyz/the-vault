@@ -285,7 +285,7 @@ export default function IngredientsBlock({ ctx, attributes, body }: BlockProps) 
   const counts = coverage?.counts ?? null;
   const toList = coverage ? missingNames(coverage) : [];
   const onList = coverage
-    ? coverage.groups.flatMap((group) => group.rows).filter((row) => row.match.status === "missing" && row.match.onList).length
+    ? coverage.groups.flatMap((group) => group.rows).filter((row) => !row.remark && row.match.status === "missing" && row.match.onList).length
     : 0;
   const canCook = ctx.enabled && Boolean(ctx.documentId);
   const madeLine = madeSummary(Number.parseInt(attributes.made ?? "", 10), attributes.last, todayDayKey());
@@ -431,7 +431,7 @@ export default function IngredientsBlock({ ctx, attributes, body }: BlockProps) 
             {group.items.map((ingredient) => {
               const row = rowsByLine.get(ingredient.line);
               const match: IngredientMatch | null = row?.match ?? null;
-              const status = match?.status ?? null;
+              const status = row?.remark ? null : (match?.status ?? null);
               const done = ticked.has(ingredient.line);
               const amount = formatIngredientAmount(ingredient, factor, system ?? "metric");
               const written = system === null && factor === 1;

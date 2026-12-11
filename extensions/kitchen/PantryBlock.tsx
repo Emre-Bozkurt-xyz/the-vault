@@ -721,8 +721,8 @@ function PantryRow({
           type="button"
           className="vault-pantry-level"
           disabled={!editable}
-          aria-label={`${first.name}: ${LEVEL_LABEL[first.amount.level]}${editable ? ", tap for less" : ""}`}
-          onClick={() => onOp([{ op: "use", ref: refOf(first) }], first.amount.kind === "level" && first.amount.level === "low" ? `${first.name} used up` : undefined)}
+          aria-label={`${first.name}: ${LEVEL_LABEL[first.amount.level]}${editable ? (first.amount.level === "low" ? ", tap to open" : ", tap for less") : ""}`}
+          onClick={() => (first.amount.kind === "level" && first.amount.level === "low" ? onOpen() : onOp([{ op: "use", ref: refOf(first) }]))}
         >
           <LevelGauge level={first.amount.level} />
           <span>{LEVEL_LABEL[first.amount.level]}</span>
@@ -878,13 +878,11 @@ function ItemDialog({
                   ) : item.amount.kind === "measure" ? (
                     <>
                       <span className="vault-pantry-chip is-active">{amountText(item.amount)}</span>
-                      {[100, 250].map((by) => (
-                        <button key={by} type="button" className="vault-pantry-chip" onClick={() => onOp({ op: "use", ref, by })}>
-                          Used {by} {item.amount.kind === "measure" ? item.amount.unit : ""}
-                        </button>
-                      ))}
+                      <button type="button" className="vault-pantry-chip" onClick={() => onOp({ op: "use", ref, by: item.amount.kind === "measure" ? item.amount.value / 4 : undefined })}>
+                        Used a quarter
+                      </button>
                       <button type="button" className="vault-pantry-chip" onClick={() => onOp({ op: "use", ref })}>
-                        Half left
+                        Used half
                       </button>
                     </>
                   ) : (

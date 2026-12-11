@@ -45,7 +45,9 @@ test.describe("the pantry widget", () => {
     await pantry.getByRole("button", { name: "One less Eggs" }).click();
     await expect.poll(() => editorText(page)).toContain(`- 9 Eggs :bought[${localDay(-7)}]`);
 
+    // Tapping Low opens the sheet (it never marks the item out); "Used up" does.
     await pantry.getByRole("button", { name: /Gochujang: Low/ }).click();
+    await page.getByRole("dialog").getByRole("button", { name: "Used up" }).click();
     await expect.poll(() => editorText(page)).toContain("- Gochujang :out");
 
     const input = pantry.getByPlaceholder(/Find or add/);
@@ -58,10 +60,10 @@ test.describe("the pantry widget", () => {
     const dialog = page.getByRole("dialog");
     await expect(dialog.getByRole("heading", { name: "Fusilli" })).toBeVisible();
     await page.screenshot({ path: testInfo.outputPath("item.png") });
-    await dialog.getByRole("button", { name: "Used 100 g" }).click();
-    await expect.poll(() => editorText(page)).toContain("- 800g Fusilli");
+    await dialog.getByRole("button", { name: "Used a quarter" }).click();
+    await expect.poll(() => editorText(page)).toContain("- 675g Fusilli");
     await dialog.getByRole("button", { name: "Freezer" }).click();
-    await expect.poll(() => editorText(page)).toContain(`- 800g Fusilli :bought[${localDay(-27)}] :frozen[${localDay()}]`);
+    await expect.poll(() => editorText(page)).toContain(`- 675g Fusilli :bought[${localDay(-27)}] :frozen[${localDay()}]`);
     await page.keyboard.press("Escape");
 
     await pantry.getByRole("button", { name: /Shopping list/ }).click();
@@ -436,6 +438,7 @@ test.describe("moving in, the waste log and Read mode", () => {
     await expect(readPantry.locator(".vault-pantry-stepper-value").first()).toHaveText("5"); // shown at once
     await expect.poll(() => storedMarkdown(kitchen), { timeout: 15_000 }).toContain(`- 5 Eggs :bought[${localDay(-2)}]`);
     await readPantry.getByRole("button", { name: /Cream: Low/ }).click();
+    await page.getByRole("dialog").getByRole("button", { name: "Used up" }).click();
     await expect.poll(() => storedMarkdown(kitchen), { timeout: 15_000 }).toContain("- Cream :out");
     await readPantry.locator(".vault-pantry-toast").getByRole("button", { name: "Undo" }).click();
     await expect.poll(() => storedMarkdown(kitchen), { timeout: 15_000 }).toContain("- Cream :level[low]");

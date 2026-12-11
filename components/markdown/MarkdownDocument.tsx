@@ -1409,22 +1409,23 @@ function MarkdownBlock({
       {parts.map((part, index) => {
         if (part.kind === "leaf" || part.kind === "container") {
           return (
-            <ExtensionBlockHost
-              key={`block-${index}-${part.source}`}
-              // Read mode is read-only for every block; editing happens in
-              // Live mode, whose widget passes the page's own `canEdit`.
-              ctx={{
-                ...createRenderContext(extensions, part.owner),
-                canEdit: false,
-              }}
-              name={part.name}
-              attributes={part.attributes}
-              source={part.source}
-              body={part.kind === "container" ? part.body : null}
-              occurrenceKey={part.kind === "container" ? part.key : null}
-              links={{ wikiLinks, assetLinks }}
-              documentMarkdown={documentMarkdown}
-            />
+            <div key={`block-${index}-${part.source}`} className="vault-extension-block-read">
+              <ExtensionBlockHost
+                // Read mode is read-only for every block; editing happens in
+                // Live mode, whose widget passes the page's own `canEdit`.
+                ctx={{
+                  ...createRenderContext(extensions, part.owner),
+                  canEdit: false,
+                }}
+                name={part.name}
+                attributes={part.attributes}
+                source={part.source}
+                body={part.kind === "container" ? part.body : null}
+                occurrenceKey={part.kind === "container" ? part.key : null}
+                links={{ wikiLinks, assetLinks }}
+                documentMarkdown={documentMarkdown}
+              />
+            </div>
           );
         }
 

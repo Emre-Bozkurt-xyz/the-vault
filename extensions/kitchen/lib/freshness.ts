@@ -68,13 +68,38 @@ export function storageOf(location: string | null): StorageKind {
   return "shelf";
 }
 
-/** The first rule whose keyword appears in `name` (whole words). */
+/** The words of the longest keyword of `rule` that appears in the padded name, or 0. */
+function matchLength(padded: string, rule: ShelfLifeRule): number {
+  let best = 0;
+  for (const keyword of rule.keywords) {
+    const normal = normalizeName(keyword);
+    if (normal.length > best && padded.includes(` ${normal} `)) best = normal.length;
+  }
+  return best;
+}
+
+/**
+ * The rule for `name`: among rules with a keyword in it (whole words), the one
+ * with the longest keyword, so "pasta sauce" beats "cheese" for "Pasta sauce
+ * (4 cheese)"; a tie goes to the earlier rule. A user's own rule (any not in
+ * the built-ins) always beats a built-in one.
+ */
 export function ruleFor(name: string, rules: readonly ShelfLifeRule[] = DEFAULT_SHELF_LIFE): ShelfLifeRule | null {
   const padded = ` ${normalizeName(name)} `;
+  let best: ShelfLifeRule | null = null;
+  let bestUser = false;
+  let bestLength = 0;
   for (const rule of rules) {
-    if (rule.keywords.some((keyword) => padded.includes(` ${normalizeName(keyword)} `))) return rule;
+    const length = matchLength(padded, rule);
+    if (length === 0) continue;
+    const user = !DEFAULT_SHELF_LIFE.includes(rule);
+    if (!best || (user && !bestUser) || (user === bestUser && length > bestLength)) {
+      best = rule;
+      bestUser = user;
+      bestLength = length;
+    }
   }
-  return null;
+  return best;
 }
 
 /**

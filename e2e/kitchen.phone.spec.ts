@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+
 import { editorText, expect, openDoc, test } from "./support/fixtures";
 
 /**
@@ -96,5 +98,62 @@ test.describe("Kitchen on a phone", () => {
     const cookBox = (await cook.boundingBox())!;
     expect(cookBox.width).toBeGreaterThanOrEqual(width - 1);
     await page.screenshot({ path: testInfo.outputPath("cook.png") });
+  });
+
+  test("a long real pantry never widens the card or the editor, and a Low tap never removes", async (
+    { page, seedDoc, seedFolder, setExtension },
+    testInfo,
+  ) => {
+    const viewport = page.viewportSize()!;
+    const folder = await seedFolder("phone real food");
+    const markdown = readFileSync("extensions/kitchen/fixtures/real-pantry.md", "utf8");
+    const kitchen = await seedDoc("phone real kitchen", `# Real kitchen
+
+${markdown}`, { folderId: folder });
+    await setExtension("vault.kitchen", true, { folderId: folder, currentKitchen: kitchen });
+    await openDoc(page, kitchen);
+    const pantry = page.locator(".vault-pantry");
+    await expect(pantry).toBeVisible();
+
+    const widest = () =>
+      pantry.evaluate((root) => {
+        const limit = root.getBoundingClientRect().right + 1;
+        return Array.from(root.querySelectorAll(".vault-pantry-row")).filter(
+          (row) => row.getBoundingClientRect().right > limit,
+        ).length;
+      });
+
+    // Live mode: rows fit the card, and the editor does not scroll sideways.
+    await expect(pantry.locator(".vault-pantry-row").first()).toBeVisible();
+    expect(await widest()).toBe(0);
+    const sideways = await page.locator(".cm-scroller").evaluate((el) => el.scrollWidth - el.clientWidth);
+    expect(sideways).toBeLessThanOrEqual(1);
+    const sausages = pantry.locator(".vault-pantry-row").filter({ hasText: "Jumbo chicken sausages" });
+    await sausages.evaluate((el) => el.scrollIntoView({ block: "center" }));
+    const stepper = (await sausages.locator(".vault-pantry-stepper").boundingBox())!;
+    expect(stepper.x).toBeGreaterThanOrEqual(0);
+    expect(stepper.x + stepper.width).toBeLessThanOrEqual(viewport.width);
+    await page.screenshot({ path: testInfo.outputPath("real-live.png") });
+
+    // Tapping Low never marks the item out: it opens the sheet instead.
+    const mayo = pantry.locator(".vault-pantry-row").filter({ hasText: "Mayo" });
+    await mayo.evaluate((el) => el.scrollIntoView({ block: "center" }));
+    await mayo.getByRole("button", { name: /^Mayo: Low/ }).tap();
+    await expect(page.getByRole("dialog").getByRole("heading", { name: "Mayo" })).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    await expect(mayo).toBeVisible();
+    await expect(mayo.getByRole("button", { name: /^Mayo: Low/ })).toBeVisible();
+    expect(await editorText(page)).toContain("- Mayo :level[low] :buy");
+
+    // Read mode: the same, with the controls reachable.
+    await page.locator('button[title="Read mode"]').dispatchEvent("click");
+    await expect(pantry.locator(".vault-pantry-row").first()).toBeVisible();
+    expect(await widest()).toBe(0);
+    const readSausages = pantry.locator(".vault-pantry-row").filter({ hasText: "Jumbo chicken sausages" });
+    await readSausages.evaluate((el) => el.scrollIntoView({ block: "center" }));
+    const readStepper = (await readSausages.locator(".vault-pantry-stepper").boundingBox())!;
+    expect(readStepper.x + readStepper.width).toBeLessThanOrEqual(viewport.width);
+    await page.screenshot({ path: testInfo.outputPath("real-read.png") });
   });
 });

@@ -6,9 +6,8 @@
 > mature enough", with phone layout bugs on the first pantry they opened.
 > This plan is the result of an audit of every Kitchen screen at phone size
 > on the user's real pantry and recipe text. It replaces §5 of
-> `32_KITCHEN_PLAN.md` where the two disagree. Four decisions in §9 wait on
-> the user. The "Open steps" table at the end is the only record of
-> progress.
+> `32_KITCHEN_PLAN.md` where the two disagree. The "Open steps" table at the
+> end is the only record of progress.
 
 ## 1. Why a second pass
 
@@ -419,7 +418,7 @@ Items 3 and 4 widen the extension API; `extensions/README.md` and
 
 | Step | State | What |
 |---|---|---|
-| 0. Stop the bleeding | Not started | B1 (grid column, wrapping), B4 (no tap-to-out), unit-blind amount chips, the shelf-life rule choice, remarks not counted, plus host items 1 and 2. Small and independent of the decisions; ships first |
+| 0. Stop the bleeding | Done 2026-12-11 | B1 (grid column `minmax(0, 1fr)`, sub-lines wrap to two lines), B4 (a Low tap opens the sheet, never marks out), amount chips as fractions ("Used a quarter", "Used half"), longest keyword picks the shelf-life rule (user rules still first), remarks (`CoverageRow.remark`) shown but never counted or missing, host items 1 (widget wrapper and Read-mode block wrapper `max-width: 100%; overflow-x: clip`) and 2 (opaque toolbar under 640 px). Verified: tsc, eslint, vitest `extensions/kitchen`, `kitchen.phone.spec.ts` (new real-pantry test, Live and Read) and `kitchen.spec.ts` |
 | 1. Parts and words | Not started | `extensions/kitchen/ui/`, the host toast (§7 item 3), the word list (§4.1), date wording; `PantryBlock.tsx` split |
 | 2. The list | Not started | §4.3: header, one-line rows, Use soon as a list, Ran out, undated link and narrowed triage. Needs decision 2 |
 | 3. The dock | Not started | §7 item 4 and §4.5: fixed bar, suggestions panel, top-up, paste in the panel. Needs decision 3 |
