@@ -55,7 +55,7 @@ const cssInput = z
   .string()
   .max(SNIPPET_LIMITS.maxSourceBytes)
   .describe(
-    "The CSS. Write plain selectors on the document classes (`.vault-md-h1`, `.vault-md-p`, `.callout`, …); Vault scopes them to the document. No url(), @import, @font-face or fixed positioning.",
+    "The CSS. Start document-wide font, colour, line height and --snip-* variables on `:scope` (the document body), then style blocks with the document classes (`.vault-md-h1`, `.vault-md-p`, `.callout`, …); Vault scopes them to the document. Use light-dark() or a leading `:theme(dark)` for the reader's theme. No url(), @import, @font-face or fixed positioning.",
   );
 
 const NOT_FOUND = "Document not found or you do not have access.";
@@ -209,7 +209,7 @@ export function registerVaultSnippetTools(server: McpServer): void {
     {
       title: "Create a CSS snippet",
       description:
-        "Create a CSS snippet owned by the current user, optionally attaching it to one of their documents (`attachTo`). Read get_snippet_guide first for the classes and allowed CSS. Returns the snippet's id, its status and the compiler's diagnostics: fix any dropped rule with update_snippet. Attached, it restyles the document for everyone who can read it.",
+        "Create a CSS snippet owned by the current user, optionally attaching it to one of their documents (`attachTo`). Read get_snippet_guide first for the classes and allowed CSS. Returns the snippet's id, its status and the compiler's diagnostics: a `warning` is a dropped rule to fix with update_snippet; an `info` note is a rule kept that will not apply in every mode (often Live), so prefer a form that works in both. Attached, it restyles the document for everyone who can read it.",
       inputSchema: {
         name: nameInput,
         description: descriptionInput.optional(),

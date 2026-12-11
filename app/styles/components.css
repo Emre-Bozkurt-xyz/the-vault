@@ -181,9 +181,10 @@
     color: var(--muted-foreground);
   }
 
+  /* A snippet's `:scope { line-height }` sets the variable (docs/34). */
   .vault-md-p,
   .vault-md-li {
-    line-height: 1.75;
+    line-height: var(--vault-doc-line-height, 1.75);
   }
 
   .vault-md-ul,
@@ -3831,10 +3832,12 @@
     font-variant-ligatures: normal;
   }
 
+  /* Lines inherit the content's font (the sans above, or a snippet's
+     `:scope` font) and read the document line height (docs/34). */
   .vault-markdown-editor-live .cm-line {
     padding-inline: 0;
-    font-family: var(--font-sans);
-    line-height: 1.75;
+    font-family: inherit;
+    line-height: var(--vault-doc-line-height, 1.75);
   }
 
   .vault-markdown-editor-live .cm-content span {

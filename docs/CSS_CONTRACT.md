@@ -42,12 +42,23 @@ In the editor's **Live** mode the scope attribute sits on CodeMirror's
 `.cm-content` (never Source mode, never a wrapper around the whole editor).
 Live draws some elements as decorated lines, so the served sheet widens these
 contract classes to their Live classes (`lib/snippets/live-aliases.ts`):
-`.vault-md-h1`…`-h6` → `.vault-cm-preview-heading-1`…`-6`, `.vault-md-strong`
-→ `-bold`, `.vault-md-em` → `-italic`, `.vault-md-code` → `-code`,
-`.vault-md-link` → `-link`, `.vault-md-wiki-link` → `-wiki-link`,
-`.vault-md-blockquote` → `-quote`, `.vault-md-li` → `-list`, `.vault-md-hr` →
-`-hr` (all `vault-cm-preview-*`). Renaming one of those Live decoration classes
-is therefore a contract change too: update the alias map with it.
+`.vault-md-h1`…`-h6` → `.vault-cm-preview-heading-1`…`-6`, `.vault-md-p` →
+`-paragraph` (2026-12-11), `.vault-md-strong` → `-bold`, `.vault-md-em` →
+`-italic`, `.vault-md-code` → `-code`, `.vault-md-link` → `-link`,
+`.vault-md-wiki-link` → `-wiki-link`, `.vault-md-blockquote` → `-quote`,
+`.vault-md-li` → `-list`, `.vault-md-hr` → `-hr` (all `vault-cm-preview-*`).
+Renaming one of those Live decoration classes is therefore a contract change
+too: update the alias map with it.
+
+**The root and themes (docs/34).** `:scope` at the start of a selector is the
+scope element itself (canvas or `.cm-content`), limited to inheritable
+typography, colour, background and variables; inside a scoped canvas
+`.vault-markdown` and headings 1-5 inherit colour and font from it, and
+`.vault-md-p`, `.vault-md-li` and Live lines read `--vault-doc-line-height`.
+`:theme(dark|light|midnight|graphite|paper)` at the start compiles to a
+condition on `<html>` (`.dark`, `data-theme`), outside the scope. Live lines
+take no vertical margin and never float (`app/styles/snippets.css`), because
+CodeMirror measures lines without their margins.
 
 ## Block text
 

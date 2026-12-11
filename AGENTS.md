@@ -103,6 +103,7 @@ Feature-area plans:
 | Folder templates (`.template` documents), template macros | `31_FOLDER_TEMPLATES_PLAN.md` |
 | Kitchen extension (pantries, ingredient cards, meal ideas) | `32_KITCHEN_PLAN.md` |
 | Kitchen second pass (phone layout, item sheet, shopping, adding) | `33_KITCHEN_POLISH_PLAN.md` |
+| Snippet authoring (`:scope`, themes, Live parity, notes, seeing the result) | `34_SNIPPET_AUTHORING_PLAN.md` |
 
 Standing contracts: `CSS_CONTRACT.md` (styling document content),
 `DEN_EMBED_BRIDGE.md` (the Den embed bridge).

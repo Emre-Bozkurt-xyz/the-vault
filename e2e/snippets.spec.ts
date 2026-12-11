@@ -141,6 +141,99 @@ test.describe("CSS snippets", () => {
     await expect(page.locator(`style[data-vault-snippet-for="${id}"]`)).toHaveCount(1);
   });
 
+  test("a :scope root styles paragraphs and list items the same in Live and Read", async ({
+    page,
+    seedDoc,
+    seedSnippet,
+  }) => {
+    const id = await seedDoc(
+      "Snippets root",
+      "# Root heading\n\nA plain paragraph of text.\n\n- a list item\n- another\n",
+    );
+    await seedSnippet({
+      documentId: id,
+      css: `
+:scope { font-family: Georgia, serif; color: rgb(20, 30, 40); line-height: 2; }
+/* the root is the containment box: these are dropped */
+:scope { isolation: auto; display: contents; }
+.vault-md-p { letter-spacing: 3px; }
+`,
+    });
+    await openDoc(page, id);
+
+    const read = (selector: string) =>
+      page.evaluate((sel) => {
+        const element = document.querySelector(sel);
+        if (!element) return null;
+        const style = getComputedStyle(element);
+        return {
+          color: style.color,
+          font: style.fontFamily,
+          lineHeight: style.lineHeight,
+          letterSpacing: style.letterSpacing,
+        };
+      }, selector);
+
+    // Live: the paragraph line is marked and inherits from `.cm-content`.
+    const paragraph = ".cm-line.vault-cm-preview-paragraph";
+    await expect(page.locator(paragraph)).toHaveText("A plain paragraph of text.");
+    await expect.poll(async () => (await read(paragraph))?.color).toBe("rgb(20, 30, 40)");
+    const liveParagraph = (await read(paragraph))!;
+    const liveItem = (await read(".cm-line.vault-cm-preview-list"))!;
+    expect(liveParagraph.font).toContain("Georgia");
+    expect(liveParagraph.letterSpacing).toBe("3px");
+    expect(liveItem.color).toBe("rgb(20, 30, 40)");
+    expect(liveItem.lineHeight).toBe(liveParagraph.lineHeight);
+    const liveHeading = (await read(".cm-line.vault-cm-preview-heading-1"))!;
+    expect(liveHeading.color).toBe("rgb(20, 30, 40)");
+    // The containment survived the attempt to switch it off.
+    expect(await computed(page, ".cm-content", "isolation")).toBe("isolate");
+    expect(await computed(page, ".cm-content", "display")).not.toBe("contents");
+
+    // Read: the same values on the rendered paragraph and list item.
+    await setMode(page, "Read");
+    const readParagraph = ".vault-document-canvas .vault-md-p";
+    await expect.poll(async () => (await read(readParagraph))?.color).toBe("rgb(20, 30, 40)");
+    expect(await read(readParagraph)).toEqual(liveParagraph);
+    const readItem = (await read(".vault-document-canvas .vault-md-li"))!;
+    expect(readItem.color).toBe(liveItem.color);
+    expect(readItem.font).toBe(liveItem.font);
+    expect(readItem.lineHeight).toBe(liveItem.lineHeight);
+    expect(await computed(page, ".vault-document-canvas", "isolation")).toBe("isolate");
+    const readHeading = (await read(".vault-document-canvas .vault-md-h1"))!;
+    expect(readHeading.color).toBe(liveHeading.color);
+    expect(readHeading.font).toBe(liveHeading.font);
+  });
+
+  test("margins a snippet puts on Live lines do not shift where a click lands", async ({
+    page,
+    seedDoc,
+    seedSnippet,
+  }) => {
+    const sections = Array.from(
+      { length: 14 },
+      (_, n) => `## Section ${n + 1}\n\nParagraph number ${n + 1} with some words in it.\n`,
+    ).join("\n");
+    const id = await seedDoc("Snippets margins", `# Margins\n\n${sections}`);
+    await seedSnippet({
+      documentId: id,
+      css: ".vault-md-h2 { margin-top: 2.5em; margin-bottom: 1em; } .vault-md-p { margin: 0 0 1.25em; }",
+    });
+    await openDoc(page, id);
+    await expect(page.locator(".cm-content")).toHaveAttribute("data-vault-snippet-scope", id);
+
+    // Click the middle of a paragraph far down the document, then type there.
+    // CodeMirror draws only what is on screen: go to the end first.
+    await page.locator(".cm-line", { hasText: "Paragraph number 1 with" }).click();
+    await page.keyboard.press("Control+End");
+    const target = page.locator(".cm-line", { hasText: "Paragraph number 12 with" });
+    await expect(target).toBeVisible();
+    const box = (await target.boundingBox())!;
+    await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+    await page.keyboard.type("@");
+    await expect.poll(() => editorText(page)).toMatch(/Paragraph number 12 with[^\n]*@/);
+  });
+
   test("a viewer's pill and global opt-out remove another author's styling", async ({
     page,
     seedUser,

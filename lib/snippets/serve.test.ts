@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { compileSnippet } from "@/lib/snippets/compile";
+import { addLiveClassAliases } from "@/lib/snippets/live-aliases";
 import {
   applySnippetScope,
   snippetScopeAttribute,
@@ -56,5 +57,15 @@ describe("snippet serve path", () => {
 
   it("produces an empty serve when nothing survives compilation", () => {
     expect(serve("body { color: red }", DOC)).toBe("");
+  });
+
+  it("puts a :scope rule on the Live editor's content element, theme condition outside", () => {
+    const { css } = compileSnippet(":scope { color: #3b2a20 } :theme(dark) :scope { color: #ecdccb } .vault-md-p { margin: 0 }");
+    const live = applySnippetScope(addLiveClassAliases(css), DOC, { element: "cm-content" }) as string;
+    const scoped = `.cm-content.cm-content.cm-content[${snippetScopeAttribute}="${DOC}"]`;
+    // The alias pass reserializes without spaces.
+    expect(live.startsWith(`${scoped}{color:#3b2a20}`)).toBe(true);
+    expect(live).toContain(`html.dark ${scoped}{color:#ecdccb}`);
+    expect(live).toContain(`${scoped} :is(.vault-md-p,.vault-cm-preview-paragraph)`);
   });
 });

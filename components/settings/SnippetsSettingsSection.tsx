@@ -354,6 +354,8 @@ function SnippetEditor({ snippet, layout, onClose }: SnippetEditorProps) {
 
   const errors = diagnostics.filter((d) => d.severity === "error");
   const warnings = diagnostics.filter((d) => d.severity === "warning");
+  // Kept, but will not apply everywhere (Read-only selectors, unknown variables).
+  const notes = diagnostics.filter((d) => d.severity === "info");
 
   return (
     <div className="grid gap-4">
@@ -394,7 +396,7 @@ function SnippetEditor({ snippet, layout, onClose }: SnippetEditorProps) {
               height={layout === "page" ? "min(62vh, 640px)" : undefined}
             />
           </div>
-          {errors.length > 0 || warnings.length > 0 ? (
+          {errors.length > 0 || warnings.length > 0 || notes.length > 0 ? (
             <div className="grid gap-1 rounded-md border border-border/70 bg-muted/20 p-2 text-xs">
               {errors.map((d, index) => (
                 <p key={`e-${index}`} className="text-destructive">
@@ -404,6 +406,14 @@ function SnippetEditor({ snippet, layout, onClose }: SnippetEditorProps) {
               ))}
               {warnings.map((d, index) => (
                 <p key={`w-${index}`} className="text-muted-foreground">
+                  {d.line ? `L${d.line}: ` : ""}
+                  {d.message}
+                </p>
+              ))}
+              {notes.map((d, index) => (
+                <p key={`i-${index}`} className="text-muted-foreground/80">
+                  <span className="font-medium">Note</span>
+                  {" · "}
                   {d.line ? `L${d.line}: ` : ""}
                   {d.message}
                 </p>

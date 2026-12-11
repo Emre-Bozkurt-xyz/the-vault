@@ -49,16 +49,37 @@ and signed-in users can disable all author styling globally from
 | Public page, share link, workspace document view | Yes — full styling |
 | App chrome, sidebar, other documents, editor toolbars and menus | Never (by design) |
 
-In **Live** mode the editor draws some elements as styled lines rather than
-the HTML a viewer gets, so Vault widens these contract classes to match their
-Live-mode lines for you: headings (`.vault-md-h1` … `.vault-md-h6`),
-`.vault-md-strong`, `.vault-md-em`, inline `.vault-md-code`, `.vault-md-link`,
-`.vault-md-wiki-link`, `.vault-md-blockquote`, `.vault-md-li` and
-`.vault-md-hr`. Rendered blocks (callouts, tables, code blocks, math, embeds)
-are the real thing. Structure-dependent rules (for example
-`.vault-md-blockquote .vault-md-p`, or `.vault-md-p` itself) only match once a
-block is rendered, so check the result in **Read** mode, which is exactly what
-viewers see. Collaborators who turned off author styling see neither.
+### How Live mode differs (read this first)
+
+Read mode and shared pages show the rendered document. **Live** mode is the
+editor: it draws each heading, paragraph, list item and quote as its own line,
+so a few things work differently there.
+
+- **Start from `:scope`.** Font, colour and line height set on `:scope` (the
+  document root, see "Style the whole document with `:scope`" below) reach
+  every line in Live and every block in Read the same way. Most themes need little
+  else.
+- **These classes work in both:** headings (`.vault-md-h1` … `.vault-md-h6`),
+  `.vault-md-p`, `.vault-md-li`, `.vault-md-blockquote`, `.vault-md-hr`,
+  `.vault-md-strong`, `.vault-md-em`, inline `.vault-md-code`, `.vault-md-link`
+  and `.vault-md-wiki-link`. Vault matches them to Live's lines for you.
+  Rendered blocks (callouts, tables, code blocks, math, embeds) are the real
+  thing in both modes.
+- **Read only:** list containers (`.vault-md-ul`, `.vault-md-ol`) and one line
+  block inside another (`.vault-md-blockquote .vault-md-p`). Rules that rely on
+  the next block (`.vault-md-h1 + .vault-md-p`) may not match in Live, where the
+  blank line between blocks is a line too. A paragraph written over several
+  source lines is several lines in Live, so box styling (a drop cap, borders)
+  applies per line there.
+- **Vertical margins** on headings, paragraphs, list items and quotes apply in
+  Read only. Live ignores them, because the editor would otherwise put the
+  caret lines away from where you click; the blank lines between blocks give
+  Live its spacing. Padding works in both.
+- **The editor tells you.** Such rules are kept, and the editor lists a
+  **Note** for each, so you know before a reader does. Check the result in
+  **Read** mode, which is exactly what viewers see.
+
+Collaborators who turned off author styling see neither mode styled.
 
 ---
 
@@ -78,6 +99,65 @@ per-document scope:
 
 Because of this you **cannot** target `:root`, `html`, or `body` (those are
 rejected), and nothing you write can affect anything outside the document body.
+To style the body itself, use `:scope` (next section).
+
+---
+
+## Style the whole document with `:scope`
+
+`:scope` is the document body itself. Set the document-wide basics there once,
+and everything inside inherits them, in Read and Live alike:
+
+```css
+:scope {
+  font-family: "Iowan Old Style", Palatino, Georgia, serif;
+  font-size: 1.05rem;
+  line-height: 1.8;
+  color: light-dark(#3b2a20, #ecdccb);
+  --snip-accent: #b5562f;
+}
+```
+
+- **What it takes:** text styling (`font-*`, `line-height`, `letter-spacing`,
+  `word-spacing`, `text-align`, `text-transform`, `text-shadow`, `hyphens`, …),
+  `color`, backgrounds, `accent-color`, `caret-color`, `quotes`,
+  `list-style-type`, and any `--snip-*` variable. Layout, position, sizes,
+  margins and containment are dropped on `:scope` (the body is the box that
+  keeps your styling inside the document); put those on the blocks instead.
+- **Variables set on `:scope` reach every element**, so define your palette
+  there and read it anywhere with `var(--snip-accent)`.
+- **Headings take the `:scope` colour but keep their heading font** (and
+  `.vault-md-h6` stays muted); style `.vault-md-h1` … to change them.
+- `:scope .vault-md-p` works too, but `:scope` must come first, alone:
+  `.a :scope` and `:scope:hover` are dropped. Prefer a space over
+  `:scope >`, since the body's direct children differ between modes.
+- A `line-height` on `:scope` also sets `--vault-doc-line-height`, which
+  paragraphs, list items and Live's lines read. Use a plain number (`1.8`), so
+  it scales with each element's font size.
+
+---
+
+## Light, dark and the reader's theme
+
+Readers choose a theme (Light, Dark, Paper, Midnight, Graphite, or the system
+setting). Two ways to follow it:
+
+- **`light-dark(<light>, <dark>)`** picks a value for the current scheme:
+  `color: light-dark(#3b2a20, #ecdccb)`. Paper is a light scheme; Midnight and
+  Graphite are dark.
+- **`:theme(<name>)`** at the start of a selector makes a whole rule
+  conditional: `dark` and `light` match every theme of that scheme, and
+  `paper`, `midnight` and `graphite` match that theme only. It adds weight, so
+  it wins over the same rule without it.
+
+```css
+:scope { --snip-accent: #b5562f; }
+:theme(dark) :scope { --snip-accent: #e08a5f; }
+:theme(paper) .vault-md-h1 { letter-spacing: 0.02em; }
+```
+
+The theme tokens below (`var(--foreground)`, `var(--border)`, …) already
+follow the theme too.
 
 ---
 
@@ -281,7 +361,10 @@ icon to define a brand-new callout. For a game design doc:
 
 ### Your own `--snip-*` variables
 
-Define and reuse your own variables freely:
+Define and reuse your own variables freely. Set them on `:scope` to use them
+everywhere; set on one block, a variable reaches only that block and what is
+inside it. A `var()` that names neither a Vault variable nor one your snippet
+sets gets a **Note** in the editor (usually a typo).
 
 ```css
 .vault-md-h2 {
@@ -450,7 +533,37 @@ your own `--snip-*` variables. Every example here is compiled by Vault's real
 snippet compiler in its test suite, so each one saves without a single dropped
 rule.
 
-**Editorial: serif headings, a drop cap and quiet links**
+**Warm serif: the whole document from `:scope`**
+
+```css
+:scope {
+  font-family: "Iowan Old Style", Palatino, Georgia, serif;
+  font-size: 1.05rem;
+  line-height: 1.8;
+  color: light-dark(#3b2a20, #ecdccb);
+  --snip-accent: light-dark(#b5562f, #e08a5f);
+}
+
+.vault-md-h1,
+.vault-md-h2 {
+  font-family: inherit;
+  font-weight: 500;
+  color: var(--snip-accent);
+}
+
+.vault-md-link {
+  color: var(--snip-accent);
+  text-decoration-color: color-mix(in oklab, var(--snip-accent) 40%, transparent);
+}
+
+.vault-md-code {
+  font-family: var(--font-mono);
+  background: color-mix(in oklab, var(--snip-accent) 10%, transparent);
+}
+```
+
+**Editorial: serif headings, a drop cap and quiet links** (the drop cap is
+Read mode only)
 
 ```css
 .vault-md-h1,
@@ -577,6 +690,9 @@ The animation is skipped for readers who ask for reduced motion.
 | A rule "disappeared" | It used a blocked property/value/at-rule — check the editor's dropped-rule notes. |
 | Callout colors look wrong or unstyled | `--callout-color` was set as hex/named instead of an `R, G, B` triple. |
 | Custom icon didn't apply | Use a valid `lucide-<id>` from [lucide.dev/icons](https://lucide.dev/icons); raw `<svg>` values are stripped. On public pages the built-in icon shows first, then swaps once the page loads. |
-| Nothing changes in the editor while typing | You are in **Source** mode, which never applies snippets; switch to **Live** or **Read**. A rule that depends on structure (`.vault-md-p`, nested selectors) shows once the block is rendered or in Read mode. |
+| Nothing changes in the editor while typing | You are in **Source** mode, which never applies snippets; switch to **Live** or **Read**. |
+| Something shows in Read but not in Live | The editor's **Note** says why: a list container, one block inside another, or a rule that relies on the next block. Set document-wide styling on `:scope` instead. |
+| Paragraphs keep the app's font or colour | Set them on `:scope`, not on `*` or `:where(*)`, which also restyle code, math and embeds. |
+| A `:scope` property was dropped | The body only takes text styling, colours, backgrounds and variables. Put layout and spacing on the blocks. |
 | Styling works for you but not a viewer | The viewer turned off the **Custom styling** pill, or disabled author styling globally. |
 | A web font / background image won't load | External resources are blocked. Use system/theme fonts and gradients. |

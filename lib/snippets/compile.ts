@@ -11,6 +11,7 @@ import type {
 
 import { SNIPPET_LIMITS } from "@/lib/config/snippet-limits";
 import { snippetScopeSelector } from "@/lib/snippets/scope";
+import { isKnownSnippetVariable } from "@/lib/snippets/variables";
 
 /**
  * Server-only CSS snippet compiler. Parses author CSS, drops anything unsafe,
@@ -23,10 +24,17 @@ import { snippetScopeSelector } from "@/lib/snippets/scope";
  *  - no escape: every selector prefixed under the document scope; :root/html/
  *    body rejected; position:fixed/sticky removed
  *  - no script: only declarative CSS survives; output rejects `<`/`>`
+ *  - the root: `:scope` styles the scope element itself (the containment box),
+ *    so it takes only inheritable typography, colour, background and
+ *    variables (docs/34_SNIPPET_AUTHORING_PLAN.md)
+ *
+ * Severities: `error` fails the snippet, `warning` means something was
+ * dropped, `info` means it was kept but will not apply everywhere (Read-only
+ * selectors, unknown variables). Only errors change `ok`.
  */
 
 export type SnippetDiagnostic = {
-  severity: "error" | "warning";
+  severity: "error" | "warning" | "info";
   message: string;
   line?: number;
   column?: number;
@@ -303,6 +311,80 @@ const allowedProperties = new Set([
   "isolation",
 ]);
 
+/**
+ * What a `:scope` rule may set on the document root. The root is the
+ * containment box (`app/styles/snippets.css`, in a lower layer than snippet
+ * CSS), and in Live it is CodeMirror's `.cm-content`, so layout, position,
+ * containment, overflow and box properties stay off it; inheritable text
+ * styling, colours, backgrounds and variables are what a document-wide theme
+ * needs.
+ */
+const rootAllowedProperties = new Set([
+  "color",
+  "font",
+  "font-family",
+  "font-size",
+  "font-weight",
+  "font-style",
+  "font-variant",
+  "font-variant-numeric",
+  "font-variant-caps",
+  "font-feature-settings",
+  "font-stretch",
+  "font-kerning",
+  "line-height",
+  "letter-spacing",
+  "word-spacing",
+  "text-align",
+  "text-transform",
+  "text-shadow",
+  "text-underline-offset",
+  "text-decoration-color",
+  "text-decoration-thickness",
+  "hyphens",
+  "quotes",
+  "list-style-type",
+  "accent-color",
+  "caret-color",
+  "background",
+  "background-color",
+  "background-image",
+  "background-position",
+  "background-size",
+  "background-repeat",
+]);
+
+/**
+ * `:theme(<name>)` at the start of a selector: a condition on the page root,
+ * which the app's theme provider marks (`components/theme-provider.tsx`:
+ * `.dark` for every dark scheme, `data-theme` for the chosen theme). It is only
+ * ever an ancestor condition; the rule still styles inside the scope.
+ */
+export const snippetThemeConditions: Readonly<Record<string, string>> = {
+  dark: "html.dark",
+  light: "html:not(.dark)",
+  midnight: 'html[data-theme="midnight"]',
+  graphite: 'html[data-theme="graphite"]',
+  paper: 'html[data-theme="paper"]',
+};
+
+/** Contract classes drawn as one Live line each (`lib/snippets/live-aliases.ts`). */
+const lineLevelClasses = new Set([
+  "vault-md-h1",
+  "vault-md-h2",
+  "vault-md-h3",
+  "vault-md-h4",
+  "vault-md-h5",
+  "vault-md-h6",
+  "vault-md-p",
+  "vault-md-li",
+  "vault-md-blockquote",
+  "vault-md-hr",
+]);
+
+/** Contract classes Live mode never draws (list items are lines there). */
+const readOnlyClasses = new Set(["vault-md-ul", "vault-md-ol"]);
+
 const animationKeywords = new Set([
   "none",
   "initial",
@@ -336,7 +418,26 @@ type Ctx = {
   usesMotion: boolean;
   keyframePrefix: string;
   aborted: boolean;
+  /** Custom properties the snippet sets, and the ones it reads (first use). */
+  definedVariables: Set<string>;
+  usedVariables: Map<string, CssNode>;
+  infoMessages: Set<string>;
 };
+
+/** A kept-but-limited note; each message once per snippet. */
+function info(ctx: Ctx, message: string, node?: CssNode) {
+  if (ctx.infoMessages.has(message)) {
+    return;
+  }
+  ctx.infoMessages.add(message);
+  const loc = node?.loc?.start;
+  ctx.diagnostics.push({
+    severity: "info",
+    message,
+    line: loc?.line,
+    column: loc?.column,
+  });
+}
 
 function warn(ctx: Ctx, message: string, node?: CssNode) {
   const loc = node?.loc?.start;
@@ -445,8 +546,34 @@ function rewriteAnimationNames(value: CssNode, ctx: Ctx): boolean {
   return ok;
 }
 
-function processDeclaration(decl: Declaration, ctx: Ctx): string | null {
+const varReferencePattern = /var\(\s*(--[A-Za-z0-9_-]+)/g;
+
+function recordVariables(property: string, value: string, decl: Declaration, ctx: Ctx) {
+  if (property.startsWith("--")) {
+    ctx.definedVariables.add(decl.property);
+  }
+  for (const match of value.matchAll(varReferencePattern)) {
+    if (!ctx.usedVariables.has(match[1])) {
+      ctx.usedVariables.set(match[1], decl);
+    }
+  }
+}
+
+function processDeclaration(
+  decl: Declaration,
+  ctx: Ctx,
+  options: { root?: boolean } = {},
+): string | null {
   const property = decl.property.toLowerCase();
+
+  if (options.root && !property.startsWith("--") && !rootAllowedProperties.has(property)) {
+    warn(
+      ctx,
+      `Dropped "${decl.property}" on :scope (the document root takes only typography, colours, backgrounds and variables; style its blocks instead)`,
+      decl,
+    );
+    return null;
+  }
 
   // Custom-property definitions (--foo) are allowed — including app theming
   // hooks like --callout-color — because a variable is inert until read by an
@@ -473,15 +600,30 @@ function processDeclaration(decl: Declaration, ctx: Ctx): string | null {
   }
 
   const value = csstree.generate(decl.value).trim();
-  return `${decl.property}: ${value}${decl.important ? " !important" : ""}`;
+  recordVariables(property, value, decl, ctx);
+  const important = decl.important ? " !important" : "";
+  const out = `${decl.property}: ${value}${important}`;
+
+  // Read paragraphs and list items, and Live lines, set their own line height
+  // from this variable (app/styles/components.css, MarkdownEditor's theme), so
+  // a root line height reaches them as it would by inheritance.
+  if (options.root && property === "line-height") {
+    return `${out}; --vault-doc-line-height: ${value}${important}`;
+  }
+
+  return out;
 }
 
-function processDeclarationBlock(block: CssNode | null, ctx: Ctx): string {
+function processDeclarationBlock(
+  block: CssNode | null,
+  ctx: Ctx,
+  options: { root?: boolean } = {},
+): string {
   const parts: string[] = [];
 
   for (const child of listToArray((block as { children?: List<CssNode> })?.children)) {
     if (child.type === "Declaration") {
-      const out = processDeclaration(child, ctx);
+      const out = processDeclaration(child, ctx, options);
       if (out) {
         parts.push(out);
       }
@@ -528,8 +670,184 @@ function selectorIsSafe(selector: Selector, ctx: Ctx): boolean {
   return true;
 }
 
-function scopeSelectorList(list: SelectorList, ctx: Ctx): string | null {
-  const scoped: string[] = [];
+function isPseudo(node: CssNode | undefined, name: string): boolean {
+  return node?.type === "PseudoClassSelector" && node.name.toLowerCase() === name;
+}
+
+function selectorOf(nodes: CssNode[]): Selector {
+  return { type: "Selector", children: new csstree.List<CssNode>().fromArray(nodes) } as Selector;
+}
+
+/**
+ * Notes, never drops, for selectors that cannot match the same way in Live
+ * mode, where each heading, paragraph, list item and quote is its own line
+ * and lists have no container.
+ */
+function noteReadOnlySelector(nodes: CssNode[], text: string, ctx: Ctx, at: CssNode) {
+  const compounds: { classes: string[]; combinator: string | null }[] = [
+    { classes: [], combinator: null },
+  ];
+
+  for (const node of nodes) {
+    if (node.type === "Combinator") {
+      compounds.push({ classes: [], combinator: node.name });
+    } else {
+      csstree.walk(node, (inner) => {
+        if (inner.type === "ClassSelector") {
+          compounds[compounds.length - 1].classes.push(inner.name);
+        }
+      });
+    }
+  }
+
+  const isLine = (classes: string[]) => classes.some((name) => lineLevelClasses.has(name));
+
+  for (let index = 0; index < compounds.length; index += 1) {
+    const compound = compounds[index];
+    const readOnly = compound.classes.find((name) => readOnlyClasses.has(name));
+    if (readOnly) {
+      info(
+        ctx,
+        `"${text}" applies in Read mode and on shared pages only: Live has no .${readOnly} (each item is a line), so style .vault-md-li for both`,
+        at,
+      );
+    }
+
+    const previous = compounds[index - 1];
+    if (!previous || !isLine(previous.classes) || !isLine(compound.classes)) {
+      continue;
+    }
+    if (compound.combinator === " " || compound.combinator === ">") {
+      info(
+        ctx,
+        `"${text}" applies in Read mode and on shared pages only: in Live each block is its own line, never inside another`,
+        at,
+      );
+    } else if (compound.combinator === "+" || compound.combinator === "~") {
+      info(
+        ctx,
+        `"${text}" may not match in Live mode, where the blank lines between blocks are lines too`,
+        at,
+      );
+    }
+  }
+}
+
+type ScopedSelector = { text: string; root: boolean; lineSubject: boolean };
+
+const verticalMarginProperties = new Set([
+  "margin",
+  "margin-top",
+  "margin-bottom",
+  "margin-block",
+  "margin-block-start",
+  "margin-block-end",
+]);
+
+/** Whether the selector's subject (its last compound) is a Live line class. */
+function subjectIsLine(nodes: CssNode[]): boolean {
+  let lastCombinator = -1;
+  nodes.forEach((node, index) => {
+    if (node.type === "Combinator") lastCombinator = index;
+  });
+  return nodes
+    .slice(lastCombinator + 1)
+    .some((node) => node.type === "ClassSelector" && lineLevelClasses.has(node.name));
+}
+
+/**
+ * Scopes one selector under the document. Handles the two author forms that
+ * start a selector, `:theme(<name>)` (a condition on the page root) and
+ * `:scope` (the scope element itself, or the start of the chain), and drops
+ * either anywhere else: in a plain stylesheet `:scope` would mean `:root`.
+ */
+function scopeSelector(selector: Selector, ctx: Ctx): ScopedSelector | null {
+  const nodes = listToArray((selector as { children?: List<CssNode> }).children);
+  let index = 0;
+  let condition = "";
+
+  if (isPseudo(nodes[0], "theme")) {
+    const theme = csstree
+      .generate(selectorOf(listToArray((nodes[0] as { children?: List<CssNode> }).children)))
+      .trim()
+      .toLowerCase();
+    const resolved = Object.hasOwn(snippetThemeConditions, theme)
+      ? snippetThemeConditions[theme]
+      : undefined;
+    if (!resolved) {
+      warn(
+        ctx,
+        `Dropped selector (unknown theme "${theme}"; use ${Object.keys(snippetThemeConditions).join(", ")})`,
+        selector,
+      );
+      return null;
+    }
+    const next = nodes[1];
+    if (!next || next.type !== "Combinator" || next.name !== " ") {
+      warn(ctx, "Dropped selector (:theme() goes first, then a space and the rest, e.g. `:theme(dark) :scope`)", selector);
+      return null;
+    }
+    condition = `${resolved} `;
+    index = 2;
+  }
+
+  let root = false;
+  let chained = false;
+
+  if (isPseudo(nodes[index], "scope") && !(nodes[index] as { children?: unknown }).children) {
+    const after = nodes[index + 1];
+    if (!after) {
+      root = true;
+    } else if (after.type === "Combinator") {
+      chained = true;
+      if (after.name === ">") {
+        info(
+          ctx,
+          "`:scope >` matches different elements in Read (the rendered document) and Live (its lines); use `:scope` and a space",
+          selector,
+        );
+      }
+    } else {
+      warn(ctx, "Dropped selector (:scope stands alone at the start, e.g. `:scope { … }` or `:scope .vault-md-p`)", selector);
+      return null;
+    }
+    index += 1;
+  }
+
+  const rest = selectorOf(nodes.slice(index));
+  let misplaced = false;
+  csstree.walk(rest, (node) => {
+    if (isPseudo(node, "scope") || isPseudo(node, "theme")) {
+      misplaced = true;
+    }
+  });
+  if (misplaced) {
+    warn(ctx, "Dropped selector (:scope and :theme() only work at the start of a selector)", selector);
+    return null;
+  }
+
+  if (root) {
+    return { text: `${condition}${snippetScopeSelector}`, root: true, lineSubject: false };
+  }
+
+  if (!selectorIsSafe(rest, ctx)) {
+    return null;
+  }
+
+  const restText = csstree.generate(rest);
+  noteReadOnlySelector(nodes.slice(index), csstree.generate(selector), ctx, selector);
+
+  return {
+    text: chained
+      ? `${condition}${snippetScopeSelector}${restText}`
+      : `${condition}${snippetScopeSelector} ${restText}`,
+    root: false,
+    lineSubject: subjectIsLine(nodes.slice(index)),
+  };
+}
+
+function scopeSelectorList(list: SelectorList, ctx: Ctx): ScopedSelector[] {
+  const scoped: ScopedSelector[] = [];
 
   for (const selector of listToArray<Selector>(
     (list as { children?: List<Selector> }).children,
@@ -537,13 +855,13 @@ function scopeSelectorList(list: SelectorList, ctx: Ctx): string | null {
     if (selector.type !== "Selector") {
       continue;
     }
-    if (!selectorIsSafe(selector, ctx)) {
-      continue;
+    const out = scopeSelector(selector, ctx);
+    if (out) {
+      scoped.push(out);
     }
-    scoped.push(`${snippetScopeSelector} ${csstree.generate(selector)}`);
   }
 
-  return scoped.length > 0 ? scoped.join(", ") : null;
+  return scoped;
 }
 
 function processRule(rule: Rule, ctx: Ctx): string | null {
@@ -559,17 +877,40 @@ function processRule(rule: Rule, ctx: Ctx): string | null {
     return null;
   }
 
-  const selector = scopeSelectorList(prelude, ctx);
-  if (!selector) {
-    return null;
+  const scoped = scopeSelectorList(prelude, ctx);
+  const rootSelectors = scoped.filter((entry) => entry.root).map((entry) => entry.text);
+  const blockSelectors = scoped.filter((entry) => !entry.root).map((entry) => entry.text);
+  const out: string[] = [];
+
+  // A list that names the root and blocks (`:scope, .x`) becomes two rules,
+  // so the root keeps its narrower allowlist.
+  if (rootSelectors.length > 0) {
+    const body = processDeclarationBlock(rule.block, ctx, { root: true });
+    if (body) {
+      out.push(`${rootSelectors.join(", ")} { ${body} }`);
+    }
+  }
+  if (blockSelectors.length > 0) {
+    if (scoped.some((entry) => entry.lineSubject)) {
+      const margin = listToArray((rule.block as { children?: List<CssNode> })?.children).find(
+        (child): child is Declaration =>
+          child.type === "Declaration" && verticalMarginProperties.has(child.property.toLowerCase()),
+      );
+      if (margin) {
+        info(
+          ctx,
+          `Vertical margins on headings, paragraphs, list items and quotes apply in Read mode only: Live ignores them so the caret stays where you click (use padding, or rely on the blank lines between blocks)`,
+          margin,
+        );
+      }
+    }
+    const body = processDeclarationBlock(rule.block, ctx);
+    if (body) {
+      out.push(`${blockSelectors.join(", ")} { ${body} }`);
+    }
   }
 
-  const body = processDeclarationBlock(rule.block, ctx);
-  if (!body) {
-    return null;
-  }
-
-  return `${selector} { ${body} }`;
+  return out.length > 0 ? out.join("\n") : null;
 }
 
 function processKeyframes(atrule: Atrule, ctx: Ctx): string | null {
@@ -742,6 +1083,9 @@ export function compileSnippet(source: string): SnippetCompileResult {
     usesMotion: false,
     keyframePrefix: randomPrefix(),
     aborted: false,
+    definedVariables: new Set(),
+    usedVariables: new Map(),
+    infoMessages: new Set(),
   };
 
   collectKeyframeNames(ast, ctx);
@@ -750,6 +1094,16 @@ export function compileSnippet(source: string): SnippetCompileResult {
     (ast as { children?: List<CssNode> }).children,
     ctx,
   );
+
+  for (const [name, node] of ctx.usedVariables) {
+    if (!ctx.definedVariables.has(name) && !isKnownSnippetVariable(name)) {
+      info(
+        ctx,
+        `var(${name}) is neither a Vault variable nor set in this snippet, so it falls back (check the name)`,
+        node,
+      );
+    }
+  }
 
   if (ctx.usesMotion && css) {
     // Honor prefers-reduced-motion regardless of snippet content (invariant S6).

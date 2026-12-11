@@ -204,3 +204,98 @@ describe("compileSnippet — limits & safety", () => {
     expect(compileSnippet(src).css).toEqual(compileSnippet(src).css);
   });
 });
+
+describe("compileSnippet — the document root (:scope)", () => {
+  it("styles the scope element itself and mirrors line-height into the document variable", () => {
+    const { ok, css, diagnostics } = compileSnippet(
+      ":scope { font-family: Georgia, serif; color: #3b2a20; line-height: 1.8; --snip-accent: #b5562f }",
+    );
+    expect(ok).toBe(true);
+    expect(diagnostics).toEqual([]);
+    expect(css).toBe(
+      `${SCOPE} { font-family: Georgia,serif; color: #3b2a20; line-height: 1.8; --vault-doc-line-height: 1.8; --snip-accent: #b5562f }`,
+    );
+    expect(css).not.toContain(":scope");
+  });
+
+  it("keeps the containment box safe: layout, position and containment stay off the root", () => {
+    const { css, diagnostics } = compileSnippet(
+      ":scope { isolation: auto; position: absolute; z-index: 9; margin: -50px; display: contents; overflow: visible; width: 200vw; color: red }",
+    );
+    expect(css).toBe(`${SCOPE} { color: red }`);
+    expect(diagnostics.filter((d) => d.severity === "warning")).toHaveLength(7);
+    expect(diagnostics[0].message).toMatch(/on :scope/);
+  });
+
+  it("chains from the root with a space or a child combinator", () => {
+    expect(compileSnippet(":scope .vault-md-p { color: red }").css).toBe(`${SCOPE} .vault-md-p { color: red }`);
+    const child = compileSnippet(":scope > .x { color: red }");
+    expect(child.css).toBe(`${SCOPE}>.x { color: red }`);
+    expect(child.diagnostics.map((d) => d.severity)).toEqual(["info"]);
+  });
+
+  it("splits a list naming the root and blocks, so only the root is narrowed", () => {
+    const { css } = compileSnippet(":scope, .vault-md-p { color: red; margin: 0 }");
+    expect(css).toBe(`${SCOPE} { color: red }\n${SCOPE} .vault-md-p { color: red; margin: 0 }`);
+  });
+
+  it("drops :scope anywhere but the start (it would mean :root)", () => {
+    for (const source of [".a :scope { color: red }", ":scope:hover { color: red }", ":is(:scope) .x { color: red }"]) {
+      const { css, diagnostics } = compileSnippet(source);
+      expect(css).toBe("");
+      expect(diagnostics[0].severity).toBe("warning");
+    }
+  });
+});
+
+describe("compileSnippet — theme conditions", () => {
+  it("prefixes a condition on the page root, outside the scope", () => {
+    expect(compileSnippet(":theme(dark) :scope { color: #ecdccb }").css).toBe(`html.dark ${SCOPE} { color: #ecdccb }`);
+    expect(compileSnippet(":theme(light) .vault-md-h1 { color: #3b2a20 }").css).toBe(
+      `html:not(.dark) ${SCOPE} .vault-md-h1 { color: #3b2a20 }`,
+    );
+    expect(compileSnippet(":theme(paper) .x { color: red }").css).toBe(`html[data-theme="paper"] ${SCOPE} .x { color: red }`);
+  });
+
+  it("refuses unknown themes and misplaced conditions", () => {
+    expect(compileSnippet(":theme(neon) .x { color: red }").css).toBe("");
+    expect(compileSnippet(":theme(dark).x { color: red }").css).toBe("");
+    expect(compileSnippet(".x :theme(dark) { color: red }").css).toBe("");
+  });
+
+  it("lets light-dark() through", () => {
+    expect(compileSnippet(".vault-md-p { color: light-dark(#3b2a20, #ecdccb) }").ok).toBe(true);
+  });
+});
+
+describe("compileSnippet — notes on what Live mode cannot show", () => {
+  const notes = (source: string) =>
+    compileSnippet(source).diagnostics.filter((d) => d.severity === "info").map((d) => d.message);
+
+  it("notes list containers, nested line blocks and sibling combinators, and keeps them", () => {
+    expect(notes(".vault-md-ul { padding-left: 2rem }")[0]).toMatch(/Read mode.*vault-md-ul/);
+    expect(notes(".vault-md-blockquote .vault-md-p { color: red }")[0]).toMatch(/Read mode/);
+    expect(notes(".vault-md-h1 + .vault-md-p { margin: 0 }")[0]).toMatch(/blank lines/);
+    expect(compileSnippet(".vault-md-ul { padding-left: 2rem }").css).not.toBe("");
+  });
+
+  it("notes vertical margins on Live lines, once", () => {
+    const messages = notes(".vault-md-h2 { margin-top: 2em } .vault-md-p { margin: 0 0 1em }");
+    expect(messages).toEqual([expect.stringMatching(/Vertical margins.*Read mode only/)]);
+    expect(notes(".vault-md-h2 { margin-inline: 2em; padding-top: 1em }")).toEqual([]);
+    expect(notes(".vault-md-h2 .vault-md-em { margin-top: 1em }")).toEqual([]);
+  });
+
+  it("stays quiet for selectors that work in both", () => {
+    expect(notes(".vault-md-li .vault-md-strong { color: red }")).toEqual([]);
+    expect(notes(".vault-md-p, .vault-md-h2 { color: red }")).toEqual([]);
+    expect(notes(".callout .vault-md-p { color: red }")).toEqual([]);
+  });
+
+  it("notes variables that are neither Vault's nor set in the snippet, once each", () => {
+    const messages = notes(
+      ".a { --snip-accent: red; color: var(--snip-accent); border-color: var(--snip-acent); background: var(--snip-acent) } .b { color: var(--foreground); --x: var(--callout-color) }",
+    );
+    expect(messages).toEqual([expect.stringMatching(/var\(--snip-acent\)/)]);
+  });
+});

@@ -39,7 +39,8 @@ describe("css-snippets guide: examples gallery", () => {
 
   it.each(examples)("$title compiles cleanly with nothing dropped", ({ css }) => {
     const result = compileSnippet(css);
-    expect(result.diagnostics).toEqual([]);
+    // Notes (`info`) are allowed: a Read-only drop cap is still a fine example.
+    expect(result.diagnostics.filter((d) => d.severity !== "info")).toEqual([]);
     expect(result.ok).toBe(true);
     expect(result.css.length).toBeGreaterThan(0);
 

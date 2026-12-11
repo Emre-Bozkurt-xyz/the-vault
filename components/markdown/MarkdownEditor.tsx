@@ -1612,7 +1612,8 @@ export function MarkdownEditor({
           padding: "1.5rem",
         },
         ".cm-line": {
-          lineHeight: "1.75",
+          // A snippet's `:scope { line-height }` sets this (docs/34).
+          lineHeight: "var(--vault-doc-line-height, 1.75)",
         },
         ".cm-cursor, .cm-dropCursor": {
           borderLeftColor: "var(--foreground)",
@@ -1683,11 +1684,13 @@ export function MarkdownEditor({
           fontWeight: "700",
           textDecoration: "none",
         },
+        // Neutralize the default highlight colours by inheriting the line's
+        // colour, which is the foreground unless a snippet's `:scope` sets it.
         ".cm-line .ͼc, .cm-line .ͼd, .cm-line .ͼe, .cm-line .ͼf, .cm-line .ͼg, .cm-line .ͼh, .cm-line .ͼi, .cm-line .ͼj": {
-          color: "var(--foreground)",
+          color: "inherit",
         },
         ".cm-line [class*='tok-link'], .cm-line [class*='tok-url'], .cm-line [class*='tok-monospace'], .cm-line [class*='tok-meta']": {
-          color: "var(--foreground)",
+          color: "inherit",
         },
         ".cm-line span": {
           textDecorationColor:
@@ -3528,6 +3531,9 @@ const previewHeading6 = Decoration.line({ class: "vault-cm-preview-heading-6" })
 const previewQuote = Decoration.line({ class: "vault-cm-preview-quote" });
 const previewCodeBlock = Decoration.line({ class: "vault-cm-preview-codeblock" });
 const previewList = Decoration.line({ class: "vault-cm-preview-list" });
+// A plain paragraph line: no styles of its own, only the Live twin of
+// `.vault-md-p` for CSS snippets (`lib/snippets/live-aliases.ts`).
+const previewParagraph = Decoration.line({ class: "vault-cm-preview-paragraph" });
 const hiddenFrontmatterLine = Decoration.line({
   class: "vault-cm-hidden-frontmatter-line",
 });
@@ -5115,6 +5121,10 @@ function decorateInactiveMarkdownLine(
         );
       }
     }
+  }
+
+  if (!heading && !quote && !list && lineNumber > frontmatterEndLine && isParagraphLine(text)) {
+    ranges.push(previewParagraph.range(lineFrom));
   }
 
   addInlinePreviewDecorations(ranges, lineFrom, text, activePositions, revealPoints);
