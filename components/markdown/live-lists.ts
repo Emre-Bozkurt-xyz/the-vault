@@ -83,18 +83,16 @@ function isTaskLine(text: string) {
  * what was typed.
  */
 export function createTaskShorthandInput(stopCapturing: () => void = () => {}) {
-  return EditorView.inputHandler.of((view, from, to, text, insert) => {
-    if (text !== " " || from !== to || view.state.readOnly) return false;
+  /** Converts the caret's line when the text just before the caret is the shorthand. */
+  const convert = (view: EditorView) => {
+    const selection = view.state.selection.main;
+    if (!selection.empty || view.state.readOnly) return false;
 
-    const line = view.state.doc.lineAt(from);
-    const caret = from - line.from + 1;
-    if (caret > 24) return false;
-
-    const typed = `${line.text.slice(0, caret - 1)} ${line.text.slice(caret - 1)}`;
-    const replacement = taskShorthandReplacement(typed, caret);
+    const line = view.state.doc.lineAt(selection.head);
+    const caret = selection.head - line.from;
+    const replacement = caret <= 24 ? taskShorthandReplacement(line.text, caret) : null;
     if (!replacement || !isPlainTextLine(view.state, line)) return false;
 
-    view.dispatch(insert());
     stopCapturing();
     view.dispatch({
       changes: { from: line.from, to: line.from + caret, insert: replacement.insert },
@@ -104,7 +102,33 @@ export function createTaskShorthandInput(stopCapturing: () => void = () => {}) {
     });
     stopCapturing();
     return true;
-  });
+  };
+
+  return [
+    EditorView.inputHandler.of((view, from, to, text, insert) => {
+      // Phone keyboards type through composition, which must not be rewritten
+      // under them: those convert once the composition ends, below.
+      if (text !== " " || from !== to || view.composing) return false;
+
+      const line = view.state.doc.lineAt(from);
+      const caret = from - line.from + 1;
+      const typed = `${line.text.slice(0, caret - 1)} ${line.text.slice(caret - 1)}`;
+      if (caret > 24 || !taskShorthandReplacement(typed, caret)) return false;
+
+      view.dispatch(insert());
+      convert(view);
+      return true;
+    }),
+    EditorView.domEventHandlers({
+      compositionend(_event, view) {
+        // After CodeMirror has applied the composed text.
+        window.setTimeout(() => {
+          if (!view.composing) convert(view);
+        }, 0);
+        return false;
+      },
+    }),
+  ];
 }
 
 // ---------------------------------------------------------------------------
