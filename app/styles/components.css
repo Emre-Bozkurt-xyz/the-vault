@@ -195,6 +195,19 @@
     list-style: disc;
   }
 
+  /* Nested bullets as in Live mode: disc, circle, square, cycling. */
+  .vault-md-ul .vault-md-ul {
+    list-style: circle;
+  }
+
+  .vault-md-ul .vault-md-ul .vault-md-ul {
+    list-style: square;
+  }
+
+  .vault-md-ul .vault-md-ul .vault-md-ul .vault-md-ul {
+    list-style: disc;
+  }
+
   .vault-md-ol {
     list-style: decimal;
   }
@@ -553,7 +566,8 @@
     border-color: color-mix(in oklab, var(--destructive) 75%, transparent);
   }
 
-  .vault-md-li:has(.vault-md-checkbox) {
+  /* An item with its own box (not one whose children are tasks). */
+  .vault-md-li:has(> .vault-md-checkbox, > p:first-child > .vault-md-checkbox) {
     display: grid;
     grid-template-columns: 1rem minmax(0, 1fr);
     column-gap: 0.7rem;
@@ -561,11 +575,11 @@
     list-style: none;
   }
 
-  .vault-md-li:has(.vault-md-checkbox)::marker {
+  .vault-md-li:has(> .vault-md-checkbox, > p:first-child > .vault-md-checkbox)::marker {
     content: "";
   }
 
-  .vault-md-li:has(.vault-md-checkbox) .vault-md-checkbox {
+  .vault-md-li:has(> .vault-md-checkbox, > p:first-child > .vault-md-checkbox) > .vault-md-checkbox {
     grid-column: 1;
   }
 
@@ -574,7 +588,7 @@
    * column. Without this they auto-flow into the 1rem checkbox track and get
    * squeezed to a single character per line.
    */
-  .vault-md-li:has(.vault-md-checkbox) > :not(.vault-md-checkbox) {
+  .vault-md-li:has(> .vault-md-checkbox, > p:first-child > .vault-md-checkbox) > :not(.vault-md-checkbox) {
     grid-column: 2;
   }
 
@@ -893,15 +907,39 @@
     box-shadow: inset 3px 0 0 rgba(var(--callout-color), 0.85);
   }
 
+  /*
+   * Live lists (`components/markdown/live-lists.ts`). Each item sits at a fixed
+   * step per nesting level, whatever the source indentation (the leading
+   * whitespace is hidden), and its marker, bullet, number or checkbox, fills a
+   * column exactly `--list-marker-width` wide. The hanging indent is that same
+   * width, so wrapped lines start where the item's text does. The step equals
+   * the marker column, so a child's marker sits under its parent's text, as in
+   * Read mode. Lines inside an item (paragraphs, code, images) sit at its
+   * content column: `--vault-list-depth` is then the number of items around
+   * the line.
+   */
+  .vault-markdown-editor-live .cm-content {
+    --vault-list-step: 1.5rem;
+    --list-marker-width: 1.5rem;
+  }
+
   .vault-markdown-editor-live .cm-line.vault-cm-preview-list:not(.vault-cm-callout) {
-    --list-marker-width: 1.55rem;
-    padding-left: var(--list-marker-width) !important;
+    padding-left: calc(var(--vault-list-depth, 0) * var(--vault-list-step) + var(--list-marker-width)) !important;
     text-indent: calc(var(--list-marker-width) * -1);
+  }
+
+  .vault-markdown-editor-live .cm-line.vault-cm-list-continuation:not(.vault-cm-callout):not(.vault-cm-list-code) {
+    padding-left: calc(var(--vault-list-depth, 0) * var(--vault-list-step)) !important;
+  }
+
+  /* A code block in a list item: the box moves in, its own padding stays. */
+  .vault-markdown-editor-live .cm-line.vault-cm-list-code {
+    margin-left: calc(var(--vault-list-depth, 0) * var(--vault-list-step));
   }
 
   .vault-cm-list-marker {
     display: inline-flex;
-    width: 1.55rem;
+    width: var(--list-marker-width, 1.5rem);
     align-items: baseline;
     justify-content: center;
     color: var(--foreground);
@@ -911,8 +949,38 @@
     text-indent: 0;
   }
 
+  /* Bullets by depth: • then ◦ then ▪, cycling. */
   .vault-cm-list-marker-bullet {
     font-size: 0.92em;
+  }
+
+  .vault-cm-list-marker-bullet::before {
+    display: inline-block;
+    content: "\2022";
+    /* The font draws its bullet small; match Read mode's disc. */
+    transform: scale(1.35);
+  }
+
+  .cm-line[data-list-glyph="1"] .vault-cm-list-marker-bullet::before {
+    content: "\25E6";
+    transform: none;
+  }
+
+  .cm-line[data-list-glyph="2"] .vault-cm-list-marker-bullet::before {
+    content: "\25AA";
+    transform: none;
+  }
+
+  /* The checkbox fills the marker column exactly, so wrapped lines align. */
+  .vault-markdown-editor-live .cm-content .cm-line.vault-cm-preview-list .vault-cm-task-checkbox {
+    margin-left: 0;
+    margin-right: calc(var(--list-marker-width) - 1rem);
+  }
+
+  @media (max-width: 640px) {
+    .vault-markdown-editor-live .cm-content {
+      --vault-list-step: 1.2rem;
+    }
   }
 
   .vault-cm-list-marker-ordered {
@@ -5465,7 +5533,7 @@
 
   /* Code lines are excluded like callouts and lists: they are drawn as a box
      and need their own inner padding, or the code sits flush on its edge. */
-  .vault-editor-canvas .vault-markdown-editor-live .cm-line:not(.vault-cm-callout):not(.vault-cm-preview-list):not(.vault-cm-code-line) {
+  .vault-editor-canvas .vault-markdown-editor-live .cm-line:not(.vault-cm-callout):not(.vault-cm-preview-list):not(.vault-cm-list-continuation):not(.vault-cm-code-line) {
     padding-inline: 0 !important;
   }
 
