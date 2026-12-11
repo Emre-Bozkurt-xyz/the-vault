@@ -1,5 +1,6 @@
 import { extensionManifests } from "@/extensions/manifests";
 import type {
+  CommandContribution,
   ExtensionManifest,
   SlashCommandContribution,
 } from "@/lib/extension-api";
@@ -40,4 +41,13 @@ export function getSlashCommandContributions(): SlashCommandContributionEntry[] 
       sourceExtensionName: manifest.name,
     })),
   );
+}
+
+/**
+ * The editor commands the command palette lists for one extension: all but the
+ * ones that insert into the document (`CommandContribution.inserts`), which the
+ * editor's `/` menu offers instead.
+ */
+export function getPaletteCommands(manifest: ExtensionManifest): CommandContribution[] {
+  return (manifest.commands ?? []).filter((command) => !command.inserts);
 }

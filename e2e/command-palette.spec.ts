@@ -1,8 +1,11 @@
 import type { Page } from "@playwright/test";
 
-import { expect, test } from "./support/fixtures";
+import { expect, openDoc, test } from "./support/fixtures";
 
-/** The Ctrl+K palette: arrow keys while the mouse rests over the list. */
+/**
+ * The Ctrl+K palette: arrow keys while the mouse rests over the list, and what
+ * the palette leaves to the editor's `/` menu.
+ */
 const token = "zzpalettenav";
 
 const input = (page: Page) => page.getByPlaceholder("Search docs, assets, guides");
@@ -105,4 +108,60 @@ test("a repeat answer with the same results keeps the selection", async ({ page 
   await page.waitForTimeout(500);
 
   expect(await selectedRow(page)).toBe(steady + 3);
+});
+
+test("inserting belongs to the editor's / menu, not the palette", async ({ page, seedDoc, setExtension }) => {
+  for (const id of ["vault.calc", "vault.calendar", "vault.dictionary", "vault.kitchen", "vault.stickers"]) {
+    await setExtension(id, true);
+  }
+  const doc = await seedDoc("palette inserts", "# Inserts\n\nBody.\n\n");
+  await openDoc(page, doc);
+
+  await page.keyboard.press("Control+k");
+  // The document's own commands are there once the page has registered itself.
+  await input(page).fill("/sticker");
+  await expect(rows(page).filter({ hasText: "Toggle sticker layer" })).toHaveCount(1);
+  await expect(rows(page).filter({ hasText: "Add sticker" })).toHaveCount(0);
+
+  await input(page).fill("/insert");
+  await expect(palette(page)).toContainText("No matching command.");
+  await input(page).fill("/");
+  for (const label of [
+    "Insert",
+    "Make an ingredient card",
+    "Define a term",
+    "Reference a definition",
+    "Add sticker",
+  ]) {
+    await expect(rows(page).filter({ hasText: label })).toHaveCount(0);
+  }
+  await page.keyboard.press("Escape");
+
+  await page.locator(".cm-line", { hasText: "Body." }).click();
+  await page.keyboard.press("End");
+  await page.keyboard.press("Enter");
+  await page.keyboard.press("Enter");
+  await page.keyboard.type("/");
+  const menu = page.locator(".cm-tooltip-autocomplete");
+  await expect(menu).toBeVisible();
+  for (const title of [
+    "Calc value",
+    "Calc declarations",
+    "Calendar",
+    "Define a term",
+    "Reference a definition",
+    "Pantry",
+    "Ingredient card",
+    "Food dashboard",
+    "Sticker",
+  ]) {
+    await expect(menu.locator("li").filter({ hasText: title }).first()).toBeAttached();
+  }
+
+  // The new `/sticker` item runs the same command the palette used to.
+  await page.keyboard.type("sticker");
+  await expect(menu.locator("li[aria-selected]")).toContainText("Sticker");
+  await page.waitForTimeout(150);
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("dialog").filter({ hasText: "Pick a sticker" })).toBeVisible();
 });

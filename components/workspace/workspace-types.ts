@@ -40,7 +40,7 @@ export type ActiveDocumentCommandContext = {
   canStyle: boolean;
   /**
    * Extensions this viewer enabled and can author with here (empty without
-   * edit access). The palette lists their editor commands.
+   * edit access). The palette lists their editor commands that do not insert.
    */
   authoringExtensionIds: string[];
 };

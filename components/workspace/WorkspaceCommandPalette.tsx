@@ -49,6 +49,7 @@ import {
   type PointerPosition,
 } from "@/components/workspace/palette-list";
 import { clientExtensions } from "@/extensions/registry.client";
+import { getPaletteCommands } from "@/lib/extension-host/manifests";
 import { useVaultTheme } from "@/components/theme-provider";
 import { openWorkspaceSettings } from "@/components/settings/SettingsModalController";
 import { useGlobalShortcuts } from "@/components/shortcuts/KeybindingsProvider";
@@ -447,14 +448,15 @@ export function WorkspaceCommandPalette() {
 
       // Editor commands of the extensions this viewer can author with, from
       // their manifests (docs/23_EXTENSION_SDK_PLAN.md §7). Only extensions
-      // with an editor module: a command needs code to run.
+      // with an editor module: a command needs code to run. Commands that
+      // insert are left to the editor's `/` menu (`getPaletteCommands`).
       if (doc.canEdit) {
         for (const entry of clientExtensions) {
           if (!entry.editor || !doc.authoringExtensionIds.includes(entry.manifest.id)) {
             continue;
           }
 
-          for (const command of entry.manifest.commands ?? []) {
+          for (const command of getPaletteCommands(entry.manifest)) {
             list.push({
               id: `doc-${command.id}`,
               slug: command.id.slice(entry.manifest.id.length + 1),

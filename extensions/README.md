@@ -92,7 +92,7 @@ export default defineManifest({
   defaultEnabled: false,
   permissions: ["document:write-extension-state"],
   syntax: { blocks: ["stopwatch"] },
-  commands: [{ id: "vault.stopwatch.insert", label: "Insert stopwatch" }],
+  commands: [{ id: "vault.stopwatch.insert", label: "Insert stopwatch", inserts: true }],
   slashCommands: [
     { id: "vault.stopwatch.slash", label: "stopwatch", title: "Stopwatch",
       directive: "stopwatch", run: { command: "vault.stopwatch.insert" } },
@@ -224,6 +224,12 @@ export default defineEditor(manifest, {
 Every manifest command needs a handler (a type error otherwise). Commands reach
 the author three ways with no extra code: the toolbar, slash items that `run`
 them, and the command palette.
+
+Inserting belongs to the editor, so a command that puts something new into the
+document (Markdown at the cursor, or an object on the page such as a sticker)
+says `inserts: true` in the manifest. The palette leaves it out, so give it a
+slash item or the `/` menu cannot reach it either. Commands that only act, such
+as "Toggle sticker layer", leave `inserts` unset and stay in the palette.
 
 A command gets two host services beyond the editor text:
 

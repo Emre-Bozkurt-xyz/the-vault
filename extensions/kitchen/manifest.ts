@@ -59,9 +59,9 @@ export default defineManifest({
     ],
   },
   commands: [
-    { id: "vault.kitchen.insertPantry", label: "Insert pantry" },
-    { id: "vault.kitchen.insertIngredients", label: "Make an ingredient card" },
-    { id: "vault.kitchen.insertDashboard", label: "Insert a Food dashboard" },
+    { id: "vault.kitchen.insertPantry", label: "Insert pantry", inserts: true },
+    { id: "vault.kitchen.insertIngredients", label: "Make an ingredient card", inserts: true },
+    { id: "vault.kitchen.insertDashboard", label: "Insert a Food dashboard", inserts: true },
   ],
   slashCommands: [
     {
