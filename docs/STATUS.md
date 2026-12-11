@@ -2,7 +2,7 @@
 
 A snapshot of where the project is. Overwrite lines as they change; never
 append history here (history is `git log`). Keep it under 120 lines.
-Last updated: 2026-12-09.
+Last updated: 2026-12-11.
 
 ## What exists
 
@@ -90,13 +90,12 @@ In rough order. The first three are the current priorities.
 - Docs layout: this repo was restructured on 2026-12-06 to the "New project
   setup" pattern (the note `.kb/patterns/New project setup` in his vault).
   Say if anything about the new layout should change.
-- His own bug and polish lists are notes in his vault: `Vault TODO` and
-  `Known Bugs`.
+- `Vault TODO` (his note): every item is built on branch `overnight/vault-todo`
+  (2026-12-11), verified, not pushed: review it and say ship. `Known Bugs` waits.
 
 ## Known issues
 
-Open items only, one line each. The detailed write-ups of the older ones are
-in `docs/archive/known-issues-before-2026-12-06.md`.
+Open items only, one line each; older write-ups: `docs/archive/known-issues-before-2026-12-06.md`.
 
 - Strict CSP cannot be enforced yet: statically prerendered pages (`/privacy`,
   `/terms`) cannot carry a per-request nonce. The policy is report-only.
@@ -105,10 +104,9 @@ in `docs/archive/known-issues-before-2026-12-06.md`.
 - Embed bridge rendered snapshot (`GET /api/embed/documents/:id/rendered`):
   private asset images do not load for cross-origin viewers, and calendar
   state and sticker overlays are omitted (deliberate).
-- Calc: dragging a selection across an inline `:calc[…]` reveals its source
-  mid-drag.
-- Dev sign-in deletes the dev user's other sessions, so run one e2e suite at a
-  time against the shared database.
+- Calc: a drag selection across an inline `:calc[…]` reveals its source mid-drag.
+- Dev sign-in deletes the dev user's other sessions: one e2e suite at a time
+  per database (parallel agents: a database copy each, `AGENTS.md` §5).
 - HTML paste: a block pasted inside a list item or quote loses the indent or
   `> ` prefix; adjacent lists merge; footnotes and image sizes are not kept.
 - Code highlighting's 128 KiB budget is per rendered segment, not per document.
@@ -116,4 +114,6 @@ in `docs/archive/known-issues-before-2026-12-06.md`.
   unmeasured.
 - MCP: `read_document` loads the whole readable snapshot to compute backlinks.
   Fine at tens of documents; needs a link index if a vault grows large.
-- Lint: 23 pre-existing problems (15 errors, 8 warnings) as of 2026-12-06.
+- MCP: banning a user does not revoke their MCP access tokens, and token checks
+  ignore bans (`read_asset` alone checks); an auth change, not made yet.
+- Lint: 22 pre-existing problems (14 errors, 8 warnings) as of 2026-12-11.
