@@ -199,7 +199,7 @@ be scoped to this repo.
 - **Several agents at once**: one agent owns the dev stack (starts and stops
   it); the others only use it. Nobody runs `npm run build` while it is up.
 - **Agents that need their own code in a browser** (2026-12-11, four at once):
-  give each a worktree outside `C:\Thingsault` (its path is matched as a
+  give each a worktree outside `C:\Things\vault` (its path is matched as a
   prefix), its own ports and its own database copy (`createdb` + restore a
   `pg_dump` of `vault`), passed as env overrides (`DATABASE_URL`,
   `NEXTAUTH_URL`, `AUTH_URL`, `NEXT_PUBLIC_COLLAB_URL`, `COLLAB_PORT`) with
