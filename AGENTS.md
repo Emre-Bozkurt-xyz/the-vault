@@ -209,7 +209,10 @@ be scoped to this repo.
   connections. Turbopack refuses a `node_modules` junction (use `npm ci`, or
   `next dev --webpack`). `dev-stop.ps1` kills every `collab-server.mjs` on the
   machine, so stop extra stacks by PID, and give each extra watchdog its own
-  `-Log` file (they share one in `%TEMP%`; the second dies on the lock). Port
+  `-Log` file (they share one in `%TEMP%`; the second dies on the lock).
+  Direct uploads from another port need the local bucket's CORS origin:
+  `NEXTAUTH_URL=http://localhost:<port> node scripts/dev-storage.mjs`, and the
+  same with 3000 afterwards (it allows one origin). Port
   1337 is taken (Razer).
 - **Removing a git worktree** that ran Next: delete its `.next` (and any
   `node_modules` junction) with `cmd /c rmdir /s /q` first, which removes
