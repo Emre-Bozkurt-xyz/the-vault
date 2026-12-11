@@ -6,7 +6,9 @@
 > Left: a real chat asking for meal ideas, once recipes carry ingredient
 > cards. The clickable mockup is a private canvas
 > (https://claude.ai/artifact/MhMw33qfTKoeDXZywzxSQS). The "Open steps"
-> table at the end is the only record of progress.
+> table at the end is the only record of progress. A second pass on the
+> interface is planned in `33_KITCHEN_POLISH_PLAN.md` (2026-12-11), which
+> replaces §5 here where the two disagree.
 
 ## 1. Goal
 
