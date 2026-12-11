@@ -37,6 +37,7 @@ describe.skipIf(!databaseUrl)("MCP connector hardening (database)", () => {
 
   const userA = randomUUID();
   const userB = randomUUID();
+  const userC = randomUUID();
   const suffix = randomUUID().slice(0, 8);
   const clientX = `mcp_test_x_${suffix}`;
   const clientY = `mcp_test_y_${suffix}`;
@@ -56,6 +57,7 @@ describe.skipIf(!databaseUrl)("MCP connector hardening (database)", () => {
     await db.insert(schema.users).values([
       { id: userA, name: "MCP hardening test user A" },
       { id: userB, name: "MCP hardening test user B" },
+      { id: userC, name: "MCP hardening test user C (banned)" },
     ]);
 
     const common = {
@@ -88,7 +90,7 @@ describe.skipIf(!databaseUrl)("MCP connector hardening (database)", () => {
 
   afterAll(async () => {
     if (!db) return;
-    await db.delete(schema.users).where(orm.inArray(schema.users.id, [userA, userB]));
+    await db.delete(schema.users).where(orm.inArray(schema.users.id, [userA, userB, userC]));
     await db
       .delete(schema.mcpClients)
       .where(
@@ -173,6 +175,59 @@ describe.skipIf(!databaseUrl)("MCP connector hardening (database)", () => {
 
     const after = await connections.listConnectedAppsForUser(userA);
     expect(after.map((app) => app.clientId)).toEqual([clientY]);
+  });
+
+  it("refuses a banned user's tokens, and a ban revokes every grant and pending code", async () => {
+    const setBan = (bannedAt: Date | null, bannedUntil: Date | null) =>
+      db.update(schema.users).set({ bannedAt, bannedUntil }).where(orm.eq(schema.users.id, userC));
+
+    const onX = await oauth.issueTokens(grantInput(clientX, userC));
+    const onY = await oauth.issueTokens(grantInput(clientY, userC));
+    expect(await oauth.resolveAccessToken(onX.accessToken)).toMatchObject({ userId: userC });
+
+    // Banned but not yet revoked: tokens and refreshes are refused anyway.
+    await setBan(new Date(), null);
+    expect(await oauth.resolveAccessToken(onX.accessToken)).toBeNull();
+    expect(await oauth.rotateRefreshToken(onX.refreshToken, clientX)).toBeNull();
+
+    // The refusal follows the ban, so lifting it restores an unrevoked token.
+    await setBan(null, null);
+    expect(await oauth.resolveAccessToken(onY.accessToken)).toMatchObject({ userId: userC });
+
+    // What the admin ban action does: every grant and pending code goes.
+    const codeHash = oauth.sha256(`banned-code-${suffix}`);
+    await db.insert(schema.mcpAuthCodes).values({
+      codeHash,
+      clientId: clientY,
+      userId: userC,
+      redirectUri: "http://localhost:33418/callback",
+      codeChallenge: "c".repeat(43),
+      codeChallengeMethod: "S256",
+      expiresAt: new Date(Date.now() + 60_000),
+    });
+    await setBan(new Date(), null);
+    expect(await connections.revokeAllMcpAccessForUser(userC)).toBe(2);
+    expect(
+      await db.select().from(schema.mcpAuthCodes).where(orm.eq(schema.mcpAuthCodes.codeHash, codeHash)),
+    ).toHaveLength(0);
+    expect(await connections.listConnectedAppsForUser(userC)).toEqual([]);
+
+    // Revoked tokens stay dead after the ban ends; the user connects again.
+    await setBan(null, null);
+    expect(await oauth.resolveAccessToken(onX.accessToken)).toBeNull();
+    expect(await oauth.resolveAccessToken(onY.accessToken)).toBeNull();
+    expect(await oauth.rotateRefreshToken(onY.refreshToken, clientY)).toBeNull();
+
+    // A temporary ban that has run out blocks nothing.
+    await setBan(new Date(Date.now() - 120_000), new Date(Date.now() - 60_000));
+    const fresh = await oauth.issueTokens(grantInput(clientX, userC));
+    expect(await oauth.resolveAccessToken(fresh.accessToken)).toMatchObject({ userId: userC });
+    expect(await oauth.rotateRefreshToken(fresh.refreshToken, clientX)).not.toBeNull();
+
+    // Other users' grants are untouched by C's ban.
+    const forB = await oauth.issueTokens(grantInput(clientY, userB));
+    await setBan(new Date(), null);
+    expect(await oauth.resolveAccessToken(forB.accessToken)).toMatchObject({ userId: userB });
   });
 
   it("resolves the consent screen's client only for a registered, safe redirect URI", async () => {

@@ -113,6 +113,28 @@ function lastActivity(app: ConnectedApp): number {
 }
 
 /**
+ * Revokes every live MCP token of one user, for every client, and deletes any
+ * authorization code not yet exchanged. Called when an admin bans the user, so
+ * connected apps lose access at once; after a ban ends the user connects them
+ * again. Returns how many tokens were revoked.
+ */
+export async function revokeAllMcpAccessForUser(userId: string): Promise<number> {
+  const revoked = await db
+    .update(mcpTokens)
+    .set({ revokedAt: sql`now()` })
+    .where(and(eq(mcpTokens.userId, userId), isNull(mcpTokens.revokedAt)))
+    .returning({ clientId: mcpTokens.clientId });
+
+  await db.delete(mcpAuthCodes).where(eq(mcpAuthCodes.userId, userId));
+
+  for (const clientId of new Set(revoked.map((row) => row.clientId))) {
+    forgetMcpGrantUsage(clientId, userId);
+  }
+
+  return revoked.length;
+}
+
+/**
  * Revokes every live token of one user's grant to one client, and any
  * authorization code not yet exchanged, so the app loses access on its next
  * request. Scoped to `userId`: a client id belonging to another user's grant

@@ -3,7 +3,7 @@ import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import { and, eq, isNull, or, sql } from "drizzle-orm";
 
 import { db } from "@/db";
-import { mcpTokens } from "@/db/schema";
+import { mcpTokens, users } from "@/db/schema";
 
 // Path of the MCP streamable endpoint (basePath `/api/mcp` + transport segment).
 export const MCP_RESOURCE_PATH = "/api/mcp/mcp";
@@ -14,6 +14,14 @@ const refreshTokenTtlSeconds = 60 * 60 * 24 * 30; // 30 days
 const authCodeTtlSeconds = 60 * 5; // 5 minutes
 
 export { accessTokenTtlSeconds, refreshTokenTtlSeconds, authCodeTtlSeconds };
+
+/**
+ * The token's user is not banned: the SQL form of `isUserBanActive`
+ * (`server/authz.ts`), negated. A ban revokes a user's tokens
+ * (`revokeAllMcpAccessForUser`), and this refuses them anyway, so a token
+ * issued around the ban, or one a ban somehow missed, never works while it lasts.
+ */
+const userNotBanned = sql`(${users.bannedAt} is null or (${users.bannedUntil} is not null and ${users.bannedUntil} <= now()))`;
 
 /**
  * The public origin of this app. We prefer `NEXTAUTH_URL` (already configured for
@@ -117,7 +125,7 @@ export type ResolvedToken = {
 
 /**
  * Resolves a presented bearer access token to its owner, or null if it is
- * unknown, expired, or revoked.
+ * unknown, expired, revoked, or its user is banned.
  */
 export async function resolveAccessToken(
   accessToken: string,
@@ -131,11 +139,13 @@ export async function resolveAccessToken(
       expiresAt: mcpTokens.expiresAt,
     })
     .from(mcpTokens)
+    .innerJoin(users, eq(users.id, mcpTokens.userId))
     .where(
       and(
         eq(mcpTokens.accessTokenHash, sha256(accessToken)),
         isNull(mcpTokens.revokedAt),
         sql`${mcpTokens.expiresAt} > now()`,
+        userNotBanned,
       ),
     )
     .limit(1);
@@ -156,7 +166,7 @@ export async function resolveAccessToken(
 /**
  * Rotates a refresh token: validates the presented refresh token, revokes the
  * old row, and issues a fresh pair. Returns null if the refresh token is unknown,
- * expired, or already revoked.
+ * expired, already revoked, or its user is banned.
  */
 export async function rotateRefreshToken(
   refreshToken: string,
@@ -171,11 +181,13 @@ export async function rotateRefreshToken(
       resource: mcpTokens.resource,
     })
     .from(mcpTokens)
+    .innerJoin(users, eq(users.id, mcpTokens.userId))
     .where(
       and(
         eq(mcpTokens.refreshTokenHash, sha256(refreshToken)),
         eq(mcpTokens.clientId, clientId),
         isNull(mcpTokens.revokedAt),
+        userNotBanned,
         or(
           isNull(mcpTokens.refreshExpiresAt),
           sql`${mcpTokens.refreshExpiresAt} > now()`,

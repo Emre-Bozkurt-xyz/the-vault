@@ -15,6 +15,7 @@ import {
   type UserAllowance,
 } from "@/server/user-tiers";
 import { notifyCollabAccessChanged } from "@/server/collab-access-events";
+import { revokeAllMcpAccessForUser } from "@/server/mcp-connections";
 
 const USERS_PATH = "/dashboard/admin/users";
 
@@ -236,6 +237,8 @@ export async function banUserAction(formData: FormData) {
     })
     .where(eq(users.id, input.userId));
 
+  // Connected MCP apps lose access now, not when their tokens expire.
+  await revokeAllMcpAccessForUser(input.userId);
   await notifyCollabAccessChanged({ userId: input.userId });
   revalidatePath(USERS_PATH);
 }

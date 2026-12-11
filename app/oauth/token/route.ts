@@ -2,6 +2,7 @@ import { eq } from "drizzle-orm";
 
 import { db } from "@/db";
 import { mcpAuthCodes } from "@/db/schema";
+import { isUserActiveById } from "@/server/authz";
 import {
   OAUTH_SCOPE,
   issueTokens,
@@ -134,6 +135,11 @@ async function handleAuthorizationCode(form: FormData) {
     !verifyPkce(authCode.codeChallengeMethod, authCode.codeChallenge, codeVerifier)
   ) {
     return oauthError("invalid_grant", "PKCE verification failed.");
+  }
+
+  // A user banned between consent and this exchange gets no tokens.
+  if (!(await isUserActiveById(authCode.userId))) {
+    return oauthError("invalid_grant", "Authorization code is invalid.");
   }
 
   const tokens = await issueTokens({

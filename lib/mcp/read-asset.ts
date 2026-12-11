@@ -51,8 +51,9 @@ export async function readAssetForAgent(input: {
     );
   }
 
-  // The browser's content route treats a banned user as signed out; an MCP
-  // token outlives a ban, so check here.
+  // The browser's content route treats a banned user as signed out. The MCP
+  // token check already refuses banned users (`resolveAccessToken`); this is a
+  // second check because image bytes are the most sensitive thing MCP returns.
   const asset = (await isUserActiveById(input.userId))
     ? await getReadableAssetThroughAnyDocument({ assetId, userId: input.userId })
     : null;

@@ -114,6 +114,4 @@ Open items only, one line each; older write-ups: `docs/archive/known-issues-befo
   unmeasured.
 - MCP: `read_document` loads the whole readable snapshot to compute backlinks.
   Fine at tens of documents; needs a link index if a vault grows large.
-- MCP: banning a user does not revoke their MCP access tokens, and token checks
-  ignore bans (`read_asset` alone checks); an auth change, not made yet.
 - Lint: 22 pre-existing problems (14 errors, 8 warnings) as of 2026-12-11.
