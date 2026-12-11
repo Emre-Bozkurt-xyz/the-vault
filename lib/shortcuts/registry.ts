@@ -184,6 +184,16 @@ export const shortcuts: ShortcutDef[] = [
     defaultBinding: "Mod-Shift-7",
   },
   {
+    // Makes the selected lines tasks, or toggles a task done/undone (the same
+    // path as a click on its box). Mod-Enter as in Notion; CodeMirror's own
+    // Mod-Enter (insert a blank line) still applies inside code.
+    id: "editor.taskToggle",
+    label: "Task: create or toggle done",
+    category: "Blocks",
+    scope: "editor",
+    defaultBinding: "Mod-Enter",
+  },
+  {
     id: "editor.blockquote",
     label: "Blockquote",
     category: "Blocks",

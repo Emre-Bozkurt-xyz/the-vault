@@ -85,7 +85,7 @@ function nextStatusOnClick(marker: string) {
 }
 
 /** Toggles the task on the line holding `pos`. */
-function toggleTaskAt(view: EditorView, pos: number) {
+export function toggleTaskAt(view: EditorView, pos: number) {
   if (!view.state.facet(EditorView.editable)) return;
 
   const line = view.state.doc.lineAt(pos);
@@ -114,6 +114,47 @@ function toggleTaskAt(view: EditorView, pos: number) {
       to: line.from + edit.to,
       insert: edit.insert,
     })),
+    annotations: [Transaction.userEvent.of("input.task"), isolateHistory.of("full")],
+  });
+}
+
+/**
+ * The task shortcut on several task lines at once: all to done, or back to
+ * open when every one is done already, as one undo step. `:done[…]` stamping
+ * follows the Tasks setting, as a click does; a repeating task completes
+ * through the same callback a click uses.
+ */
+export function setTaskLinesStatus(view: EditorView, lineNumbers: readonly number[]) {
+  if (!view.state.facet(EditorView.editable)) return;
+
+  const { state } = view;
+  const tasks = lineNumbers.flatMap((number) => {
+    const line = state.doc.line(number);
+    const prefix = /^(?:[ \t]*>[ \t]?)*[ \t]*/.exec(line.text)?.[0] ?? "";
+    const marker = TASK_MARKER_PATTERN.exec(line.text.slice(prefix.length));
+    return marker ? [{ line, status: taskStatusFromMarker(marker[1]) }] : [];
+  });
+  const status = tasks.some((task) => task.status !== "done") ? "done" : "open";
+  const stampDone = state.facet(taskAuthoringEnabled);
+  const complete = state.facet(recurringTaskCompletion);
+  const today = todayDayKey();
+  const changes = [];
+
+  for (const { line, status: current } of tasks) {
+    if (current === status) continue;
+    if (status === "done" && stampDone && complete && findTaskFields(line.text).some((field) => field.name === "repeat" && field.valid)) {
+      complete({ line: line.number - 1, rawLine: line.text });
+      continue;
+    }
+    for (const edit of planTaskEdit(line.text, { type: "status", status }, today, { stampDone }) ?? []) {
+      changes.push({ from: line.from + edit.from, to: line.from + edit.to, insert: edit.insert });
+    }
+  }
+
+  if (!changes.length) return;
+
+  view.dispatch({
+    changes,
     annotations: [Transaction.userEvent.of("input.task"), isolateHistory.of("full")],
   });
 }
