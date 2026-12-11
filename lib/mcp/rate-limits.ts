@@ -18,13 +18,19 @@ import { checkRateLimit } from "@/lib/rate-limit";
  *   version (kept to the newest 30 per document), so 30 writes a minute keeps
  *   a runaway loop from flushing a document's whole assistant history in under
  *   a minute while leaving a normal editing session untouched.
+ * - `read_asset` also spends from `.image`: it reads a whole file from storage
+ *   and re-encodes it, and each answer is large.
  *
  * Discovery (`initialize`, `tools/list`, notifications) is never limited.
  */
 export const MCP_RATE_LIMITS = {
   all: { limit: 120, windowMs: 60_000 },
   write: { limit: 30, windowMs: 60_000 },
+  image: { limit: 30, windowMs: 60_000 },
 } as const;
+
+/** Read tools that cost far more than a metadata read. */
+export const MCP_IMAGE_TOOLS: ReadonlySet<string> = new Set(["read_asset"]);
 
 /** Built-in tools that change data. Everything else built in only reads. */
 export const MCP_WRITE_TOOLS: ReadonlySet<string> = new Set([
@@ -126,23 +132,28 @@ export type McpRateLimitDecision =
   | { ok: true }
   | {
       ok: false;
-      scope: "all" | "write";
+      scope: keyof typeof MCP_RATE_LIMITS;
       limit: number;
       windowMs: number;
       retryAfterMs: number;
     };
 
 /**
- * Spends one call from the grant's budgets. A write is checked against the
- * write budget first, so a refused write does not also use up a read.
+ * Spends one call from the grant's budgets. A write or image read is checked
+ * against its own budget first, so a refused one does not also use up a call.
  */
 export function checkMcpToolRateLimit(
   grant: McpGrant,
   kind: McpCallKind,
   now: number = Date.now(),
+  tool?: string,
 ): McpRateLimitDecision {
   const base = `mcp:${grant.clientId}:${grant.userId}`;
-  const scopes: Array<"write" | "all"> = kind === "write" ? ["write", "all"] : ["all"];
+  const scopes: Array<keyof typeof MCP_RATE_LIMITS> = [
+    ...(kind === "write" ? (["write"] as const) : []),
+    ...(tool && MCP_IMAGE_TOOLS.has(tool) ? (["image"] as const) : []),
+    "all",
+  ];
 
   for (const scope of scopes) {
     const { limit, windowMs } = MCP_RATE_LIMITS[scope];
@@ -162,7 +173,9 @@ export function rateLimitMessage(
   decision: Extract<McpRateLimitDecision, { ok: false }>,
 ): string {
   const seconds = Math.max(1, Math.ceil(decision.retryAfterMs / 1000));
-  const what = decision.scope === "write" ? "write tool calls" : "tool calls";
+  const what = { all: "tool calls", write: "write tool calls", image: "image reads" }[
+    decision.scope
+  ];
   return `Rate limit exceeded: at most ${decision.limit} ${what} per minute for this connection. Retry in ${seconds} second${seconds === 1 ? "" : "s"}.`;
 }
 
@@ -226,7 +239,7 @@ export async function refuseOverBudgetToolCalls(
 
   for (const call of calls) {
     const kind = classifyMcpToolCall(call.tool, call.args);
-    const decision = checkMcpToolRateLimit(grant, kind, now);
+    const decision = checkMcpToolRateLimit(grant, kind, now, call.tool);
 
     if (!decision.ok) {
       const action = extensionActionIdOf(call.tool, call.args);

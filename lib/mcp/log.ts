@@ -15,7 +15,7 @@ export type McpLogEvent = {
   userId: string | null;
   clientId: string | null;
   durationMs: number;
-  limitScope?: "all" | "write";
+  limitScope?: "all" | "write" | "image";
   retryAfterMs?: number;
 };
 

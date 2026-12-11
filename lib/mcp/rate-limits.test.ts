@@ -8,6 +8,7 @@ import {
   checkMcpToolRateLimit,
   classifyMcpToolCall,
   extractToolCalls,
+  rateLimitMessage,
   rateLimitedResponse,
   refuseOverBudgetToolCalls,
 } from "@/lib/mcp/rate-limits";
@@ -51,6 +52,7 @@ describe("classifyMcpToolCall", () => {
       "get_outline",
       "list_versions",
       "search_assets",
+      "read_asset",
       "list_extension_actions",
     ]) {
       expect(classifyMcpToolCall(tool, {})).toBe("read");
@@ -196,6 +198,36 @@ describe("rateLimitedResponse", () => {
     );
     const body = (await response.json()) as Array<{ id: number }>;
     expect(body.map((entry) => entry.id)).toEqual([1, 2]);
+  });
+});
+
+describe("the image budget", () => {
+  it("limits read_asset on its own, without touching other reads", () => {
+    const now = 2_000_000;
+    for (let i = 0; i < MCP_RATE_LIMITS.image.limit; i += 1) {
+      expect(checkMcpToolRateLimit(grant, "read", now, "read_asset").ok).toBe(true);
+    }
+
+    const refused = checkMcpToolRateLimit(grant, "read", now, "read_asset");
+    expect(refused).toMatchObject({ ok: false, scope: "image" });
+    if (!refused.ok) {
+      expect(rateLimitMessage(refused)).toContain(
+        `at most ${MCP_RATE_LIMITS.image.limit} image reads per minute`,
+      );
+    }
+    expect(checkMcpToolRateLimit(grant, "read", now, "read_document").ok).toBe(true);
+  });
+
+  it("still spends the overall budget", () => {
+    const now = 3_000_000;
+    for (let i = 0; i < MCP_RATE_LIMITS.all.limit; i += 1) {
+      checkMcpToolRateLimit(grant, "read", now, "read_document");
+    }
+
+    expect(checkMcpToolRateLimit(grant, "read", now, "read_asset")).toMatchObject({
+      ok: false,
+      scope: "all",
+    });
   });
 });
 

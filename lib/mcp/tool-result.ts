@@ -1,7 +1,11 @@
 /** Shared result shaping for the Vault MCP tools. */
 
+export type ToolContent =
+  | { type: "text"; text: string }
+  | { type: "image"; data: string; mimeType: string };
+
 export type ToolResult = {
-  content: { type: "text"; text: string }[];
+  content: ToolContent[];
   isError?: boolean;
 };
 
@@ -11,6 +15,11 @@ export function text(value: string): ToolResult {
 
 export function json(value: unknown): ToolResult {
   return text(JSON.stringify(value, null, 2));
+}
+
+/** An MCP image content block (`data` is base64) followed by what it is. */
+export function image(data: string, mimeType: string, details: unknown): ToolResult {
+  return { content: [{ type: "image", data, mimeType }, ...json(details).content] };
 }
 
 export function failure(message: string): ToolResult {

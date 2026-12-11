@@ -12,6 +12,11 @@ import { listAssetsForUser } from "@/server/assets";
 import { normalizeTagList } from "@/lib/content-metadata";
 import { resolveMcpUserId } from "@/lib/mcp/user";
 import {
+  AGENT_IMAGE_DEFAULT_DIMENSION,
+  AGENT_IMAGE_MAX_DIMENSION,
+} from "@/lib/mcp/asset-image";
+import { readAssetForAgent } from "@/lib/mcp/read-asset";
+import {
   sliceMarkdownByHeading,
   sliceMarkdownByLineRange,
 } from "@/lib/mcp/markdown-slice";
@@ -611,7 +616,7 @@ export function registerVaultDocumentTools(server: McpServer): void {
     {
       title: "Search assets",
       description:
-        "Find the current user's uploaded assets (images, PDFs, other files) to embed in documents. Filter by free text (matched in name/description/alt text), tags, and kind. Returns each asset's id, name, kind, description, alt text, tags, and size. Pass an id to embed_asset to place it in a document with styling.",
+        "Find the current user's uploaded assets (images, PDFs, other files) to embed in documents. Filter by free text (matched in name/description/alt text), tags, and kind. Returns each asset's id, name, kind, description, alt text, tags, and size. Pass an id to read_asset to look at an image, or to embed_asset to place it in a document with styling.",
       inputSchema: {
         query: z
           .string()
@@ -682,5 +687,37 @@ export function registerVaultDocumentTools(server: McpServer): void {
 
         return json({ count: matches.length, assets: matches });
       }),
+  );
+
+  server.registerTool(
+    "read_asset",
+    {
+      title: "View an asset",
+      description:
+        "Look at an uploaded image: returns the picture itself, scaled down, with its name, size, alt text and description. Takes the id from an embed in a document (`![[asset:<id>|…]]`) or from search_assets, for any asset the current user can open, including images in documents shared with them. PDFs, videos and other files return metadata only.",
+      inputSchema: {
+        assetId: z
+          .string()
+          .min(1)
+          .max(500)
+          .describe("The asset id, `asset:<id>`, or the whole `![[asset:<id>|…]]` embed."),
+        maxDimension: z
+          .number()
+          .int()
+          .positive()
+          .optional()
+          .describe(
+            `Longest side of the returned image in pixels (default ${AGENT_IMAGE_DEFAULT_DIMENSION}, at most ${AGENT_IMAGE_MAX_DIMENSION}). Smaller costs less context.`,
+          ),
+      },
+    },
+    async ({ assetId, maxDimension }, extra) =>
+      runTool(async () =>
+        readAssetForAgent({
+          userId: resolveMcpUserId(extra),
+          reference: assetId,
+          maxDimension,
+        }),
+      ),
   );
 }

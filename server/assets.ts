@@ -1662,6 +1662,51 @@ export async function getReadableAsset(input: {
 }
 
 /**
+ * The asset a signed-in user can open somewhere in the app, for a caller with
+ * no page to name the document (MCP `read_asset`). Every yes or no is
+ * {@link getReadableAsset}'s: asked first without a document (public or own),
+ * then once per document that embeds the asset, which is what the browser asks
+ * with `?doc=`. Only `ready` assets: a binned file is gone from MCP, even for
+ * its owner. Takes a caller-supplied `userId`, so never expose it as a server
+ * action; the caller authenticates and checks bans.
+ */
+export async function getReadableAssetThroughAnyDocument(input: {
+  assetId: string;
+  userId: string;
+}) {
+  let readable = await getReadableAsset(input);
+
+  if (!readable) {
+    const links = await db
+      .select({ documentId: documentAssets.documentId })
+      .from(documentAssets)
+      .where(eq(documentAssets.assetId, input.assetId));
+
+    for (const { documentId } of links) {
+      readable = await getReadableAsset({ ...input, documentId });
+      if (readable) break;
+    }
+  }
+
+  if (!readable || readable.status !== "ready") {
+    return null;
+  }
+
+  const [details] = await db
+    .select({
+      altText: assets.altText,
+      description: assets.description,
+      width: assets.width,
+      height: assets.height,
+    })
+    .from(assets)
+    .where(eq(assets.id, readable.id))
+    .limit(1);
+
+  return details ? { ...readable, ...details } : null;
+}
+
+/**
  * Decides what an upload is from its leading bytes and its total size: the
  * sniffed type, the asset kind, the stored extension, and whether it is within
  * the cap for that kind. `head` may be the whole file (single-request uploads)
