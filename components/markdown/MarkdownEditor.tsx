@@ -213,6 +213,7 @@ import {
   createTaskShorthandInput,
   deleteTaskBoxBackward,
   indentListItems,
+  insertBlockInListItem,
   toggleTaskCommand,
 } from "@/components/markdown/live-lists";
 import { useKeybindings } from "@/components/shortcuts/KeybindingsProvider";
@@ -7126,8 +7127,10 @@ function toggleCodeFence(view: EditorView) {
   }
 
   // Leave the cursor on the language word and open the language menu: picking
-  // one names the block and, for an empty block, fills in starter code.
-  insertBlock(view, `\`\`\`\n${selectedText || ""}\n\`\`\``, 3);
+  // one names the block and, for an empty block, fills in starter code. In a
+  // list item the block continues the item (`live-lists.ts`).
+  const fence = `\`\`\`\n${selectedText || ""}\n\`\`\``;
+  if (!insertBlockInListItem(view, fence, 3)) insertBlock(view, fence, 3);
   startCompletion(view);
 }
 
@@ -7257,6 +7260,9 @@ function ExtensionLinkHoverCard({
 }
 
 function insertMarkdownAtSelection(view: EditorView, markdown: string) {
+  // An image inserted in a list item continues the item (`live-lists.ts`).
+  if (insertBlockInListItem(view, markdown, null)) return;
+
   const selection = view.state.selection.main;
   const line = view.state.doc.lineAt(selection.from);
   const needsLeadingBreak = selection.from > line.from;

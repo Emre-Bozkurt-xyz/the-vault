@@ -1457,6 +1457,10 @@
     font-family: var(--font-sans);
   }
   .vault-cm-image-block-preview { padding-block: 0.2rem 0.45rem; }
+  /* An image continuing a list item sits at the item's content column (`live-lists.ts`). */
+  .vault-markdown-editor-live .vault-cm-image-block.vault-cm-list-nested-block {
+    padding-left: calc(var(--vault-list-depth, 0) * var(--vault-list-step, 1.5rem));
+  }
   .vault-cm-image-block .vault-asset-embed--image,
   .vault-cm-image-block .vault-asset-embed--file,
   .vault-cm-image-block .vault-asset-embed--missing {
