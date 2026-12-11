@@ -199,16 +199,18 @@ be scoped to this repo.
 - **Several agents at once**: one agent owns the dev stack (starts and stops
   it); the others only use it. Nobody runs `npm run build` while it is up.
 - **Agents that need their own code in a browser** (2026-12-11, four at once):
-  give each a worktree outside `C:\Things\vault` (its path is matched as a
-  prefix), its own ports and its own database copy (`createdb` + restore a
-  `pg_dump` of `vault`), passed as env overrides (`DATABASE_URL`,
-  `NEXTAUTH_URL`, `AUTH_URL`, `NEXT_PUBLIC_COLLAB_URL`, `COLLAB_PORT`) with
-  `DATABASE_POOL_MAX=2`: several dev servers otherwise exhaust Postgres's 100
-  connections. Turbopack refuses a `node_modules` junction (use `npm ci` or
+  give each a worktree outside `C:\Things\vault` (that path is matched as a
+  prefix), its own ports and its own database copy (`createdb` plus a restored
+  `pg_dump` of `vault`). Pass them as env overrides (`DATABASE_URL`,
+  `NEXTAUTH_URL`, `AUTH_URL`, `NEXT_PUBLIC_COLLAB_URL`, `COLLAB_PORT`) to Next
+  and collab, and the same `DATABASE_URL` to Playwright: the e2e fixtures seed
+  through it, falling back to `.env.local`, i.e. the shared `vault`. Add
+  `DATABASE_POOL_MAX=2`, or several dev servers exhaust Postgres's 100
+  connections. Turbopack refuses a `node_modules` junction (use `npm ci`, or
   `next dev --webpack`). `dev-stop.ps1` kills every `collab-server.mjs` on the
-  machine, so stop extra stacks by PID; give each extra watchdog its own
-  `-Log` file (they share one in `%TEMP%` and the second dies on the lock).
-  Port 1337 is taken (Razer).
+  machine, so stop extra stacks by PID, and give each extra watchdog its own
+  `-Log` file (they share one in `%TEMP%`; the second dies on the lock). Port
+  1337 is taken (Razer).
 - **Removing a git worktree** that ran Next: delete its `.next` (and any
   `node_modules` junction) with `cmd /c rmdir /s /q` first, which removes
   links without following them. Turbopack links packages such as `sharp` and
