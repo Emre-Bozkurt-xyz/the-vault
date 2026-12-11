@@ -90,8 +90,8 @@ In rough order. The first three are the current priorities.
 - Docs layout: this repo was restructured on 2026-12-06 to the "New project
   setup" pattern (the note `.kb/patterns/New project setup` in his vault).
   Say if anything about the new layout should change.
-- `Vault TODO` (his note): every item is built on branch `overnight/vault-todo`
-  (2026-12-11), verified, not pushed: review it and say ship. `Known Bugs` waits.
+- `Vault TODO` (his note): every item shipped 2026-12-11 (lists, toolbar, Ctrl+K,
+  `read_asset`); try them on real documents. `Known Bugs` waits.
 
 ## Known issues
 
