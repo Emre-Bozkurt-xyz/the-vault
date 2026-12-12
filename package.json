@@ -3,6 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "scripts": {
+    "postinstall": "node scripts/apply-patches.mjs",
     "predev": "node scripts/generate-extension-registry.mjs",
     "dev": "next dev",
     "collab": "node scripts/collab-server.mjs",
@@ -106,6 +107,7 @@
     "drizzle-kit": "^0.31.10",
     "eslint": "^9",
     "eslint-config-next": "16.2.6",
+    "patch-package": "^8.0.1",
     "rehype-stringify": "^10.0.1",
     "remark-rehype": "^11.1.2",
     "tailwindcss": "^4",

@@ -47,7 +47,8 @@ summarized in the decisions below.
 5. **Guide first.** The guide opens with how the modes differ, then `:scope`,
    theming and variables, so people and agents learn the model before the class
    list.
-6. **Live lines take no vertical margin** (found the same day: the user's
+6. **Live lines take no vertical margin** (superseded the same day by
+   CodeMirror's gap patch, docs/35; the rule and its note are gone). Found when the user's
    caret landed lines below the click on the Welcome page). CodeMirror measures
    each line without its margins, so scoped Live lines get `margin-block: 0`
    and `float: none` from a layered `!important` rule no snippet can beat, and
@@ -68,4 +69,8 @@ summarized in the decisions below.
 | [x] | 4. `info` diagnostics for Read-only rules, margins on lines and unknown variables | Done 2026-12-11; the snippet editor shows them as Notes |
 | [x] | 5. Guide, contract and MCP descriptions | Done 2026-12-11 |
 | [ ] | 6. Let agents see the result | Design and ask first: a headless browser is a new service. Options: a screenshot per mode, or a per-mode report of which rules matched |
-| [ ] | 7. Rewrite the Welcome page's "Warm serif" snippet with `:scope` | After deploy, through MCP |
+| [ ] | 7. Rewrite the Welcome page's "Warm serif" snippet with `:scope` | Deployed 2026-12-11 (`1a1dd7b`); needs a session whose Vault tools include the snippet tools |
+| [ ] | 8. Folder snippets: attach to a folder, every document inside gets them (folder chain first, then the document's own) | Chosen by the user 2026-12-11; schema change |
+| [ ] | 9. Personal theme: snippets applied to every document the user views, for them only | Chosen 2026-12-11 |
+| [ ] | 10. Bundled fonts: a few open-licence fonts served from Vault, usable by name | Chosen 2026-12-11; font files in the repo |
+| [ ] | 11. Snippet settings (owner-set `--snip-*` values per document), block hooks (`{.snip-x}` on a block), CSS nesting | Chosen 2026-12-11; hooks and nesting after `35_LIVE_BLOCK_ARCHITECTURE_PLAN.md` step 2 |

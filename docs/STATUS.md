@@ -42,7 +42,8 @@ first lines say so).
 | Media library, folders, Bin, share links | `26_MEDIA_LIBRARY_AND_FOLDERS_PLAN.md` | All slices deployed. Left: Playwright media specs |
 | Settings and extension browser | `13_SETTINGS_AND_EXTENSION_BROWSER_PLAN.md` | Built. Left: a browser pass over the settings modal |
 | Metadata, tags, search | `14_METADATA_TAGS_SEARCH_PLAN.md` | Built. Left: click through folder default tags in a running app |
-| Snippet authoring | `34_SNIPPET_AUTHORING_PLAN.md` | Slices 1-5 built 2026-12-11 (`:scope` root, `:theme()`, Live paragraph class, Read-only notes, guide), with the fix for Live clicks landing low under snippet margins. Left: slice 6, letting agents see the result (a new service, needs a go-ahead) |
+| Live block architecture | `35_LIVE_BLOCK_ARCHITECTURE_PLAN.md` | Proposed 2026-12-11: Live builds Read's block structure with CodeMirror block wrappers, and a five-line CodeMirror patch makes margins measure correctly (spike: clicks exact with it, up to 4 lines low without). Steps 1 (the patch, click spec) and 2 (wrappers for headings, paragraphs, quotes; one stylesheet) built 2026-12-11, not deployed. Production Live text has been monospace since `1a1dd7b`; the fix is in this batch |
+| Snippet authoring | `34_SNIPPET_AUTHORING_PLAN.md` | Slices 1-5 deployed 2026-12-11 (`1a1dd7b`) (`:scope` root, `:theme()`, Live paragraph class, Read-only notes, guide), with the fix for Live clicks landing low under snippet margins. Left: slice 6, letting agents see the result (a new service, needs a go-ahead) |
 | MCP integration | `15_MCP_INTEGRATION_PLAN.md` | Phases 1-4 implemented. Snippet tools (list, read, create, update, attach; no delete) deployed 2026-12-11 (`9b5dd29`); not yet tried from a real client. Open item: read-while-hot |
 | Den embed bridge | `DEN_EMBED_BRIDGE.md` | Implemented; never run against a real Den client. An admin page for services is deferred |
 | Markdown backbone, workspace UI | `09_MARKDOWN_PIVOT_PLAN.md`, `10_WORKSPACE_UI_REVAMP_PLAN.md` | One row each was still marked in progress in the old tracker (the Live preview layer; a final visual pass). Both may be stale: check, then close them |
@@ -85,13 +86,12 @@ In rough order. The first three are the current priorities.
 - Server: remove the dead `CODE_EXECUTION_USER_IDS` line from
   `.env.production` if it is still there.
 - Den embed bridge: needs a real Den client to test against.
+- CodeMirror fix upstream: CodeMirror moved to `code.haverbeke.berlin`; submitting the ready patch (plan 35 step 1) needs an account there.
 - Kitchen: try the second pass on the phone (the keyboard over the add bar and a sheet's field, cook mode keeping the screen awake, the timer alarm).
 - PWA: install it on a physical iPhone and an Android phone and check the
   standalone look and the safe areas. Build, head tags and manifest are
   verified; no real device has been tried.
-- Docs layout: this repo was restructured on 2026-12-06 to the "New project
-  setup" pattern (the note `.kb/patterns/New project setup` in his vault).
-  Say if anything about the new layout should change.
+- Docs layout (2026-12-06, "New project setup" pattern): say if it should change.
 - `Vault TODO` (his note): every item shipped 2026-12-11 (lists, toolbar, Ctrl+K,
   `read_asset`); try them on real documents. `Known Bugs` waits.
 

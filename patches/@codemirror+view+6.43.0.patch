@@ -1,0 +1,50 @@
+diff --git a/node_modules/@codemirror/view/dist/index.cjs b/node_modules/@codemirror/view/dist/index.cjs
+index 2e8ca40..f5ed8cb 100644
+--- a/node_modules/@codemirror/view/dist/index.cjs
++++ b/node_modules/@codemirror/view/dist/index.cjs
+@@ -3281,6 +3281,10 @@ class DocView {
+         let widest = -1, ltr = this.view.textDirection == exports.Direction.LTR;
+         let spaceAbove = 0;
+         let scan = (tile, pos, measureBounds) => {
++            // Bottom of the previous sibling, so a gap left by vertical margins
++            // between blocks counts as space above the next one (Vault patch,
++            // docs/35_LIVE_BLOCK_ARCHITECTURE_PLAN.md).
++            let prevBottom = null;
+             for (let i = 0; i < tile.children.length; i++) {
+                 if (pos > to)
+                     break;
+@@ -3288,6 +3292,9 @@ class DocView {
+                 let childRect = child.dom.getBoundingClientRect(), { height } = childRect;
+                 if (measureBounds && !i)
+                     spaceAbove += childRect.top - measureBounds.top;
++                else if (prevBottom != null && pos >= from && childRect.top > prevBottom)
++                    spaceAbove += childRect.top - prevBottom;
++                prevBottom = childRect.bottom;
+                 if (child instanceof BlockWrapperTile) {
+                     if (end > from)
+                         scan(child, pos, childRect);
+diff --git a/node_modules/@codemirror/view/dist/index.js b/node_modules/@codemirror/view/dist/index.js
+index cfb4459..edd1cdf 100644
+--- a/node_modules/@codemirror/view/dist/index.js
++++ b/node_modules/@codemirror/view/dist/index.js
+@@ -3277,6 +3277,10 @@ class DocView {
+         let widest = -1, ltr = this.view.textDirection == Direction.LTR;
+         let spaceAbove = 0;
+         let scan = (tile, pos, measureBounds) => {
++            // Bottom of the previous sibling, so a gap left by vertical margins
++            // between blocks counts as space above the next one (Vault patch,
++            // docs/35_LIVE_BLOCK_ARCHITECTURE_PLAN.md).
++            let prevBottom = null;
+             for (let i = 0; i < tile.children.length; i++) {
+                 if (pos > to)
+                     break;
+@@ -3284,6 +3288,9 @@ class DocView {
+                 let childRect = child.dom.getBoundingClientRect(), { height } = childRect;
+                 if (measureBounds && !i)
+                     spaceAbove += childRect.top - measureBounds.top;
++                else if (prevBottom != null && pos >= from && childRect.top > prevBottom)
++                    spaceAbove += childRect.top - prevBottom;
++                prevBottom = childRect.bottom;
+                 if (child instanceof BlockWrapperTile) {
+                     if (end > from)
+                         scan(child, pos, childRect);

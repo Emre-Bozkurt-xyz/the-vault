@@ -5820,21 +5820,23 @@
       overflow-x: hidden;
     }
 
-    .vault-markdown-editor .vault-cm-preview-heading-1 {
+    .vault-markdown-editor .vault-md-h1 {
       font-size: 1.55rem;
     }
 
-    .vault-markdown-editor .vault-cm-preview-heading-2 {
+    .vault-markdown-editor .vault-md-h2 {
       font-size: 1.25rem;
     }
 
-    .vault-markdown-editor .vault-cm-preview-heading-3 {
+    .vault-markdown-editor .vault-md-h3 {
       font-size: 1.08rem;
     }
 
-    .vault-markdown-editor .vault-cm-preview-heading-4,
-    .vault-markdown-editor .vault-cm-preview-heading-5,
-    .vault-markdown-editor .vault-cm-preview-heading-6 {
+    /* Both modes in the editor: Read's rendered headings and Live's heading
+       wrappers carry the same classes (docs/35). */
+    .vault-markdown-editor .vault-md-h4,
+    .vault-markdown-editor .vault-md-h5,
+    .vault-markdown-editor .vault-md-h6 {
       font-size: 0.95rem;
     }
   }

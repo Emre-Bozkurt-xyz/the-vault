@@ -24,18 +24,6 @@
     isolation: isolate;
   }
 
-  /* CodeMirror measures each line with getBoundingClientRect, which leaves
-     margins out, so a snippet margin on a Live line (`.vault-md-h2 { margin-top
-     }`) made every click below it land lines too low (2026-12-11). Live lines
-     take no vertical margin and never float; a layered !important beats any
-     snippet declaration, !important included. Spacing in Live comes from the
-     blank lines between blocks; padding still works. */
-  .cm-content[data-vault-snippet-scope] > .cm-line {
-    margin-top: 0 !important;
-    margin-bottom: 0 !important;
-    float: none !important;
-  }
-
   /* The document root (docs/34_SNIPPET_AUTHORING_PLAN.md): a snippet's
      `:scope` rule styles the scope element, and the rendered document
      inherits from it instead of setting its own colour and font, as Live's

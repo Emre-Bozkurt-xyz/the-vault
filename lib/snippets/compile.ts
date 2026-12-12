@@ -717,10 +717,13 @@ function noteReadOnlySelector(nodes: CssNode[], text: string, ctx: Ctx, at: CssN
     if (!previous || !isLine(previous.classes) || !isLine(compound.classes)) {
       continue;
     }
-    if (compound.combinator === " " || compound.combinator === ">") {
+    // Headings, paragraphs and quotes nest in Live as in Read (block
+    // wrappers, docs/35); list items are still lines there.
+    const involvesListItem = [...previous.classes, ...compound.classes].includes("vault-md-li");
+    if ((compound.combinator === " " || compound.combinator === ">") && involvesListItem) {
       info(
         ctx,
-        `"${text}" applies in Read mode and on shared pages only: in Live each block is its own line, never inside another`,
+        `"${text}" applies in Read mode and on shared pages only: in Live a list item is a line, never around or inside another block`,
         at,
       );
     } else if (compound.combinator === "+" || compound.combinator === "~") {
@@ -733,27 +736,7 @@ function noteReadOnlySelector(nodes: CssNode[], text: string, ctx: Ctx, at: CssN
   }
 }
 
-type ScopedSelector = { text: string; root: boolean; lineSubject: boolean };
-
-const verticalMarginProperties = new Set([
-  "margin",
-  "margin-top",
-  "margin-bottom",
-  "margin-block",
-  "margin-block-start",
-  "margin-block-end",
-]);
-
-/** Whether the selector's subject (its last compound) is a Live line class. */
-function subjectIsLine(nodes: CssNode[]): boolean {
-  let lastCombinator = -1;
-  nodes.forEach((node, index) => {
-    if (node.type === "Combinator") lastCombinator = index;
-  });
-  return nodes
-    .slice(lastCombinator + 1)
-    .some((node) => node.type === "ClassSelector" && lineLevelClasses.has(node.name));
-}
+type ScopedSelector = { text: string; root: boolean };
 
 /**
  * Scopes one selector under the document. Handles the two author forms that
@@ -827,7 +810,7 @@ function scopeSelector(selector: Selector, ctx: Ctx): ScopedSelector | null {
   }
 
   if (root) {
-    return { text: `${condition}${snippetScopeSelector}`, root: true, lineSubject: false };
+    return { text: `${condition}${snippetScopeSelector}`, root: true };
   }
 
   if (!selectorIsSafe(rest, ctx)) {
@@ -842,7 +825,6 @@ function scopeSelector(selector: Selector, ctx: Ctx): ScopedSelector | null {
       ? `${condition}${snippetScopeSelector}${restText}`
       : `${condition}${snippetScopeSelector} ${restText}`,
     root: false,
-    lineSubject: subjectIsLine(nodes.slice(index)),
   };
 }
 
@@ -891,19 +873,6 @@ function processRule(rule: Rule, ctx: Ctx): string | null {
     }
   }
   if (blockSelectors.length > 0) {
-    if (scoped.some((entry) => entry.lineSubject)) {
-      const margin = listToArray((rule.block as { children?: List<CssNode> })?.children).find(
-        (child): child is Declaration =>
-          child.type === "Declaration" && verticalMarginProperties.has(child.property.toLowerCase()),
-      );
-      if (margin) {
-        info(
-          ctx,
-          `Vertical margins on headings, paragraphs, list items and quotes apply in Read mode only: Live ignores them so the caret stays where you click (use padding, or rely on the blank lines between blocks)`,
-          margin,
-        );
-      }
-    }
     const body = processDeclarationBlock(rule.block, ctx);
     if (body) {
       out.push(`${blockSelectors.join(", ")} { ${body} }`);

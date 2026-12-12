@@ -6,12 +6,12 @@ import * as csstree from "css-tree";
  * quotes and list items as CodeMirror decorations with their own `vault-cm-*`
  * classes, not the published `vault-md-*` contract classes, and it cannot take
  * the contract classes itself: the app styles those globally, so a heading line
- * would pick up the read view's margins and sizes. Plain paragraph lines carry
- * `vault-cm-preview-paragraph` for this alone (2026-12-11, docs/34); a
- * paragraph over several source lines is several Live lines.
+ * would pick up the read view's margins and sizes. Headings, paragraphs and
+ * quotes no longer need it: Live wraps them in real elements with the contract
+ * classes (`components/markdown/live-block-wrappers.ts`, docs/35).
  *
  * Instead, the served sheet widens each contract class to also match its Live
- * counterpart: `.vault-md-h1` becomes `:is(.vault-md-h1, .vault-cm-preview-heading-1)`.
+ * counterpart: `.vault-md-li` becomes `:is(.vault-md-li, .vault-cm-preview-list)`.
  * Specificity is unchanged (`:is()` takes its most specific argument, one
  * class either way), the scope prefix is untouched, and the Live classes exist
  * only inside the editor's scoped `.cm-content`, so read surfaces render
@@ -22,19 +22,11 @@ import * as csstree from "css-tree";
  * `components/markdown/MarkdownEditor.tsx` and `docs/CSS_CONTRACT.md`.
  */
 export const liveClassAliases: Readonly<Record<string, string>> = {
-  "vault-md-h1": "vault-cm-preview-heading-1",
-  "vault-md-h2": "vault-cm-preview-heading-2",
-  "vault-md-h3": "vault-cm-preview-heading-3",
-  "vault-md-h4": "vault-cm-preview-heading-4",
-  "vault-md-h5": "vault-cm-preview-heading-5",
-  "vault-md-h6": "vault-cm-preview-heading-6",
-  "vault-md-p": "vault-cm-preview-paragraph",
   "vault-md-strong": "vault-cm-preview-bold",
   "vault-md-em": "vault-cm-preview-italic",
   "vault-md-code": "vault-cm-preview-code",
   "vault-md-link": "vault-cm-preview-link",
   "vault-md-wiki-link": "vault-cm-preview-wiki-link",
-  "vault-md-blockquote": "vault-cm-preview-quote",
   "vault-md-li": "vault-cm-preview-list",
   "vault-md-hr": "vault-cm-preview-hr",
 };

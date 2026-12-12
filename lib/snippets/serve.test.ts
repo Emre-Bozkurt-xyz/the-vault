@@ -61,11 +61,13 @@ describe("snippet serve path", () => {
 
   it("puts a :scope rule on the Live editor's content element, theme condition outside", () => {
     const { css } = compileSnippet(":scope { color: #3b2a20 } :theme(dark) :scope { color: #ecdccb } .vault-md-p { margin: 0 }");
-    const live = applySnippetScope(addLiveClassAliases(css), DOC, { element: "cm-content" }) as string;
+    const served = applySnippetScope(addLiveClassAliases(css), DOC, { element: "cm-content" }) as string;
+    // Compare without the formatting (the alias pass reserializes only when it widens something).
+    const live = served.replace(/\s*([{}:;])\s*/g, "$1");
     const scoped = `.cm-content.cm-content.cm-content[${snippetScopeAttribute}="${DOC}"]`;
-    // The alias pass reserializes without spaces.
     expect(live.startsWith(`${scoped}{color:#3b2a20}`)).toBe(true);
     expect(live).toContain(`html.dark ${scoped}{color:#ecdccb}`);
-    expect(live).toContain(`${scoped} :is(.vault-md-p,.vault-cm-preview-paragraph)`);
+    // Paragraphs are real wrapper elements in Live (docs/35): served as written.
+    expect(live).toContain(`${scoped} .vault-md-p{margin:0}`);
   });
 });

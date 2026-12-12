@@ -52,32 +52,23 @@ and signed-in users can disable all author styling globally from
 ### How Live mode differs (read this first)
 
 Read mode and shared pages show the rendered document. **Live** mode is the
-editor: it draws each heading, paragraph, list item and quote as its own line,
-so a few things work differently there.
+editor, and it builds the same blocks: each heading, paragraph and quote is a
+real element with the same class as in Read, so your CSS applies to both
+alike, nested selectors (`.vault-md-blockquote .vault-md-p`) and margins
+included. A few things still differ:
 
 - **Start from `:scope`.** Font, colour and line height set on `:scope` (the
   document root, see "Style the whole document with `:scope`" below) reach
-  every line in Live and every block in Read the same way. Most themes need little
-  else.
-- **These classes work in both:** headings (`.vault-md-h1` … `.vault-md-h6`),
-  `.vault-md-p`, `.vault-md-li`, `.vault-md-blockquote`, `.vault-md-hr`,
-  `.vault-md-strong`, `.vault-md-em`, inline `.vault-md-code`, `.vault-md-link`
-  and `.vault-md-wiki-link`. Vault matches them to Live's lines for you.
-  Rendered blocks (callouts, tables, code blocks, math, embeds) are the real
+  every block in both modes. Most themes need little else.
+- **Lists are lines in Live** (for now): `.vault-md-li` works in both, but list
+  containers (`.vault-md-ul`, `.vault-md-ol`) and blocks inside a list item
+  (`.vault-md-li .vault-md-p`) apply in Read only.
+- **Blank lines are lines in Live**, so rules that rely on the very next block
+  (`.vault-md-h1 + .vault-md-p`) may not match there.
+- Rendered blocks (callouts, tables, code blocks, math, embeds) are the real
   thing in both modes.
-- **Read only:** list containers (`.vault-md-ul`, `.vault-md-ol`) and one line
-  block inside another (`.vault-md-blockquote .vault-md-p`). Rules that rely on
-  the next block (`.vault-md-h1 + .vault-md-p`) may not match in Live, where the
-  blank line between blocks is a line too. A paragraph written over several
-  source lines is several lines in Live, so box styling (a drop cap, borders)
-  applies per line there.
-- **Vertical margins** on headings, paragraphs, list items and quotes apply in
-  Read only. Live ignores them, because the editor would otherwise put the
-  caret lines away from where you click; the blank lines between blocks give
-  Live its spacing. Padding works in both.
-- **The editor tells you.** Such rules are kept, and the editor lists a
-  **Note** for each, so you know before a reader does. Check the result in
-  **Read** mode, which is exactly what viewers see.
+- **The editor tells you.** Rules that won't apply in Live are kept, and the
+  editor lists a **Note** for each, so you know before a reader does.
 
 Collaborators who turned off author styling see neither mode styled.
 

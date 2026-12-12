@@ -40,15 +40,18 @@ match inside one document's rendered body.
 
 In the editor's **Live** mode the scope attribute sits on CodeMirror's
 `.cm-content` (never Source mode, never a wrapper around the whole editor).
-Live draws some elements as decorated lines, so the served sheet widens these
-contract classes to their Live classes (`lib/snippets/live-aliases.ts`):
-`.vault-md-h1`…`-h6` → `.vault-cm-preview-heading-1`…`-6`, `.vault-md-p` →
-`-paragraph` (2026-12-11), `.vault-md-strong` → `-bold`, `.vault-md-em` →
-`-italic`, `.vault-md-code` → `-code`, `.vault-md-link` → `-link`,
-`.vault-md-wiki-link` → `-wiki-link`, `.vault-md-blockquote` → `-quote`,
+Since 2026-12-11 (docs/35) Live wraps headings, paragraphs and non-callout
+quotes (with the paragraphs inside them) in CodeMirror block wrappers that
+carry the contract classes themselves (`.vault-md-h1`…`-h6`, `.vault-md-p`,
+`.vault-md-blockquote`, plus `.vault-live-block`;
+`components/markdown/live-block-wrappers.ts`), so those classes match real
+elements in both modes. What Live still draws as decorated lines is widened by
+the served sheet (`lib/snippets/live-aliases.ts`): `.vault-md-strong` →
+`-bold`, `.vault-md-em` → `-italic`, `.vault-md-code` → `-code`,
+`.vault-md-link` → `-link`, `.vault-md-wiki-link` → `-wiki-link`,
 `.vault-md-li` → `-list`, `.vault-md-hr` → `-hr` (all `vault-cm-preview-*`).
-Renaming one of those Live decoration classes is therefore a contract change
-too: update the alias map with it.
+Renaming one of those Live decoration classes is a contract change: update the
+alias map with it.
 
 **The root and themes (docs/34).** `:scope` at the start of a selector is the
 scope element itself (canvas or `.cm-content`), limited to inheritable
@@ -56,9 +59,9 @@ typography, colour, background and variables; inside a scoped canvas
 `.vault-markdown` and headings 1-5 inherit colour and font from it, and
 `.vault-md-p`, `.vault-md-li` and Live lines read `--vault-doc-line-height`.
 `:theme(dark|light|midnight|graphite|paper)` at the start compiles to a
-condition on `<html>` (`.dark`, `data-theme`), outside the scope. Live lines
-take no vertical margin and never float (`app/styles/snippets.css`), because
-CodeMirror measures lines without their margins.
+condition on `<html>` (`.dark`, `data-theme`), outside the scope. Margins on
+Live lines and blocks are measured since CodeMirror's gap patch
+(`patches/@codemirror+view+*.patch`, docs/35), so they behave as in Read.
 
 ## Block text
 

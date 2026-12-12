@@ -274,16 +274,11 @@ describe("compileSnippet — notes on what Live mode cannot show", () => {
 
   it("notes list containers, nested line blocks and sibling combinators, and keeps them", () => {
     expect(notes(".vault-md-ul { padding-left: 2rem }")[0]).toMatch(/Read mode.*vault-md-ul/);
-    expect(notes(".vault-md-blockquote .vault-md-p { color: red }")[0]).toMatch(/Read mode/);
+    expect(notes(".vault-md-li .vault-md-p { color: red }")[0]).toMatch(/Read mode/);
+    // Quotes and their paragraphs nest in Live too (block wrappers).
+    expect(notes(".vault-md-blockquote .vault-md-p { color: red }")).toEqual([]);
     expect(notes(".vault-md-h1 + .vault-md-p { margin: 0 }")[0]).toMatch(/blank lines/);
     expect(compileSnippet(".vault-md-ul { padding-left: 2rem }").css).not.toBe("");
-  });
-
-  it("notes vertical margins on Live lines, once", () => {
-    const messages = notes(".vault-md-h2 { margin-top: 2em } .vault-md-p { margin: 0 0 1em }");
-    expect(messages).toEqual([expect.stringMatching(/Vertical margins.*Read mode only/)]);
-    expect(notes(".vault-md-h2 { margin-inline: 2em; padding-top: 1em }")).toEqual([]);
-    expect(notes(".vault-md-h2 .vault-md-em { margin-top: 1em }")).toEqual([]);
   });
 
   it("stays quiet for selectors that work in both", () => {

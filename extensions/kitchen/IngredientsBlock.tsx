@@ -77,7 +77,12 @@ function followsIngredientsHeading(element: HTMLElement): boolean {
       sibling = sibling.previousElementSibling as HTMLElement | null;
     }
     if (sibling) {
-      const heading = /^H[1-6]$/.test(sibling.tagName) || /head/i.test(sibling.className.toString());
+      // The contract heading classes (docs/CSS_CONTRACT.md) mark a heading in
+      // Read and Live alike: Live wraps it in a `.vault-md-hN` block (docs/35).
+      const heading =
+        /^H[1-6]$/.test(sibling.tagName) ||
+        /(^|\s)vault-md-h[1-6](\s|$)/.test(sibling.className.toString()) ||
+        /head/i.test(sibling.className.toString());
       return heading && isIngredientsHeading(sibling.textContent ?? "");
     }
     node = node.parentElement;

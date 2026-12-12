@@ -141,6 +141,7 @@ import { isBoardDocument, parseBoard } from "@/lib/board/markdown-board";
 import { htmlPasteFor, insertHtmlPaste, notePlainPasteShortcut } from "@/components/markdown/paste-html";
 import { linkSelectionWithPastedUrl } from "@/components/markdown/paste-link";
 import { createLinkPanelExtension, openLinkPanel } from "@/components/markdown/link-panel";
+import { createLiveBlockWrappers } from "@/components/markdown/live-block-wrappers";
 import {
   bareUrlRanges,
   createLiveLinkOpenExtension,
@@ -1611,9 +1612,21 @@ export function MarkdownEditor({
           minHeight: "520px",
           padding: "1.5rem",
         },
+        // Live writes in the document's font: here, unlayered like the rule
+        // above, so the app's layered stylesheet cannot lose to it. Lines and
+        // block wrappers inherit it (and a snippet's `:scope` font).
+        ".vault-markdown-editor-live & .cm-content": {
+          fontFamily: "var(--font-sans)",
+        },
         ".cm-line": {
           // A snippet's `:scope { line-height }` sets this (docs/34).
           lineHeight: "var(--vault-doc-line-height, 1.75)",
+        },
+        // Inside a block wrapper a line takes its block's line height (a
+        // heading's, a paragraph's), as the element does in Read (docs/35).
+        // In the theme, unlayered, or the rule above would win.
+        "& .vault-live-block .cm-line": {
+          lineHeight: "inherit",
         },
         ".cm-cursor, .cm-dropCursor": {
           borderLeftColor: "var(--foreground)",
@@ -1711,43 +1724,8 @@ export function MarkdownEditor({
           fontVariantLigatures: "none",
           fontFeatureSettings: '"liga" 0, "calt" 0',
         },
-        ".vault-cm-preview-heading-1": {
-          fontFamily: "var(--font-heading)",
-          fontSize: "2rem",
-          fontWeight: "600",
-          lineHeight: "1.2",
-        },
-        ".vault-cm-preview-heading-2": {
-          fontFamily: "var(--font-heading)",
-          fontSize: "1.5rem",
-          fontWeight: "600",
-          lineHeight: "1.25",
-        },
-        ".vault-cm-preview-heading-3": {
-          fontFamily: "var(--font-heading)",
-          fontSize: "1.2rem",
-          fontWeight: "600",
-          lineHeight: "1.3",
-        },
-        ".vault-cm-preview-heading-4": {
-          fontFamily: "var(--font-heading)",
-          fontSize: "1.05rem",
-          fontWeight: "600",
-          lineHeight: "1.35",
-        },
-        ".vault-cm-preview-heading-5": {
-          fontFamily: "var(--font-heading)",
-          fontSize: "1rem",
-          fontWeight: "600",
-          lineHeight: "1.4",
-        },
-        ".vault-cm-preview-heading-6": {
-          fontFamily: "var(--font-heading)",
-          fontSize: "0.95rem",
-          fontWeight: "600",
-          lineHeight: "1.45",
-          color: "var(--muted-foreground)",
-        },
+        // Heading, paragraph and quote typography comes from the block
+        // wrappers' contract classes, as in Read (live-block-wrappers.ts).
         ".vault-markdown-editor-live & .cm-content .vault-cm-preview-bold": {
           fontWeight: "700",
         },
@@ -1781,11 +1759,6 @@ export function MarkdownEditor({
           textDecorationColor:
             "color-mix(in oklab, var(--primary) 70%, transparent)",
           textUnderlineOffset: "0.2rem",
-        },
-        ".vault-cm-preview-quote": {
-          borderLeft: "3px solid var(--border)",
-          color: "var(--muted-foreground)",
-          paddingLeft: "1rem",
         },
         ".vault-markdown-editor-live & .cm-content .vault-cm-preview-hr": {
           display: "inline-block",
@@ -1845,6 +1818,8 @@ export function MarkdownEditor({
           }),
           createInlineMathTooltipExtension(),
           createMarkdownLivePreviewExtension(wikiLinkMap, assetLinkMap),
+          // Read's block structure around Live's lines (docs/35).
+          createLiveBlockWrappers(getLiveWrapperSkippedLines),
           // Reads the map through the store rather than closing over
           // `wikiLinkMap`, so a link resolved after the wiki-link completion
           // refreshed it previews the current text. Extensions decide which
@@ -3531,9 +3506,6 @@ const previewHeading6 = Decoration.line({ class: "vault-cm-preview-heading-6" })
 const previewQuote = Decoration.line({ class: "vault-cm-preview-quote" });
 const previewCodeBlock = Decoration.line({ class: "vault-cm-preview-codeblock" });
 const previewList = Decoration.line({ class: "vault-cm-preview-list" });
-// A plain paragraph line: no styles of its own, only the Live twin of
-// `.vault-md-p` for CSS snippets (`lib/snippets/live-aliases.ts`).
-const previewParagraph = Decoration.line({ class: "vault-cm-preview-paragraph" });
 const hiddenFrontmatterLine = Decoration.line({
   class: "vault-cm-hidden-frontmatter-line",
 });
@@ -4617,6 +4589,25 @@ function getLivePreviewSkippedLines(state: EditorState): ReadonlySet<number> {
   return lines;
 }
 
+const liveWrapperSkipped = new WeakMap<ReadonlySet<number>, { end: number; lines: ReadonlySet<number> }>();
+
+/**
+ * Lines Live's block wrappers leave alone: those Live block widgets draw, and
+ * the hidden frontmatter (which Lezer would read as a paragraph and a setext
+ * heading). Same object while neither changes, so the wrappers stay cached.
+ */
+function getLiveWrapperSkippedLines(state: EditorState): ReadonlySet<number> {
+  const skipped = getLivePreviewSkippedLines(state);
+  const end = getFrontmatterEndLine(state.doc);
+  if (!end) return skipped;
+  const cached = liveWrapperSkipped.get(skipped);
+  if (cached && cached.end === end) return cached.lines;
+  const lines = new Set(skipped);
+  for (let line = 1; line <= end; line += 1) lines.add(line);
+  liveWrapperSkipped.set(skipped, { end, lines });
+  return lines;
+}
+
 function buildLivePreviewDecorations(
   view: EditorView,
   wikiLinks: WikiLinkResolutionMap,
@@ -5121,10 +5112,6 @@ function decorateInactiveMarkdownLine(
         );
       }
     }
-  }
-
-  if (!heading && !quote && !list && lineNumber > frontmatterEndLine && isParagraphLine(text)) {
-    ranges.push(previewParagraph.range(lineFrom));
   }
 
   addInlinePreviewDecorations(ranges, lineFrom, text, activePositions, revealPoints);

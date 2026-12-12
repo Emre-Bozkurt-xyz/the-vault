@@ -3,6 +3,8 @@ WORKDIR /app
 
 FROM base AS deps
 COPY package.json package-lock.json ./
+COPY patches ./patches
+COPY scripts/apply-patches.mjs ./scripts/
 RUN npm ci
 
 FROM base AS builder

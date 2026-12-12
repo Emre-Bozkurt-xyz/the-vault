@@ -92,9 +92,9 @@ describe("snippet serve cache and Live-mode aliases", () => {
       ".vault-md-h1 { color: teal } .vault-md-strong, .vault-md-link:hover { color: tan }",
     );
     const served = applySnippetScope(serveSnippetCss(css), DOC) as string;
-    expect(served).toContain(
-      `[${snippetScopeAttribute}="${DOC}"] :is(.vault-md-h1,.vault-cm-preview-heading-1)`,
-    );
+    // Headings are real wrapper elements in Live now (docs/35): not widened.
+    expect(served).toContain(`[${snippetScopeAttribute}="${DOC}"] .vault-md-h1`);
+    expect(served).not.toContain("vault-cm-preview-heading");
     expect(served).toContain(":is(.vault-md-strong,.vault-cm-preview-bold)");
     expect(served).toContain(":is(.vault-md-link,.vault-cm-preview-link):hover");
     // Every selector still starts at the document scope.

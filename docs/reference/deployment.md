@@ -78,3 +78,14 @@ Known deployment caveats:
 - Code execution: when `.env.production` has exactly `CODE_EXECUTION_ENABLED=true`, `deploy.sh` requires gVisor (`runsc`) to be registered (else the deploy fails), runs `runner/build-images.sh` (skips images whose Dockerfile hash label matches, so the weekly build-cache prune never forces a GHC re-download), then force-recreates `vault-runner` and checks it stayed up. Without the flag it removes any runner. `runner/**` is in the workflow's trigger paths. Job workspaces live in host `/var/lib/vault-runner`.
 - Bash backup scripts need Docker available in the shell environment. On this Windows machine, WSL Bash could not see Docker Desktop; the PowerShell backup script works locally.
 ```
+
+## Dependency patches (2026-12-11)
+
+`package.json`'s `postinstall` runs `scripts/apply-patches.mjs`, which applies
+`patches/*.patch` with `patch-package --error-on-fail`. The web `Dockerfile`'s
+`deps` stage copies `patches/` and the script before `npm ci`, so the built
+client carries the patched `@codemirror/view`; `Dockerfile.collab` copies only
+the script, which skips because `--omit=dev` leaves out `patch-package`. A
+patch that no longer applies (for example after a `@codemirror/view` upgrade)
+fails `npm ci` and so the deploy, leaving the previous version serving.
+`patches/**` is in `deploy.yml`'s trigger paths.

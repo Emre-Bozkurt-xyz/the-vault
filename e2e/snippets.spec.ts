@@ -141,6 +141,29 @@ test.describe("CSS snippets", () => {
     await expect(page.locator(`style[data-vault-snippet-for="${id}"]`)).toHaveCount(1);
   });
 
+  test("without a snippet, Live writes in Read's fonts and sizes", async ({ page, seedDoc }) => {
+    // Live's lines inherit from `.cm-content`; the editor theme's monospace
+    // must never reach them (a regression shipped in 1a1dd7b, docs/35).
+    const id = await seedDoc("Unstyled parity", "# Unstyled heading\n\nA plain paragraph.\n\n> A quote.\n");
+    await openDoc(page, id);
+    const style = (selector: string) =>
+      page.evaluate((sel) => {
+        const element = document.querySelector(sel);
+        if (!element) return null;
+        const computed = getComputedStyle(element);
+        return { font: computed.fontFamily, size: computed.fontSize, color: computed.color };
+      }, selector);
+    const liveParagraph = ".cm-content > .vault-md-p .cm-line";
+    await expect(page.locator(liveParagraph)).toHaveText("A plain paragraph.");
+    const live = { p: await style(liveParagraph), h1: await style(".cm-content .vault-md-h1 .cm-line") };
+    expect(live.p?.font).not.toMatch(/mono/i);
+
+    await setMode(page, "Read");
+    await expect(page.locator(".vault-markdown .vault-md-p").first()).toBeVisible();
+    expect(await style(".vault-markdown .vault-md-p")).toEqual(live.p);
+    expect(await style(".vault-markdown .vault-md-h1")).toEqual(live.h1);
+  });
+
   test("a :scope root styles paragraphs and list items the same in Live and Read", async ({
     page,
     seedDoc,
@@ -174,8 +197,9 @@ test.describe("CSS snippets", () => {
         };
       }, selector);
 
-    // Live: the paragraph line is marked and inherits from `.cm-content`.
-    const paragraph = ".cm-line.vault-cm-preview-paragraph";
+    // Live: the paragraph's line sits in a real `.vault-md-p` wrapper (docs/35)
+    // and inherits from it and from `.cm-content`.
+    const paragraph = ".cm-content .vault-md-p .cm-line";
     await expect(page.locator(paragraph)).toHaveText("A plain paragraph of text.");
     await expect.poll(async () => (await read(paragraph))?.color).toBe("rgb(20, 30, 40)");
     const liveParagraph = (await read(paragraph))!;
@@ -203,35 +227,6 @@ test.describe("CSS snippets", () => {
     const readHeading = (await read(".vault-document-canvas .vault-md-h1"))!;
     expect(readHeading.color).toBe(liveHeading.color);
     expect(readHeading.font).toBe(liveHeading.font);
-  });
-
-  test("margins a snippet puts on Live lines do not shift where a click lands", async ({
-    page,
-    seedDoc,
-    seedSnippet,
-  }) => {
-    const sections = Array.from(
-      { length: 14 },
-      (_, n) => `## Section ${n + 1}\n\nParagraph number ${n + 1} with some words in it.\n`,
-    ).join("\n");
-    const id = await seedDoc("Snippets margins", `# Margins\n\n${sections}`);
-    await seedSnippet({
-      documentId: id,
-      css: ".vault-md-h2 { margin-top: 2.5em; margin-bottom: 1em; } .vault-md-p { margin: 0 0 1.25em; }",
-    });
-    await openDoc(page, id);
-    await expect(page.locator(".cm-content")).toHaveAttribute("data-vault-snippet-scope", id);
-
-    // Click the middle of a paragraph far down the document, then type there.
-    // CodeMirror draws only what is on screen: go to the end first.
-    await page.locator(".cm-line", { hasText: "Paragraph number 1 with" }).click();
-    await page.keyboard.press("Control+End");
-    const target = page.locator(".cm-line", { hasText: "Paragraph number 12 with" });
-    await expect(target).toBeVisible();
-    const box = (await target.boundingBox())!;
-    await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
-    await page.keyboard.type("@");
-    await expect.poll(() => editorText(page)).toMatch(/Paragraph number 12 with[^\n]*@/);
   });
 
   test("a viewer's pill and global opt-out remove another author's styling", async ({

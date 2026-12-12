@@ -21,6 +21,7 @@ on:
       - "docker-compose.production.yml"
       - "package.json"
       - "package-lock.json"
+      - "patches/**"
       - "next.config.ts"
       - "drizzle.config.ts"
       - ".github/workflows/deploy.yml"
