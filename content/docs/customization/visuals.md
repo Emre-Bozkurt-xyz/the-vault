@@ -163,8 +163,13 @@ fixed colours, and the drawing follows it.
 | `--border` | Lines, axes, outlines |
 | `--chart-1` to `--chart-8` | Data series |
 | `--primary`, `--accent`, `--destructive` | Emphasis, highlight, warning |
+| `--card-foreground`, `--accent-foreground`, `--primary-foreground` | Text on those |
 | `--font-sans`, `--font-heading`, `--font-mono` | Vault's fonts |
 | `--radius` | Corner size |
+
+The editor offers them as you type: after `var(`, or inside `fill=""` and
+`stroke=""`, with the colour each one has in your theme. **Tab** picks one, and
+**Ctrl+Space** opens the list anywhere.
 
 Text takes the document's font and colour by itself. The background is the page
 itself, so leave it empty.

@@ -31,6 +31,8 @@ export type Preferences = {
     spellcheck: boolean;
     /** Whether typing `/` opens the in-editor slash command menu. */
     slashMenu: boolean;
+    /** Whether suggestions open by themselves while typing in a code block. */
+    codeSuggestions: boolean;
   };
   filesAssets: {
     defaultImageLayout: "block" | "wrap" | "inline";
@@ -123,6 +125,7 @@ export function buildPreferences(rows: UserSettingRows): Preferences {
       ),
       spellcheck: readBoolean(get("editor", "defaults").spellcheck, true),
       slashMenu: readBoolean(get("editor", "defaults").slashMenu, true),
+      codeSuggestions: readBoolean(get("editor", "defaults").codeSuggestions, true),
     },
     filesAssets: {
       defaultImageLayout: readEnum(

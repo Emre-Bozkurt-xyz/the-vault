@@ -27,6 +27,16 @@ describe("visualWarnings", () => {
     expect(messages(fence("svg", "<p>no</p>"))).toHaveLength(1);
   });
 
+  it("names variables that don't exist, unless the block defines or guards them", () => {
+    const svg = (body: string) => fence("svg", `<svg viewBox="0 0 1 1">${body}</svg>`);
+    expect(messages(svg('<rect fill="var(--chart-9)" stroke="var( --chart-1 )"/><g fill="var(--chart-9)"/>'))).toEqual([
+      expect.stringMatching(/^--chart-9 is not a variable here/),
+    ]);
+    expect(messages(svg("<style>:root{--own: red}.a{fill:var(--own)}</style>"))).toEqual([]);
+    expect(messages(svg('<rect fill="var(--nope, red)"/>'))).toEqual([]);
+    expect(messages(fence("html render", '<p style="color:var(--x)"></p><script>document.body.style.setProperty("--x", "red")</script>'))).toEqual([]);
+  });
+
   it("only speaks of what the edit added", () => {
     const old = fence("svg", "<svg><g/></svg>");
     expect(messages(`New line\n\n${old}`, old)).toEqual([]);

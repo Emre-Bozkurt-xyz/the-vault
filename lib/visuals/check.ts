@@ -2,6 +2,7 @@ import type { Root, RootContent } from "mdast";
 import remarkParse from "remark-parse";
 import { unified } from "unified";
 
+import { visualVariableNames } from "@/lib/visuals/variables";
 import { MAX_VISUAL_SOURCE_LENGTH, svgSize, visualFenceKind, type VisualKind } from "@/lib/visuals/fence";
 
 export type VisualWarning = { line: number; message: string };
@@ -61,5 +62,19 @@ function messagesFor({ kind, source }: VisualFence): string[] {
   if (kind === "svg" && /<svg\b/i.test(source) && !svgSize(source)) {
     messages.push("The <svg> has no viewBox, so it can't scale to the reader's screen. Add one.");
   }
+  const unknown = unknownVariables(source);
+  if (unknown.length > 0) {
+    messages.push(
+      `${unknown.join(", ")} ${unknown.length === 1 ? "is not a variable" : "are not variables"} here and the block doesn't define ${unknown.length === 1 ? "it" : "them"}, so what uses ${unknown.length === 1 ? "it" : "them"} has no effect. get_visual_guide lists the variables.`,
+    );
+  }
   return messages;
+}
+
+/** Variables read without a fallback that neither Vault nor the block defines. */
+function unknownVariables(source: string) {
+  const read = Array.from(source.matchAll(/var\(\s*(--[\w-]+)\s*\)/g), (match) => match[1]);
+  // Set in CSS, or by a script: `--x: 1`, `setProperty("--x", …)`.
+  const defines = (name: string) => new RegExp(`${name}\\s*(?::|["'\`]\\s*[,\\]])`).test(source);
+  return [...new Set(read)].filter((name) => !visualVariableNames.has(name) && !defines(name));
 }

@@ -106,6 +106,12 @@ const message = "Hello";
 ```
 ````
 
+With a language on the first line, suggestions open as you type: names from the
+block and the language's own words. **Tab** picks one, **Enter** starts a new
+line as usual (or picks, once you have moved through the list with the arrow
+keys), and **Ctrl+Space** opens them any time. Turn them off in Settings →
+Editor.
+
 A block marked `mermaid`, `svg` or `html render` is drawn instead of shown as code. See
 the guide "Drawings, charts and HTML".
 

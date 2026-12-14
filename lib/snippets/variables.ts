@@ -1,3 +1,5 @@
+import type { DocumentedVariable } from "@/lib/visuals/variables";
+
 /**
  * Custom properties a snippet may read without defining them: the app's theme
  * tokens (`app/styles/tokens.css`; readable, though only some are promised
@@ -89,6 +91,34 @@ export const themeTokenVariables: ReadonlySet<string> = new Set([
   "--vault-ink",
   "--vault-paper",
 ]);
+
+/** Offered first by the snippet editor: the variables the guide names, then Vault's own for documents. */
+const documentedVariables: readonly DocumentedVariable[] = [
+  { name: "--foreground", kind: "color", use: "text" },
+  { name: "--background", kind: "color", use: "the page" },
+  { name: "--muted-foreground", kind: "color", use: "quieter text" },
+  { name: "--card", kind: "color", use: "surfaces" },
+  { name: "--card-foreground", kind: "color", use: "text on surfaces" },
+  { name: "--border", kind: "color", use: "hairlines" },
+  { name: "--primary", kind: "color", use: "emphasis" },
+  { name: "--accent", kind: "color", use: "highlight" },
+  { name: "--font-sans", kind: "font", use: "text font" },
+  { name: "--font-heading", kind: "font", use: "heading font" },
+  { name: "--font-mono", kind: "font", use: "code font" },
+  { name: "--radius", kind: "size", use: "corner size" },
+  // Read through `rgb(var(--callout-color))`: three numbers, not a colour.
+  { name: "--callout-color", kind: "size", use: "a callout's colour, as r, g, b" },
+  { name: "--callout-icon", kind: "size", use: "a callout's icon, lucide-…" },
+  { name: "--vault-doc-line-height", kind: "size", use: "the document's line height" },
+];
+
+/** Every variable the snippet editor offers. Tailwind's `--color-*` copies are left out. */
+export const snippetVariables: readonly DocumentedVariable[] = [
+  ...documentedVariables,
+  ...[...themeTokenVariables]
+    .filter((name) => !name.startsWith("--color-") && !documentedVariables.some((variable) => variable.name === name))
+    .map((name): DocumentedVariable => ({ name, kind: /^--(radius|app-bg)/.test(name) ? "size" : "color", use: "theme" })),
+];
 
 const knownPrefixes = ["--callout-", "--vault-doc-"];
 

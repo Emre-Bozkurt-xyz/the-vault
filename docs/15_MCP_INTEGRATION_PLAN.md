@@ -161,7 +161,8 @@ the ordinary document tools. `get_visual_guide` (`lib/mcp/visual-tools.ts`)
 serves the shipped guide `content/docs/customization/visuals.md`, whole or one
 `section`. `create_document`, `edit_document`, `append_to_document` and
 `insert_at_heading` return `visualWarnings` (line and message) for drawn fences
-the call added that will not run, load or scale (`lib/visuals/check.ts`).
+the call added that will not run, load or scale, or that read a variable nobody
+defines (`lib/visuals/check.ts`).
 
 **Snippets (2026-12-11).** CSS snippets for agents, in `lib/mcp/snippet-tools.ts`,
 over the owner-checked helpers in `server/snippets.ts` that the Snippets page

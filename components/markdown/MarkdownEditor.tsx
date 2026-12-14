@@ -13,18 +13,16 @@ import {
 import { todayDayKey } from "@/lib/tasks/dates";
 import { toggleReadCheckboxAction } from "@/server/tasks";
 import {
-  acceptCompletion,
   autocompletion,
   closeCompletion,
   type Completion,
   type CompletionContext,
   completionStatus,
-  moveCompletionSelection,
   pickedCompletion,
   startCompletion,
 } from "@codemirror/autocomplete";
 import { redo } from "@codemirror/commands";
-import { html, htmlCompletionSource } from "@codemirror/lang-html";
+import { html } from "@codemirror/lang-html";
 import {
   deleteMarkupBackward,
   insertNewlineContinueMarkupCommand,
@@ -91,6 +89,8 @@ import { MarkdownDocument } from "@/components/markdown/MarkdownDocument";
 import { createCodeBlockExtension } from "@/components/markdown/code-block-extension";
 import { fencedCodeLanguage } from "@/components/markdown/code-languages";
 import { codeFenceAt, codeFenceLineNumbers } from "@/components/markdown/code-fences";
+import { createCodeCompletionSource, fenceBodyAt } from "@/components/markdown/completions/code-source";
+import { colorSwatch, completionKeys, completionMenuState } from "@/components/markdown/completions/menu";
 import { getFrontmatterEndLine, getHiddenFrontmatterEndLine } from "@/components/markdown/completion-context";
 import { codeLanguageCompletionSource } from "@/components/markdown/code-language-completions";
 import {
@@ -328,6 +328,8 @@ type MarkdownEditorProps = {
   embedSessionToken?: string | null;
   /** Whether the in-editor `/` slash command menu is active (user preference). */
   slashMenuEnabled?: boolean;
+  /** Whether completions open by themselves in code blocks (Settings → Editor). */
+  codeSuggestionsEnabled?: boolean;
   /**
    * The viewer owns this document, so its live tasks may join their personal
    * agenda while it is open (docs/24_TASKS_AND_AGENDA_PLAN.md §5.4).
@@ -463,6 +465,7 @@ export function MarkdownEditor({
   assetLinks,
   embedSessionToken = null,
   slashMenuEnabled = true,
+  codeSuggestionsEnabled = true,
   ownedByViewer = false,
   snippetCss = "",
   snippetNonce,
@@ -1420,6 +1423,8 @@ export function MarkdownEditor({
       // transactions), so Ctrl+Z would undo someone else's typing.
       history: !isCollaborative,
       historyKeymap: !isCollaborative,
+      // Its Enter always accepts a completion; see `completionKeys`.
+      completionKeymap: false,
     }),
     [editorMode, isCollaborative],
   );
@@ -1855,7 +1860,11 @@ export function MarkdownEditor({
       }
 
       baseExtensions.push(
+        completionMenuState,
         autocompletion({
+          // `completionKeys` instead, whose Enter starts a new line in code.
+          defaultKeymap: false,
+          addToOptions: [colorSwatch],
           override: [
             // `@` date menu on task lines; returns nothing unless Tasks is on.
             taskDateCompletionSource,
@@ -1905,7 +1914,9 @@ export function MarkdownEditor({
             // Language names on a fence's opening line, with starter code for
             // a new block. Scoped to that one position, so it is always on.
             codeLanguageCompletionSource,
-            htmlCompletionSource,
+            // Everything inside code, by the language under the caret, and raw
+            // HTML in the text.
+            createCodeCompletionSource({ opensByItself: codeSuggestionsEnabled }),
             createWikiLinkCompletionSource(
               wikiLinkMapStore,
               wikiCompletionDismissal,
@@ -1978,6 +1989,7 @@ export function MarkdownEditor({
       runEditorCommand,
       extensionSlashCommands,
       slashMenuEnabled,
+      codeSuggestionsEnabled,
       tasksEnabled,
       templateAuthoring,
       toggleReadTask,
@@ -3410,34 +3422,8 @@ function createMarkdownShortcutKeymap(
 
   // Completion/navigation keys are editor mechanics and always active.
   const completionBindings: KeyBinding[] = [
-    {
-      key: "ArrowDown",
-      run: (view) =>
-        completionStatus(view.state) === "active"
-          ? moveCompletionSelection(true)(view)
-          : false,
-    },
-    {
-      key: "ArrowUp",
-      run: (view) =>
-        completionStatus(view.state) === "active"
-          ? moveCompletionSelection(false)(view)
-          : false,
-    },
-    {
-      key: "PageDown",
-      run: (view) =>
-        completionStatus(view.state) === "active"
-          ? moveCompletionSelection(true, "page")(view)
-          : false,
-    },
-    {
-      key: "PageUp",
-      run: (view) =>
-        completionStatus(view.state) === "active"
-          ? moveCompletionSelection(false, "page")(view)
-          : false,
-    },
+    // On a fence's opening line Enter still accepts the language.
+    ...completionKeys((state) => fenceBodyAt(state, state.selection.main.head) !== null),
     {
       key: "Escape",
       run: (view) => {
@@ -3458,20 +3444,6 @@ function createMarkdownShortcutKeymap(
 
         return closeCompletion(view);
       },
-    },
-    {
-      key: "Enter",
-      run: (view) =>
-        completionStatus(view.state) === "active"
-          ? acceptCompletion(view)
-          : false,
-    },
-    {
-      key: "Tab",
-      run: (view) =>
-        completionStatus(view.state) === "active"
-          ? acceptCompletion(view)
-          : false,
     },
     {
       key: "#",

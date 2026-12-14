@@ -174,9 +174,9 @@ export default async function DocumentPage({
         ? listDocumentSnippetAttachmentsForOwner(userId, document.id)
         : Promise.resolve(null),
     ]);
-  const slashMenuEnabled = buildPreferences(
+  const { slashMenu: slashMenuEnabled, codeSuggestions: codeSuggestionsEnabled } = buildPreferences(
     editorSetting ? [editorSetting] : [],
-  ).editor.slashMenu;
+  ).editor;
   // Only bodies this document transcludes travel with the page.
   const wikiLinks = pruneWikiEmbedBodies(
     {
@@ -289,6 +289,7 @@ export default async function DocumentPage({
             wikiLinks={wikiLinks}
             assetLinks={assetLinks}
             slashMenuEnabled={slashMenuEnabled}
+            codeSuggestionsEnabled={codeSuggestionsEnabled}
             ownedByViewer={document.access.role === "owner"}
             snippetCss={editorSnippetCss}
             snippetNonce={cspNonce}

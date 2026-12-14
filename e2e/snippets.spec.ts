@@ -333,3 +333,25 @@ test.describe("CSS snippets", () => {
     await expect(page.locator("[data-tab-strip]").getByText("Snippets", { exact: true })).toBeVisible();
   });
 });
+
+test("the snippet editor offers classes and only properties that work", async ({ page, seedDoc, seedSnippet }) => {
+  const id = await seedDoc("Snippet completion", "Text.");
+  const snippetId = await seedSnippet({ documentId: id, css: ".vault-md-p { color: red; }" });
+  await page.goto(`/snippets?snippet=${snippetId}`, { waitUntil: "domcontentloaded" });
+  const editor = page.locator(".cm-content");
+  await editor.click();
+  await page.keyboard.press("Control+End");
+  const menu = page.locator(".cm-tooltip-autocomplete");
+  const pick = async (text: string, shown: string) => {
+    await page.keyboard.type(text, { delay: 70 });
+    await expect(menu).toContainText(shown);
+    await page.waitForTimeout(150); // A menu ignores keys for its first moment.
+    await page.keyboard.press("Tab");
+  };
+  await page.keyboard.press("Enter");
+  await pick(".blockq", "vault-md-blockquote");
+  await page.keyboard.type(" { ");
+  await pick("backg", "background");
+  await pick("var(--mut", "--muted");
+  await expect(editor).toContainText(/\.vault-md-blockquote \{ background(-color)?: var\(--muted(-foreground)?\)/);
+});

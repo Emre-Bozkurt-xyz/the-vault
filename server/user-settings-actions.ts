@@ -128,6 +128,7 @@ export async function saveEditorSettingsAction(input: unknown) {
       autoSaveDelayMs: z.coerce.number().int().min(300).max(5000),
       spellcheck: z.boolean(),
       slashMenu: z.boolean(),
+      codeSuggestions: z.boolean(),
     })
     .parse(input);
 

@@ -40,6 +40,11 @@ const allowedStyleProperties = new Set([
   "width",
 ]);
 
+/** Whether raw HTML in a document may set this property in `style=""`. */
+export function isInlineStyleProperty(name: string) {
+  return allowedStyleProperties.has(name);
+}
+
 const blockedStyleValue = /(?:url\s*\(|expression\s*\(|@import|javascript:|vbscript:|data:|<|>)/i;
 
 export function sanitizeInlineStyle(style: unknown) {

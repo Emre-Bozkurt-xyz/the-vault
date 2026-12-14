@@ -1,44 +1,11 @@
+import { chartColors, fontVariables, sharedColorNames } from "@/lib/visuals/variables";
+
 /**
  * What a visual gets from the page around it: the colours, fonts and text
  * style where it stands, as a stylesheet for its frame.
  */
 
-/** App colours a visual can use, by the same names (`--background`, …). */
-export const sharedColorNames = [
-  "background",
-  "foreground",
-  "card",
-  "card-foreground",
-  "muted",
-  "muted-foreground",
-  "accent",
-  "accent-foreground",
-  "primary",
-  "primary-foreground",
-  "border",
-  "destructive",
-] as const;
-
-export type SharedColorName = (typeof sharedColorNames)[number];
-
 const sharedVariables = [...sharedColorNames.map((name) => `--${name}`), "--radius"];
-
-const fontVariables = {
-  "--font-sans": "--font-ui",
-  "--font-heading": "--font-display",
-  "--font-mono": "--font-mono-src",
-} as const;
-
-/**
- * `--chart-1` to `--chart-8`: series colours, to be used in this order. The
- * app's own `--chart-*` are greys. Neighbours stay apart for colour-blind
- * readers, checked against every theme's background (the dataviz validator,
- * 2026-12-14); in the light set 2 to 5 are under 3:1, so label those directly.
- */
-export const chartColors = {
-  light: ["#257de0", "#f47230", "#00b894", "#f2a600", "#ee7fac", "#008a17", "#6a4ce2", "#ec4647"],
-  dark: ["#338ced", "#e76624", "#00a888", "#d28e05", "#e24d8b", "#0aac23", "#9887ef", "#eb6263"],
-} as const;
 
 /** The frame stylesheet for a visual standing in `container`. */
 export function visualTheme(container: Element): string {

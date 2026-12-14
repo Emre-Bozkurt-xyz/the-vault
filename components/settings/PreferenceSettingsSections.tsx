@@ -273,6 +273,12 @@ export function EditorSettingsSection({
           onChange={(slashMenu) => update({ ...state, slashMenu })}
         />
       </SettingRow>
+      <SettingRow title="Suggest while typing in code" description="Open completions by themselves in code blocks. Ctrl+Space always opens them.">
+        <ToggleControl
+          checked={state.codeSuggestions}
+          onChange={(codeSuggestions) => update({ ...state, codeSuggestions })}
+        />
+      </SettingRow>
       <SettingRow title="Autosave delay" description="Delay in milliseconds before a quiet editor saves.">
         <NumberControl
           value={state.autoSaveDelayMs}

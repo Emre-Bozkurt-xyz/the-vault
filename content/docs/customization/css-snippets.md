@@ -27,6 +27,9 @@ Vault confines them for you.
 2. Click **Edit CSS**, write your CSS, and watch the live preview. The preview
    shows exactly what viewers see — including a note for any rule that was
    dropped and why.
+   The editor suggests document classes after a `.`, variables after `var(` and
+   only properties that work in a snippet. **Tab** picks a suggestion;
+   **Ctrl+Space** opens them.
 3. Click **Save**.
 4. Open a document you own, and in the right-hand **Styling** card attach the
    snippet (or run **Attach snippet…** from the command palette, which opens

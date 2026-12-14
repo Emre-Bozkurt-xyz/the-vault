@@ -2,7 +2,8 @@
 
 import { useEffect, useState, type RefObject } from "react";
 
-import { chartColors, onThemeChange, sharedColorNames, visualTheme, type SharedColorName } from "@/components/markdown/visuals/visual-theme";
+import { onThemeChange, visualTheme } from "@/components/markdown/visuals/visual-theme";
+import { chartColors, sharedColorNames, type SharedColorName } from "@/lib/visuals/variables";
 
 /** The page's look where a visual stands, for a library that draws with it. */
 export type VisualTheme = {
