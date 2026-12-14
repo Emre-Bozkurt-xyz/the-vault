@@ -30,6 +30,7 @@ import {
   insertNewlineContinueMarkupCommand,
   markdown as markdownLanguage,
 } from "@codemirror/lang-markdown";
+import { syntaxTree } from "@codemirror/language";
 import {
   EditorSelection,
   EditorState,
@@ -96,6 +97,7 @@ import {
   getLiveBlockLineNumbers,
   getMarkdownLiveBlocks,
   isCaretPlaced,
+  selectedLiveBlock,
   liveBlocksMovedFrom,
   liveRevealField,
   liveRevealPoints,
@@ -141,7 +143,9 @@ import { isBoardDocument, parseBoard } from "@/lib/board/markdown-board";
 import { htmlPasteFor, insertHtmlPaste, notePlainPasteShortcut } from "@/components/markdown/paste-html";
 import { linkSelectionWithPastedUrl } from "@/components/markdown/paste-link";
 import { createLinkPanelExtension, openLinkPanel } from "@/components/markdown/link-panel";
-import { createLiveBlockWrappers } from "@/components/markdown/live-block-wrappers";
+import { createLiveBlockWrappers, type LiveDrawnLines } from "@/components/markdown/live-block-wrappers";
+import { createLiveGapExtension } from "@/components/markdown/live-gaps";
+import { startsListItem } from "@/components/markdown/list-syntax";
 import {
   bareUrlRanges,
   createLiveLinkOpenExtension,
@@ -1771,9 +1775,6 @@ export function MarkdownEditor({
           backgroundColor: "color-mix(in oklab, var(--muted) 60%, transparent)",
           fontFamily: "var(--font-mono)",
         },
-        ".vault-cm-preview-list": {
-          paddingLeft: "1rem",
-        },
         "&.cm-focused": {
           outline: "none",
         },
@@ -1819,7 +1820,13 @@ export function MarkdownEditor({
           createInlineMathTooltipExtension(),
           createMarkdownLivePreviewExtension(wikiLinkMap, assetLinkMap),
           // Read's block structure around Live's lines (docs/35).
-          createLiveBlockWrappers(getLiveWrapperSkippedLines),
+          createLiveBlockWrappers(getLiveDrawnLines),
+          // Blank lines between blocks become the blocks' margins.
+          createLiveGapExtension({
+            excludedLines: (state) => getLiveDrawnLines(state).lines,
+            isCaretPlaced,
+            selectedBlock: selectedLiveBlock,
+          }),
           // Reads the map through the store rather than closing over
           // `wikiLinkMap`, so a link resolved after the wiki-link completion
           // refreshed it previews the current text. Extensions decide which
@@ -3505,7 +3512,9 @@ const previewHeading5 = Decoration.line({ class: "vault-cm-preview-heading-5" })
 const previewHeading6 = Decoration.line({ class: "vault-cm-preview-heading-6" });
 const previewQuote = Decoration.line({ class: "vault-cm-preview-quote" });
 const previewCodeBlock = Decoration.line({ class: "vault-cm-preview-codeblock" });
-const previewList = Decoration.line({ class: "vault-cm-preview-list" });
+/** A list marker shown as source, because the caret is in it. */
+const previewListSource = Decoration.mark({ class: "vault-cm-list-source" });
+const previewListSourceLine = Decoration.line({ class: "vault-cm-list-source-line" });
 const hiddenFrontmatterLine = Decoration.line({
   class: "vault-cm-hidden-frontmatter-line",
 });
@@ -3941,29 +3950,6 @@ class WikiImagePreviewWidget extends WidgetType {
   }
 }
 
-class ListMarkerWidget extends WidgetType {
-  constructor(private readonly marker: string) {
-    super();
-  }
-
-  eq(widget: ListMarkerWidget) {
-    return widget.marker === this.marker;
-  }
-
-  toDOM() {
-    const marker = document.createElement("span");
-    const ordered = /^\d+\.$/.test(this.marker);
-    marker.className = ordered
-      ? "vault-cm-list-marker vault-cm-list-marker-ordered"
-      : "vault-cm-list-marker vault-cm-list-marker-bullet";
-    // Bullets draw their glyph in CSS, which picks it by nesting depth.
-    marker.textContent = ordered ? this.marker : "";
-    marker.setAttribute("aria-hidden", "true");
-
-    return marker;
-  }
-}
-
 /**
  * A link whose label was emptied to be retyped (`[](url)`, `[[target|]]`,
  * 2026-12-08): a link icon stands in for its opening syntax, so the caret
@@ -4082,6 +4068,7 @@ function createMarkdownLivePreviewExtension(
           update.selectionSet ||
           update.viewportChanged ||
           update.focusChanged ||
+          syntaxTree(update.startState) !== syntaxTree(update.state) ||
           update.startState.field(liveRevealField, false) !==
             update.state.field(liveRevealField, false)
         ) {
@@ -4589,23 +4576,37 @@ function getLivePreviewSkippedLines(state: EditorState): ReadonlySet<number> {
   return lines;
 }
 
-const liveWrapperSkipped = new WeakMap<ReadonlySet<number>, { end: number; lines: ReadonlySet<number> }>();
+const liveDrawnLines = new WeakMap<ReadonlySet<number>, { end: number; drawn: LiveDrawnLines }>();
 
 /**
- * Lines Live's block wrappers leave alone: those Live block widgets draw, and
- * the hidden frontmatter (which Lezer would read as a paragraph and a setext
- * heading). Same object while neither changes, so the wrappers stay cached.
+ * What Live's block wrappers leave to others: the lines Live block widgets and
+ * extension containers draw, as the blocks they form, and the hidden
+ * frontmatter (which Lezer would read as a paragraph and a setext heading).
+ * Same object while neither changes, so the wrappers stay cached.
  */
-function getLiveWrapperSkippedLines(state: EditorState): ReadonlySet<number> {
+function getLiveDrawnLines(state: EditorState): LiveDrawnLines {
   const skipped = getLivePreviewSkippedLines(state);
   const end = getFrontmatterEndLine(state.doc);
-  if (!end) return skipped;
-  const cached = liveWrapperSkipped.get(skipped);
-  if (cached && cached.end === end) return cached.lines;
+  const cached = liveDrawnLines.get(skipped);
+  if (cached && cached.end === end) return cached.drawn;
+
   const lines = new Set(skipped);
   for (let line = 1; line <= end; line += 1) lines.add(line);
-  liveWrapperSkipped.set(skipped, { end, lines });
-  return lines;
+
+  const groups: { startLine: number; endLine: number }[] = [];
+  const all = [...getMarkdownLiveBlocks(state), ...scanExtensionContainers(state.doc.toString())]
+    .map(({ startLine, endLine }) => ({ startLine, endLine }))
+    .sort((a, b) => a.startLine - b.startLine || b.endLine - a.endLine);
+  for (const block of all) {
+    const last = groups[groups.length - 1];
+    // A block inside a container, or a container a widget draws: one block.
+    if (last && block.startLine <= last.endLine) last.endLine = Math.max(last.endLine, block.endLine);
+    else if (block.startLine > end) groups.push(block);
+  }
+
+  const drawn = { lines, groups };
+  liveDrawnLines.set(skipped, { end, drawn });
+  return drawn;
 }
 
 function buildLivePreviewDecorations(
@@ -4674,6 +4675,9 @@ function buildLivePreviewDecorations(
             activePositions,
             frontmatterEndLine,
             revealPoints,
+            // From the parser, so a marker is hidden only where the line has
+            // an item's element around it to draw the bullet or number.
+            /^\s*(?:[-*+]|\d+[.)])(?:\s|$)/.test(line.text) && startsListItem(view.state, line),
           );
 
           ranges.push(...lineRanges);
@@ -4964,6 +4968,7 @@ function decorateInactiveMarkdownLine(
   activePositions: number[],
   frontmatterEndLine = 0,
   revealPoints: readonly number[] = [],
+  isListItem = false,
 ) {
   const ranges: RangeLike[] = [];
 
@@ -5066,18 +5071,16 @@ function decorateInactiveMarkdownLine(
     }
   }
 
-  const list = text.match(/^(\s*)([-*+]\s+\[[ xX/-]]\s+|[-*+]\s+|\d+\.\s+)/);
-
-  if (list) {
-    ranges.push(previewList.range(lineFrom));
-
+  if (isListItem) {
     // Ordered tasks (`1. [ ] a`) are tasks too, drawn with a box as in Read mode.
-    const task = text.match(/^(\s*)(?:[-*+]|\d+\.)\s+\[([ xX/-])]\s+/);
+    const task = text.match(/^(\s*)(?:[-*+]|\d+[.)])\s+\[([ xX/-])]\s+/);
 
     if (task) {
       const markerFrom = lineFrom + task[1].length;
       const markerTo = lineFrom + task[0].length;
-      if (!hasActivePositionInRange(activePositions, markerFrom, markerTo)) {
+      if (isInsideMarker(activePositions, markerFrom, markerTo)) {
+        ranges.push(previewListSourceLine.range(lineFrom), previewListSource.range(markerFrom, markerTo));
+      } else {
         ranges.push(
           Decoration.replace({
             widget: new TaskCheckboxWidget(task[2]),
@@ -5101,15 +5104,18 @@ function decorateInactiveMarkdownLine(
         );
       }
     } else {
-      const markerFrom = lineFrom + list[1].length;
-      const markerTo = lineFrom + list[0].length;
-
-      if (!hasActivePositionInRange(activePositions, markerFrom, markerTo)) {
-        ranges.push(
-          Decoration.replace({
-            widget: new ListMarkerWidget(list[2].trim()),
-          }).range(markerFrom, markerTo),
-        );
+      // The item's own element draws the bullet or number, as in Read.
+      const marker = /^(\s*)(?:[-*+]|\d+[.)])\s*/.exec(text);
+      if (marker) {
+        const markerFrom = lineFrom + marker[1].length;
+        const markerTo = lineFrom + marker[0].length;
+        // A lone `-` or `1.` isn't a marker until a space follows it.
+        const unfinished = !/\s$/.test(marker[0]) && hasActivePositionInRange(activePositions, markerFrom, markerTo);
+        if (unfinished || isInsideMarker(activePositions, markerFrom, markerTo)) {
+          ranges.push(previewListSourceLine.range(lineFrom), previewListSource.range(markerFrom, markerTo));
+        } else {
+          ranges.push(hiddenMarkdown.range(markerFrom, markerTo));
+        }
       }
     }
   }
@@ -6582,6 +6588,15 @@ function overlapsAnyRange(
   ranges: Array<{ from: number; to: number }>,
 ) {
   return ranges.some((range) => from < range.to && to > range.from);
+}
+
+/**
+ * Whether a caret stands in a list marker, as opposed to at the start of the
+ * item's text, right after it: there the bullet, number or box stays drawn, so
+ * starting an item or clicking at its start never turns it back into source.
+ */
+function isInsideMarker(activePositions: readonly number[], from: number, to: number) {
+  return activePositions.some((position) => position >= from && position < to);
 }
 
 function hasActivePositionInRange(

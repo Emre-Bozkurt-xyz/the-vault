@@ -272,17 +272,19 @@ describe("compileSnippet — notes on what Live mode cannot show", () => {
   const notes = (source: string) =>
     compileSnippet(source).diagnostics.filter((d) => d.severity === "info").map((d) => d.message);
 
-  it("notes list containers, nested line blocks and sibling combinators, and keeps them", () => {
-    expect(notes(".vault-md-ul { padding-left: 2rem }")[0]).toMatch(/Read mode.*vault-md-ul/);
-    expect(notes(".vault-md-li .vault-md-p { color: red }")[0]).toMatch(/Read mode/);
-    // Quotes and their paragraphs nest in Live too (block wrappers).
-    expect(notes(".vault-md-blockquote .vault-md-p { color: red }")).toEqual([]);
-    expect(notes(".vault-md-h1 + .vault-md-p { margin: 0 }")[0]).toMatch(/blank lines/);
-    expect(compileSnippet(".vault-md-ul { padding-left: 2rem }").css).not.toBe("");
+  it("notes a selector for the very next block, and keeps it", () => {
+    expect(notes(".vault-md-h1 + .vault-md-p { margin: 0 }")[0]).toMatch(/blank line/);
+    expect(compileSnippet(".vault-md-h1 + .vault-md-p { margin: 0 }").css).not.toBe("");
   });
 
   it("stays quiet for selectors that work in both", () => {
     expect(notes(".vault-md-li .vault-md-strong { color: red }")).toEqual([]);
+    // Lists, their items and the paragraphs in them are elements in Live too.
+    expect(notes(".vault-md-ul { padding-left: 2rem }")).toEqual([]);
+    expect(notes(".vault-md-li::marker { color: red }")).toEqual([]);
+    expect(notes(".vault-md-li .vault-md-p { color: red }")).toEqual([]);
+    expect(notes(".vault-md-li + .vault-md-li { margin-top: 0.5rem }")).toEqual([]);
+    expect(notes(".vault-md-h2 ~ .vault-md-p { color: red }")).toEqual([]);
     expect(notes(".vault-md-p, .vault-md-h2 { color: red }")).toEqual([]);
     expect(notes(".callout .vault-md-p { color: red }")).toEqual([]);
   });

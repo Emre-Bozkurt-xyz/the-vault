@@ -2,16 +2,13 @@ import * as csstree from "css-tree";
 
 /**
  * Live-mode parity for CSS snippets (docs/17_POLISH_AND_CSS_SNIPPETS_PLAN.md
- * §7.4). The editor's Live mode draws headings, emphasis, inline code, links,
- * quotes and list items as CodeMirror decorations with their own `vault-cm-*`
- * classes, not the published `vault-md-*` contract classes, and it cannot take
- * the contract classes itself: the app styles those globally, so a heading line
- * would pick up the read view's margins and sizes. Headings, paragraphs and
- * quotes no longer need it: Live wraps them in real elements with the contract
- * classes (`components/markdown/live-block-wrappers.ts`, docs/35).
+ * §7.4). Live has the same block elements as Read, with the same contract
+ * classes (`components/markdown/live-block-wrappers.ts`, docs/35), but still
+ * draws emphasis, inline code, links and rules as CodeMirror decorations with
+ * their own `vault-cm-*` classes (step 4 of that plan gives them the contract's).
  *
- * Instead, the served sheet widens each contract class to also match its Live
- * counterpart: `.vault-md-li` becomes `:is(.vault-md-li, .vault-cm-preview-list)`.
+ * Until then, the served sheet widens each such class to also match its Live
+ * counterpart: `.vault-md-em` becomes `:is(.vault-md-em, .vault-cm-preview-italic)`.
  * Specificity is unchanged (`:is()` takes its most specific argument, one
  * class either way), the scope prefix is untouched, and the Live classes exist
  * only inside the editor's scoped `.cm-content`, so read surfaces render
@@ -27,7 +24,6 @@ export const liveClassAliases: Readonly<Record<string, string>> = {
   "vault-md-code": "vault-cm-preview-code",
   "vault-md-link": "vault-cm-preview-link",
   "vault-md-wiki-link": "vault-cm-preview-wiki-link",
-  "vault-md-li": "vault-cm-preview-list",
   "vault-md-hr": "vault-cm-preview-hr",
 };
 

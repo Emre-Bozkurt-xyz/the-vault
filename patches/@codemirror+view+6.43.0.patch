@@ -1,8 +1,54 @@
 diff --git a/node_modules/@codemirror/view/dist/index.cjs b/node_modules/@codemirror/view/dist/index.cjs
-index 2e8ca40..0ab81fc 100644
+index 2e8ca40..252e79c 100644
 --- a/node_modules/@codemirror/view/dist/index.cjs
 +++ b/node_modules/@codemirror/view/dist/index.cjs
-@@ -3281,13 +3281,24 @@ class DocView {
+@@ -2298,6 +2298,19 @@ class TileBuilder {
+             line.setDOM(this.cache.reused.has(context.line) ? freeNode(context.line.dom) : context.line.dom);
+             this.cache.reused.set(context.line, 2 /* Reused.DOM */);
+         }
++        // Keep the block wrappers around the line too: putting the line in
++        // a new element would interrupt the composition (Vault patch,
++        // docs/35_LIVE_BLOCK_ARCHITECTURE_PLAN.md).
++        for (let tile = line.parent, i = 0; tile instanceof BlockWrapperTile && i < context.wrappers.length; tile = tile.parent) {
++            let old = context.wrappers[i];
++            if (!old.wrapper.eq(tile.wrapper))
++                continue;
++            if (tile.dom != old.dom) {
++                tile.setDOM(this.cache.reused.has(old) ? freeNode(old.dom) : old.dom);
++                this.cache.reused.set(old, 2 /* Reused.DOM */);
++            }
++            i++;
++        }
+         let head = line;
+         for (let i = context.marks.length - 1; i >= 0; i--) {
+             let mark = context.marks[i];
+@@ -2799,7 +2812,7 @@ class TileUpdate {
+         }
+     }
+     getCompositionContext(text) {
+-        let marks = [], line = null;
++        let marks = [], wrappers = [], line = null;
+         for (let parent = text.parentNode;; parent = parent.parentNode) {
+             let tile = Tile.get(parent);
+             if (parent == this.view.contentDOM)
+@@ -2808,13 +2821,14 @@ class TileUpdate {
+                 marks.push(tile);
+             else if (tile === null || tile === void 0 ? void 0 : tile.isLine())
+                 line = tile;
+-            else if (tile instanceof BlockWrapperTile) ; // Ignore
++            else if (tile instanceof BlockWrapperTile)
++                wrappers.push(tile);
+             else if (parent.nodeName == "DIV" && !line && parent != this.view.contentDOM)
+                 line = new LineTile(parent, lineBaseAttrs);
+             else if (!line)
+                 marks.push(MarkTile.of(new MarkDecoration({ tagName: parent.nodeName.toLowerCase(), attributes: getAttrs(parent) }), parent));
+         }
+-        return { line: line, marks };
++        return { line: line, marks, wrappers };
+     }
+ }
+ function hasContent(tile, requireText) {
+@@ -3281,13 +3295,24 @@ class DocView {
          let widest = -1, ltr = this.view.textDirection == exports.Direction.LTR;
          let spaceAbove = 0;
          let scan = (tile, pos, measureBounds) => {
@@ -29,7 +75,7 @@ index 2e8ca40..0ab81fc 100644
                  if (child instanceof BlockWrapperTile) {
                      if (end > from)
                          scan(child, pos, childRect);
-@@ -3312,8 +3323,8 @@ class DocView {
+@@ -3312,8 +3337,8 @@ class DocView {
                          }
                      }
                  }
@@ -41,10 +87,56 @@ index 2e8ca40..0ab81fc 100644
              }
          };
 diff --git a/node_modules/@codemirror/view/dist/index.js b/node_modules/@codemirror/view/dist/index.js
-index cfb4459..800bc7c 100644
+index cfb4459..a804506 100644
 --- a/node_modules/@codemirror/view/dist/index.js
 +++ b/node_modules/@codemirror/view/dist/index.js
-@@ -3277,13 +3277,24 @@ class DocView {
+@@ -2294,6 +2294,19 @@ class TileBuilder {
+             line.setDOM(this.cache.reused.has(context.line) ? freeNode(context.line.dom) : context.line.dom);
+             this.cache.reused.set(context.line, 2 /* Reused.DOM */);
+         }
++        // Keep the block wrappers around the line too: putting the line in
++        // a new element would interrupt the composition (Vault patch,
++        // docs/35_LIVE_BLOCK_ARCHITECTURE_PLAN.md).
++        for (let tile = line.parent, i = 0; tile instanceof BlockWrapperTile && i < context.wrappers.length; tile = tile.parent) {
++            let old = context.wrappers[i];
++            if (!old.wrapper.eq(tile.wrapper))
++                continue;
++            if (tile.dom != old.dom) {
++                tile.setDOM(this.cache.reused.has(old) ? freeNode(old.dom) : old.dom);
++                this.cache.reused.set(old, 2 /* Reused.DOM */);
++            }
++            i++;
++        }
+         let head = line;
+         for (let i = context.marks.length - 1; i >= 0; i--) {
+             let mark = context.marks[i];
+@@ -2795,7 +2808,7 @@ class TileUpdate {
+         }
+     }
+     getCompositionContext(text) {
+-        let marks = [], line = null;
++        let marks = [], wrappers = [], line = null;
+         for (let parent = text.parentNode;; parent = parent.parentNode) {
+             let tile = Tile.get(parent);
+             if (parent == this.view.contentDOM)
+@@ -2804,13 +2817,14 @@ class TileUpdate {
+                 marks.push(tile);
+             else if (tile === null || tile === void 0 ? void 0 : tile.isLine())
+                 line = tile;
+-            else if (tile instanceof BlockWrapperTile) ; // Ignore
++            else if (tile instanceof BlockWrapperTile)
++                wrappers.push(tile);
+             else if (parent.nodeName == "DIV" && !line && parent != this.view.contentDOM)
+                 line = new LineTile(parent, lineBaseAttrs);
+             else if (!line)
+                 marks.push(MarkTile.of(new MarkDecoration({ tagName: parent.nodeName.toLowerCase(), attributes: getAttrs(parent) }), parent));
+         }
+-        return { line: line, marks };
++        return { line: line, marks, wrappers };
+     }
+ }
+ function hasContent(tile, requireText) {
+@@ -3277,13 +3291,24 @@ class DocView {
          let widest = -1, ltr = this.view.textDirection == Direction.LTR;
          let spaceAbove = 0;
          let scan = (tile, pos, measureBounds) => {
@@ -71,7 +163,7 @@ index cfb4459..800bc7c 100644
                  if (child instanceof BlockWrapperTile) {
                      if (end > from)
                          scan(child, pos, childRect);
-@@ -3308,8 +3319,8 @@ class DocView {
+@@ -3308,8 +3333,8 @@ class DocView {
                          }
                      }
                  }

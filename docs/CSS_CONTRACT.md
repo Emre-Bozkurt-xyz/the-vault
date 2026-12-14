@@ -40,16 +40,21 @@ match inside one document's rendered body.
 
 In the editor's **Live** mode the scope attribute sits on CodeMirror's
 `.cm-content` (never Source mode, never a wrapper around the whole editor).
-Since 2026-12-11 (docs/35) Live wraps headings, paragraphs and non-callout
-quotes (with the paragraphs inside them) in CodeMirror block wrappers that
-carry the contract classes themselves (`.vault-md-h1`…`-h6`, `.vault-md-p`,
-`.vault-md-blockquote`, plus `.vault-live-block`;
-`components/markdown/live-block-wrappers.ts`), so those classes match real
-elements in both modes. What Live still draws as decorated lines is widened by
+Live wraps headings, paragraphs, non-callout quotes (with the paragraphs
+inside them) and lists in CodeMirror block wrappers that carry the contract
+classes themselves (`.vault-md-h1`…`-h6`, `.vault-md-p`,
+`.vault-md-blockquote`, `.vault-md-ul`/`-ol` > `.vault-md-li`, plus
+`.vault-live-block`; `components/markdown/live-block-wrappers.ts`, docs/35), so
+those classes match real elements in both modes. Live's elements are `<div>`s:
+style by class, never by tag. Every other top-level block has a plain
+`.vault-live-block`, and the blank lines between blocks are `.vault-live-gap`
+elements of no height, so `A + B` matches only where no blank line separates
+the two. A Live task item carries `data-live-task` and Read's
+`data-task-status`. What Live still draws as decorated lines is widened by
 the served sheet (`lib/snippets/live-aliases.ts`): `.vault-md-strong` →
 `-bold`, `.vault-md-em` → `-italic`, `.vault-md-code` → `-code`,
 `.vault-md-link` → `-link`, `.vault-md-wiki-link` → `-wiki-link`,
-`.vault-md-li` → `-list`, `.vault-md-hr` → `-hr` (all `vault-cm-preview-*`).
+`.vault-md-hr` → `-hr` (all `vault-cm-preview-*`).
 Renaming one of those Live decoration classes is a contract change: update the
 alias map with it.
 

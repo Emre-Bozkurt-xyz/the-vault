@@ -53,3 +53,9 @@ export function lineListContext(state: EditorState, line: { from: number; text: 
 
   return { levels, item, startsItem, inCode, inQuote };
 }
+
+/** Whether the line starts a list item Live draws as one (not in a quote). */
+export function startsListItem(state: EditorState, line: { from: number; text: string }): boolean {
+  const context = lineListContext(state, line);
+  return context.startsItem && !context.inQuote;
+}

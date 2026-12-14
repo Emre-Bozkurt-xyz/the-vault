@@ -203,7 +203,7 @@ test.describe("CSS snippets", () => {
     await expect(page.locator(paragraph)).toHaveText("A plain paragraph of text.");
     await expect.poll(async () => (await read(paragraph))?.color).toBe("rgb(20, 30, 40)");
     const liveParagraph = (await read(paragraph))!;
-    const liveItem = (await read(".cm-line.vault-cm-preview-list"))!;
+    const liveItem = (await read(".cm-content .vault-md-li .cm-line"))!;
     expect(liveParagraph.font).toContain("Georgia");
     expect(liveParagraph.letterSpacing).toBe("3px");
     expect(liveItem.color).toBe("rgb(20, 30, 40)");

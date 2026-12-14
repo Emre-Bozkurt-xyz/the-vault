@@ -76,6 +76,7 @@ import {
 } from "@/components/markdown/live-objects";
 import { isMarkdownLeafBlock } from "@/components/markdown/code-fences";
 import { lineListContext } from "@/components/markdown/list-syntax";
+import { nextShownLine } from "@/components/markdown/live-gaps";
 
 export type LiveAssetGroupLineKind = "first" | "middle" | "last" | "single";
 
@@ -166,8 +167,8 @@ export type LiveImageBlock = {
   image: StandaloneImage;
   /**
    * How many list items the image line sits in (0 outside a list): an image
-   * indented as an item's continuation renders at that item's content column
-   * (`live-lists.ts` lays out the item lines the same way).
+   * indented as an item's continuation renders inside that item's element
+   * (`live-block-wrappers.ts`).
    */
   listLevel: number;
 };
@@ -857,7 +858,7 @@ function moveVerticallyAroundLiveBlocks(view: EditorView, forward: boolean) {
         return true;
       }
 
-      const nextLine = doc.line(selected.endLine + 1);
+      const nextLine = nextShownLine(state, selected.endLine, true) ?? doc.line(selected.endLine + 1);
       const nextBlock = inactiveBlockStartingAt(state, blocks, nextLine.number);
       view.dispatch({
         selection: EditorSelection.cursor(nextBlock ? nextBlock.from : nextLine.from),
@@ -871,7 +872,7 @@ function moveVerticallyAroundLiveBlocks(view: EditorView, forward: boolean) {
       return true;
     }
 
-    const previousLine = doc.line(selected.startLine - 1);
+    const previousLine = nextShownLine(state, selected.startLine, false) ?? doc.line(selected.startLine - 1);
     const previousBlock = inactiveBlockEndingAt(state, blocks, previousLine.number);
     let target = previousBlock?.to ?? previousLine.from;
 
@@ -901,9 +902,15 @@ function moveVerticallyAroundLiveBlocks(view: EditorView, forward: boolean) {
     return false;
   }
 
+  const nextLine = nextShownLine(state, line.number, forward);
+
+  if (!nextLine) {
+    return false;
+  }
+
   const adjacent = forward
-    ? inactiveBlockStartingAt(state, blocks, line.number + 1)
-    : inactiveBlockEndingAt(state, blocks, line.number - 1);
+    ? inactiveBlockStartingAt(state, blocks, nextLine.number)
+    : inactiveBlockEndingAt(state, blocks, nextLine.number);
 
   if (adjacent) {
     view.dispatch({
@@ -914,19 +921,12 @@ function moveVerticallyAroundLiveBlocks(view: EditorView, forward: boolean) {
     return true;
   }
 
-  if (Math.abs(predictedLine.number - line.number) <= 1) {
+  if (predictedLine.number === nextLine.number) {
     return false;
   }
 
-  // CodeMirror's motion skipped a line (a replaced range in between): land on
-  // the next line instead, keeping the column.
-  const nextLineNumber = line.number + (forward ? 1 : -1);
-
-  if (nextLineNumber < 1 || nextLineNumber > doc.lines) {
-    return false;
-  }
-
-  const nextLine = doc.line(nextLineNumber);
+  // CodeMirror's motion skipped a line (a replaced range in between) or
+  // stopped on a closed gap: land on the next line instead, keeping the column.
   const columnOffset = selection.head - line.from;
   view.dispatch({
     selection: EditorSelection.cursor(
@@ -2054,7 +2054,7 @@ class DocumentEmbedBlockWidget extends WidgetType {
   toDOM(view: EditorView) {
     const container = document.createElement("div");
     container.className = "vault-cm-document-embed-preview";
-    applyStableBlockWidgetSpacing(container, "0.35rem");
+    applyStableBlockWidgetSpacing(container);
     container.dataset.liveBlock = "documentEmbed";
     this.root = createRoot(container);
     this.releaseHeight = holdWidgetHeight(container, liveBlockHeightKey(this.block), view);
@@ -2400,12 +2400,8 @@ class ImageBlockWidget extends WidgetType {
       wrapper.dataset.liveBlock = "image";
     }
 
-    if (this.block.listLevel > 0) {
-      // Inside a list item: at the item's content column (padding, never
-      // margin, so the measured height stays true).
-      wrapper.classList.add("vault-cm-list-nested-block");
-      wrapper.style.setProperty("--vault-list-depth", String(this.block.listLevel));
-    }
+    // Inside a list item: the item's element places it at the content column.
+    if (this.block.listLevel > 0) wrapper.classList.add("vault-cm-list-nested-block");
 
     const remember = () => {
       const height = wrapper.getBoundingClientRect().height;
@@ -2658,9 +2654,13 @@ function holdWidgetHeight(container: HTMLElement, key: string, view: EditorView)
   };
 }
 
+/**
+ * A block widget has no vertical space of its own: the wrapper around it
+ * (`live-block-wrappers.ts`) spaces it like any other block, as in Read mode.
+ */
 function applyStableBlockWidgetSpacing(
   element: HTMLElement,
-  paddingBlock = "0.6rem",
+  paddingBlock = "0",
 ) {
   element.style.boxSizing = "border-box";
   element.style.marginBlock = "0";

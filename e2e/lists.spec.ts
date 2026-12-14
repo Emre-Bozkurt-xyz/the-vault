@@ -126,13 +126,13 @@ test.describe("lists", () => {
     expect(Math.abs(deep - ordered - (task - top))).toBeLessThanOrEqual(1);
     expect(Math.abs((await left("four-space task")) - task)).toBeLessThanOrEqual(1);
 
-    // Bullets change glyph by depth.
-    const glyph = (needle: string) =>
-      page.locator(".cm-line", { hasText: needle }).locator(".vault-cm-list-marker-bullet").evaluate((marker) => getComputedStyle(marker, "::before").content);
-    expect(await glyph("top ")).toBe('"•"');
-    expect(await glyph("level one")).toBe('"◦"');
-    // Depth 3 (under a bullet, a task and a number) cycles back to the first glyph.
-    expect(await glyph("deep bullet")).toBe('"•"');
+    // The item's own element draws the marker, as in Read mode.
+    const marker = (needle: string) =>
+      page.locator(".cm-line", { hasText: needle }).evaluate((line) => getComputedStyle(line.closest(".vault-md-li")!).listStyleType);
+    expect(await marker("top ")).toBe("disc");
+    expect(await marker("level one")).toBe("circle");
+    expect(await marker("two-space task")).toBe("none");
+    expect(await marker("ordered ")).toBe("decimal");
   });
 
   test("an image and a code block indented under an item stay in the list", async ({ page, seedDoc }) => {
@@ -159,9 +159,9 @@ test.describe("lists", () => {
       range.selectNodeContents(node);
       return range.getBoundingClientRect().left;
     });
-    const image = page.locator(".vault-cm-image-block.vault-cm-list-nested-block");
+    const image = page.locator(".vault-md-li > .vault-cm-image-block");
     await expect(image).toHaveCount(1);
-    const imageLeft = await image.evaluate((block) => block.getBoundingClientRect().left + parseFloat(getComputedStyle(block).paddingLeft));
+    const imageLeft = await image.evaluate((block) => block.getBoundingClientRect().left);
     expect(Math.abs(imageLeft - textLeft)).toBeLessThanOrEqual(1);
     const codeLeft = await page.locator(".cm-line.vault-cm-list-code").first().evaluate((line) => line.getBoundingClientRect().left);
     expect(Math.abs(codeLeft - textLeft)).toBeLessThanOrEqual(1);
@@ -180,5 +180,64 @@ test.describe("lists", () => {
     await page.keyboard.press("ControlOrMeta+Alt+c");
     await page.keyboard.press("Escape");
     expect(await editorText(page)).toContain("- first\n  ```\n  \n  ```\n- second");
+  });
+
+  test("a list looks the same in Live and Read", async ({ page, seedDoc }) => {
+    const doc = [
+      "# Parity", "", "Intro.", "",
+      "- bullet one", "- bullet two", "  - nested bullet", "",
+      "7. seven", "7. eight", "",
+      "- [ ] task one", "  - [x] nested task", "- [ ] task two", "", "", "", "Outro one.", "", "Outro two.", "",
+      "> Quote one", ">", "> Quote two", "", "Last.", "",
+    ].join("\n");
+    await openDoc(page, await seedDoc("lists parity", doc));
+
+    const needles = ["bullet one", "bullet two", "nested bullet", "seven", "eight", "task one", "nested task", "task two", "Outro one", "Outro two", "Quote one", "Quote two", "Last."];
+    /** Where each text starts, relative to the introduction. */
+    const places = (root: string) =>
+      page.evaluate(({ root, needles }) => {
+        const container = document.querySelector(root)!;
+        const at = (needle: string) => {
+          const walker = document.createTreeWalker(container, NodeFilter.SHOW_TEXT);
+          for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+            const index = node.textContent!.indexOf(needle);
+            if (index < 0) continue;
+            const range = document.createRange();
+            range.setStart(node, index);
+            range.setEnd(node, index + needle.length);
+            const { left, top } = range.getBoundingClientRect();
+            return { left, top };
+          }
+          throw new Error(`No ${needle}`);
+        };
+        const origin = at("Intro.");
+        return needles.map((needle) => [needle, Math.round(at(needle).left - origin.left), Math.round(at(needle).top - origin.top)] as const);
+      }, { root, needles });
+
+    await expect(page.locator(".cm-content .vault-md-ol .vault-md-li").nth(1)).toHaveCSS("counter-set", "list-item 8");
+    const live = await places(".cm-content");
+    await page.locator('button[title="Read mode"]').dispatchEvent("click");
+    await expect(page.locator(".vault-document-canvas .vault-md-ol")).toBeVisible();
+    const read = await places(".vault-document-canvas .vault-markdown");
+    live.forEach(([needle, left, top], index) => {
+      expect(Math.abs(left - read[index][1]), `${needle} left`).toBeLessThanOrEqual(1);
+      expect(Math.abs(top - read[index][2]), `${needle} top`).toBeLessThanOrEqual(2);
+    });
+  });
+
+  test("a new item shows its bullet at once, and its source only with the caret in it", async ({ page, seedDoc }) => {
+    await openDoc(page, await seedDoc("lists marker", "# Marker\n\nIntro.\n\n- first"));
+    await setCaret(page, (await editorText(page)).length);
+    await page.keyboard.press("Enter");
+    const items = page.locator(".cm-content .vault-md-li");
+    await expect(items).toHaveCount(2);
+    await expect(items.nth(1)).toHaveCSS("list-style-type", "disc");
+    await expect(items.nth(1).locator(".vault-cm-list-source")).toHaveCount(0);
+    await page.keyboard.type("second");
+    expect((await editorText(page)).endsWith("- first\n- second")).toBe(true);
+
+    await setCaret(page, (await editorText(page)).indexOf("- second"));
+    await expect(items.nth(1).locator(".vault-cm-list-source")).toHaveText("- ");
+    await expect(items.nth(1)).toHaveCSS("list-style-type", "none");
   });
 });

@@ -368,8 +368,8 @@ export const snippetThemeConditions: Readonly<Record<string, string>> = {
   paper: 'html[data-theme="paper"]',
 };
 
-/** Contract classes drawn as one Live line each (`lib/snippets/live-aliases.ts`). */
-const lineLevelClasses = new Set([
+/** Contract classes of the document's blocks, which blank lines separate. */
+const blockClasses = new Set([
   "vault-md-h1",
   "vault-md-h2",
   "vault-md-h3",
@@ -377,13 +377,11 @@ const lineLevelClasses = new Set([
   "vault-md-h5",
   "vault-md-h6",
   "vault-md-p",
-  "vault-md-li",
+  "vault-md-ul",
+  "vault-md-ol",
   "vault-md-blockquote",
   "vault-md-hr",
 ]);
-
-/** Contract classes Live mode never draws (list items are lines there). */
-const readOnlyClasses = new Set(["vault-md-ul", "vault-md-ol"]);
 
 const animationKeywords = new Set([
   "none",
@@ -679,9 +677,9 @@ function selectorOf(nodes: CssNode[]): Selector {
 }
 
 /**
- * Notes, never drops, for selectors that cannot match the same way in Live
- * mode, where each heading, paragraph, list item and quote is its own line
- * and lists have no container.
+ * Notes, never drops, a selector for the block right after another: Live has
+ * the same blocks as Read, but the blank line the caret can stand on is still
+ * an element between them, so `+` finds nothing there (`~` does).
  */
 function noteReadOnlySelector(nodes: CssNode[], text: string, ctx: Ctx, at: CssNode) {
   const compounds: { classes: string[]; combinator: string | null }[] = [
@@ -700,36 +698,13 @@ function noteReadOnlySelector(nodes: CssNode[], text: string, ctx: Ctx, at: CssN
     }
   }
 
-  const isLine = (classes: string[]) => classes.some((name) => lineLevelClasses.has(name));
+  const isBlock = (classes: string[]) => classes.some((name) => blockClasses.has(name));
 
-  for (let index = 0; index < compounds.length; index += 1) {
-    const compound = compounds[index];
-    const readOnly = compound.classes.find((name) => readOnlyClasses.has(name));
-    if (readOnly) {
+  for (let index = 1; index < compounds.length; index += 1) {
+    if (compounds[index].combinator === "+" && isBlock(compounds[index - 1].classes) && isBlock(compounds[index].classes)) {
       info(
         ctx,
-        `"${text}" applies in Read mode and on shared pages only: Live has no .${readOnly} (each item is a line), so style .vault-md-li for both`,
-        at,
-      );
-    }
-
-    const previous = compounds[index - 1];
-    if (!previous || !isLine(previous.classes) || !isLine(compound.classes)) {
-      continue;
-    }
-    // Headings, paragraphs and quotes nest in Live as in Read (block
-    // wrappers, docs/35); list items are still lines there.
-    const involvesListItem = [...previous.classes, ...compound.classes].includes("vault-md-li");
-    if ((compound.combinator === " " || compound.combinator === ">") && involvesListItem) {
-      info(
-        ctx,
-        `"${text}" applies in Read mode and on shared pages only: in Live a list item is a line, never around or inside another block`,
-        at,
-      );
-    } else if (compound.combinator === "+" || compound.combinator === "~") {
-      info(
-        ctx,
-        `"${text}" may not match in Live mode, where the blank lines between blocks are lines too`,
+        `"${text}" will not match in Live mode, which keeps the blank line between two blocks; use ~ instead of + where that works for you`,
         at,
       );
     }

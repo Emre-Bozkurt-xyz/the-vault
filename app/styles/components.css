@@ -134,6 +134,45 @@
     margin-top: 0.85rem;
   }
 
+  /*
+   * Live mode's blocks (`live-block-wrappers.ts`) are spaced like Read's. The
+   * blank lines between them take no height (`live-gaps.ts`): an empty box that
+   * margins collapse through, as if it weren't there. `:where()` keeps the rule
+   * as easy to override as Read's.
+   */
+  :where(.vault-markdown-editor-live .cm-content) > .vault-live-block {
+    margin-top: 0.85rem;
+  }
+
+  :where(.vault-markdown-editor-live .cm-content) > .vault-live-block:first-child {
+    margin-top: 0;
+  }
+
+  /* Lines take their block's line height; a plain wrapper has the document's. */
+  :where(.vault-live-block) {
+    line-height: var(--vault-doc-line-height, 1.75);
+  }
+
+  /* Important: CodeMirror's own rules for what it puts in a line are unlayered. */
+  .vault-live-gap > :not(.vault-collab-caret) {
+    display: none !important;
+  }
+
+  /* Beside a selected block: no height, but a place for the browser's caret. */
+  .vault-live-gap-caret {
+    height: 0;
+  }
+
+  /* The rule is drawn in a text line's middle; the rest of Read's margin. */
+  :where(.vault-markdown-editor-live .cm-content) > .vault-live-hr {
+    margin-block: 0.75rem 0.625rem;
+  }
+
+  /* Paragraphs of one list item or quote stand apart, in both modes. */
+  :is(.vault-md-li, .vault-md-blockquote) > .vault-md-p ~ .vault-md-p {
+    margin-top: 0.5rem;
+  }
+
   .vault-md-h1,
   .vault-md-h2,
   .vault-md-h3,
@@ -189,7 +228,17 @@
 
   .vault-md-ul,
   .vault-md-ol {
-    padding-left: 1.5rem;
+    padding-left: var(--vault-list-indent, 1.5rem);
+  }
+
+  /* Live's items are wrappers, not `<li>`s; the bullets are the same. */
+  .vault-md-li.vault-live-block {
+    display: list-item;
+  }
+
+  /* An item with a checkbox has no bullet: the box stands in its place. */
+  .vault-md-li:is([data-live-task], :has(> .vault-md-checkbox, > p:first-child > .vault-md-checkbox)) {
+    list-style: none;
   }
 
   .vault-md-ul {
@@ -567,30 +616,16 @@
     border-color: color-mix(in oklab, var(--destructive) 75%, transparent);
   }
 
-  /* An item with its own box (not one whose children are tasks). */
-  .vault-md-li:has(> .vault-md-checkbox, > p:first-child > .vault-md-checkbox) {
-    display: grid;
-    grid-template-columns: 1rem minmax(0, 1fr);
-    column-gap: 0.7rem;
-    align-items: start;
-    list-style: none;
-  }
-
-  .vault-md-li:has(> .vault-md-checkbox, > p:first-child > .vault-md-checkbox)::marker {
-    content: "";
-  }
-
-  .vault-md-li:has(> .vault-md-checkbox, > p:first-child > .vault-md-checkbox) > .vault-md-checkbox {
-    grid-column: 1;
-  }
-
   /*
-   * Keep block content (nested lists, loose-list paragraphs) in the content
-   * column. Without this they auto-flow into the 1rem checkbox track and get
-   * squeezed to a single character per line.
+   * The box fills the marker column exactly, so a task's text starts where a
+   * bullet's does and everything under it (wrapped lines, paragraphs, nested
+   * lists) lines up. Floated, it takes no width from the line.
    */
-  .vault-md-li:has(> .vault-md-checkbox, > p:first-child > .vault-md-checkbox) > :not(.vault-md-checkbox) {
-    grid-column: 2;
+  .vault-md-li > .vault-md-checkbox,
+  .vault-md-li > p:first-child > .vault-md-checkbox {
+    float: left;
+    margin-left: calc(var(--vault-list-indent, 1.5rem) * -1);
+    margin-right: calc(var(--vault-list-indent, 1.5rem) - 1rem);
   }
 
   .vault-md-blockquote {
@@ -909,84 +944,28 @@
   }
 
   /*
-   * Live lists (`components/markdown/live-lists.ts`). Each item sits at a fixed
-   * step per nesting level, whatever the source indentation (the leading
-   * whitespace is hidden), and its marker, bullet, number or checkbox, fills a
-   * column exactly `--list-marker-width` wide. The hanging indent is that same
-   * width, so wrapped lines start where the item's text does. The step equals
-   * the marker column, so a child's marker sits under its parent's text, as in
-   * Read mode. Lines inside an item (paragraphs, code, images) sit at its
-   * content column: `--vault-list-depth` is then the number of items around
-   * the line.
+   * Live lists: the list and item wrappers carry Read's classes, so the
+   * indentation, bullets and numbers are Read's too. The checkbox is a widget
+   * in the item's first line and hangs in the marker column like Read's.
    */
-  .vault-markdown-editor-live .cm-content {
-    --vault-list-step: 1.5rem;
-    --list-marker-width: 1.5rem;
+  .vault-markdown-editor-live .cm-content .vault-md-li .vault-cm-task-checkbox {
+    margin-left: calc(var(--vault-list-indent, 1.5rem) * -1);
+    margin-right: calc(var(--vault-list-indent, 1.5rem) - 1rem);
   }
 
-  .vault-markdown-editor-live .cm-line.vault-cm-preview-list:not(.vault-cm-callout) {
-    padding-left: calc(var(--vault-list-depth, 0) * var(--vault-list-step) + var(--list-marker-width)) !important;
-    text-indent: calc(var(--list-marker-width) * -1);
-  }
-
-  .vault-markdown-editor-live .cm-line.vault-cm-list-continuation:not(.vault-cm-callout):not(.vault-cm-list-code) {
-    padding-left: calc(var(--vault-list-depth, 0) * var(--vault-list-step)) !important;
-  }
-
-  /* A code block in a list item: the box moves in, its own padding stays. */
-  .vault-markdown-editor-live .cm-line.vault-cm-list-code {
-    margin-left: calc(var(--vault-list-depth, 0) * var(--vault-list-step));
-  }
-
-  .vault-cm-list-marker {
-    display: inline-flex;
-    width: var(--list-marker-width, 1.5rem);
-    align-items: baseline;
-    justify-content: center;
-    color: var(--foreground);
-    font-family: var(--font-sans);
-    font-variant-numeric: tabular-nums;
-    opacity: 0.92;
-    text-indent: 0;
-  }
-
-  /* Bullets by depth: • then ◦ then ▪, cycling. */
-  .vault-cm-list-marker-bullet {
-    font-size: 0.92em;
-  }
-
-  .vault-cm-list-marker-bullet::before {
+  /* The caret is in the marker: its source hangs where the bullet was. */
+  .vault-cm-list-source {
     display: inline-block;
-    content: "\2022";
-    /* The font draws its bullet small; match Read mode's disc. */
-    transform: scale(1.35);
+    min-width: var(--vault-list-indent, 1.5rem);
+    margin-left: calc(var(--vault-list-indent, 1.5rem) * -1);
+    color: var(--muted-foreground);
   }
 
-  .cm-line[data-list-glyph="1"] .vault-cm-list-marker-bullet::before {
-    content: "\25E6";
-    transform: none;
-  }
-
-  .cm-line[data-list-glyph="2"] .vault-cm-list-marker-bullet::before {
-    content: "\25AA";
-    transform: none;
-  }
-
-  /* The checkbox fills the marker column exactly, so wrapped lines align. */
-  .vault-markdown-editor-live .cm-content .cm-line.vault-cm-preview-list .vault-cm-task-checkbox {
-    margin-left: 0;
-    margin-right: calc(var(--list-marker-width) - 1rem);
-  }
-
-  @media (max-width: 640px) {
-    .vault-markdown-editor-live .cm-content {
-      --vault-list-step: 1.2rem;
-    }
-  }
-
-  .vault-cm-list-marker-ordered {
-    justify-content: flex-start;
-    font-size: 0.9em;
+  .vault-md-li.vault-live-block:is(
+      :has(> .vault-cm-list-source-line:first-child),
+      :has(> .vault-md-p:first-child > .vault-cm-list-source-line:first-child)
+    ) {
+    list-style: none;
   }
 
   .vault-markdown-editor-live .cm-line.vault-cm-callout-title-line,
@@ -1340,7 +1319,9 @@
      line, top/bottom edges and corners on the fence's own first and last lines. */
   .vault-markdown-editor .cm-line.vault-cm-code-line {
     position: relative;
-    padding-inline: 1rem;
+    /* Important: CodeMirror's own line padding is unlayered. */
+    padding-inline: 1rem !important;
+    line-height: 1.6 !important;
     border-inline: 1px solid var(--vault-code-edge);
     background: var(--vault-code-surface);
     font-family: var(--font-mono);
@@ -1450,7 +1431,6 @@
   .vault-cm-image-block {
     display: flow-root;
     position: relative;
-    padding-block: 0.35rem;
     white-space: normal;
     line-height: normal;
     cursor: default;
@@ -1458,16 +1438,11 @@
     font-family: var(--font-sans);
   }
   .vault-cm-image-block-preview { padding-block: 0.2rem 0.45rem; }
-  /* An image continuing a list item sits at the item's content column (`live-lists.ts`). */
-  .vault-markdown-editor-live .vault-cm-image-block.vault-cm-list-nested-block {
-    padding-left: calc(var(--vault-list-depth, 0) * var(--vault-list-step, 1.5rem));
+  .vault-cm-image-block :is(.vault-asset-embed--image, .vault-asset-embed--file, .vault-asset-embed--missing) {
+    margin-block: 0;
   }
-  .vault-cm-image-block .vault-asset-embed--image,
-  .vault-cm-image-block .vault-asset-embed--file,
-  .vault-cm-image-block .vault-asset-embed--missing {
-    /* Read mode's margin, as padding on the wrapper's terms. */
-    margin-block: 0.5rem;
-  }
+  /* An image continuing a list item, with Read's margin. */
+  .vault-cm-image-block.vault-cm-list-nested-block { padding-block: 0.5rem; }
   .vault-cm-image-block > .vault-md-image-frame { margin-inline: auto; }
   /* A known size reserves the box before the bytes arrive. */
   .vault-cm-image-block .vault-md-image-frame[data-sized] { min-height: 0; }
@@ -2451,21 +2426,6 @@
     cursor: text;
   }
 
-  /* The card's vertical gap, moved off the card and onto a frame CodeMirror can
-     measure. `getBoundingClientRect()` ignores margin, so `margin: 1rem 0` on a
-     block widget's root leaves the height map short and every line BELOW the
-     block in the document out of step with its own coordinates. Same rule as
-     `applyStableBlockWidgetSpacing` in live-blocks.ts. */
-  .vault-cm-calc-block-frame {
-    box-sizing: border-box;
-    margin-block: 0;
-    padding-block: 1rem;
-  }
-
-  .vault-cm-calc-block-frame > .vault-calc-block {
-    margin-block: 0;
-  }
-
   /* An authored `{collapsed}` block still shows its rows while editing: the
      fold is for readers, and hiding declarations from the person writing them
      would make the block impossible to work on. The marker stays visible so the
@@ -3073,7 +3033,6 @@
   .vault-cm-document-embed-preview {
     display: block;
     width: 100%;
-    padding-block: 0.35rem;
     white-space: normal;
   }
 
@@ -3087,7 +3046,6 @@
 
   .vault-markdown-editor-live .vault-cm-asset-group-rendered {
     position: relative;
-    padding-block: 0.6rem;
     pointer-events: none;
     user-select: none;
   }
@@ -3095,7 +3053,6 @@
   .vault-markdown-editor-live .vault-cm-callout-rendered {
     display: block;
     width: 100%;
-    padding-block: 0.6rem;
     line-height: normal;
     white-space: normal;
     pointer-events: none;
@@ -3105,8 +3062,7 @@
   .vault-markdown-editor-live .vault-cm-table-rendered {
     display: block;
     width: 100%;
-    padding-block: 0.6rem;
-    line-height: normal;
+    line-height: 1.5;
     white-space: normal;
     pointer-events: none;
     user-select: none;
@@ -3115,7 +3071,6 @@
   .vault-markdown-editor-live .vault-cm-math-rendered {
     display: block;
     width: 100%;
-    padding-block: 0.6rem;
     line-height: normal;
     white-space: normal;
     pointer-events: none;
@@ -3156,7 +3111,7 @@
   .vault-markdown-editor-live .vault-cm-table-rendered-markdown {
     max-width: none;
     margin: 0;
-    line-height: normal;
+    line-height: inherit;
   }
 
   .vault-markdown-editor-live .vault-cm-math-rendered-markdown {
@@ -3745,9 +3700,8 @@
   }
 
   @media (max-width: 640px) {
-    .vault-public-markdown .vault-md-ul,
-    .vault-public-markdown .vault-md-ol {
-      padding-left: 1.05rem;
+    .vault-public-markdown {
+      --vault-list-indent: 1.4rem;
     }
 
     .vault-public-markdown .callout {
@@ -5540,12 +5494,13 @@
     max-width: 100%;
     min-height: calc(100svh - 18rem);
     margin-inline: 0;
-    padding: 0.25rem 0 8rem 0.35rem !important;
+    /* Flush left, like Read and the title above. */
+    padding: 0.25rem 0 8rem 0 !important;
   }
 
-  /* Code lines are excluded like callouts and lists: they are drawn as a box
+  /* Code lines are excluded like callouts: they are drawn as a box
      and need their own inner padding, or the code sits flush on its edge. */
-  .vault-editor-canvas .vault-markdown-editor-live .cm-line:not(.vault-cm-callout):not(.vault-cm-preview-list):not(.vault-cm-list-continuation):not(.vault-cm-code-line) {
+  .vault-editor-canvas .vault-markdown-editor-live .cm-line:not(.vault-cm-callout):not(.vault-cm-code-line) {
     padding-inline: 0 !important;
   }
 
@@ -5626,9 +5581,14 @@
     opacity: 0.82;
   }
 
+  /* CodeMirror's caret holders beside the widget would add a line above and
+     below it; the caret is never here while it is drawn. */
+  .vault-markdown-editor-live .cm-line:has(> .vault-cm-html-preview) > .cm-widgetBuffer {
+    display: none !important;
+  }
+
   .vault-markdown-editor-live .cm-content .vault-cm-html-preview {
     max-width: 100%;
-    padding-block: 0.15rem;
     font-family: var(--font-sans);
     white-space: normal;
   }

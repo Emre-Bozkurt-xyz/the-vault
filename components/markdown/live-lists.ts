@@ -6,9 +6,8 @@
  * - Backspace just after a task's box steps back to a plain item;
  * - Enter on an ordered task continues with a box;
  * - Tab / Shift-Tab move list items together with their children;
- * - Live mode lays list items out at a fixed step per nesting level, whatever
- *   the source indentation, with wrapped lines aligned to the item's text and
- *   blocks inside an item (paragraphs, code, images) at its content column;
+ * - Live mode hides the source indentation: the list and item elements around
+ *   the lines (`live-block-wrappers.ts`) place them, as in Read mode;
  * - a code fence or image inserted with the caret in a list item continues
  *   that item instead of breaking the list.
  *
@@ -355,8 +354,6 @@ type ListLineLayout = {
   /** Characters of leading whitespace Live mode hides (the layout indents). */
   hidden: number;
   code: boolean;
-  /** Ordered items with three or more digits get a wider marker column. */
-  markerDigits: number;
 };
 
 /** How Live mode lays out one line, or null for a line outside any list. */
@@ -368,14 +365,7 @@ export function listLineLayout(state: EditorState, line: Line): ListLineLayout |
   if (!context.item || context.inQuote) return null;
 
   if (context.startsItem) {
-    const item = parseListItemLine(line.text);
-    return {
-      kind: "item",
-      depth: context.levels - 1,
-      hidden: indent,
-      code: false,
-      markerDigits: item?.ordered ? String(item.number).length : 0,
-    };
+    return { kind: "item", depth: context.levels - 1, hidden: indent, code: false };
   }
 
   let hidden = indent;
@@ -386,32 +376,12 @@ export function listLineLayout(state: EditorState, line: Line): ListLineLayout |
     hidden = Math.min(indent, item?.contentFrom ?? 0);
   }
 
-  return { kind: "continuation", depth: context.levels, hidden, code: context.inCode, markerDigits: 0 };
+  return { kind: "continuation", depth: context.levels, hidden, code: context.inCode };
 }
 
 const hiddenIndent = Decoration.replace({});
-const lineDecorationCache = new Map<string, Decoration>();
-
-function layoutLineDecoration(layout: ListLineLayout) {
-  const key = `${layout.kind}:${layout.depth}:${layout.code}:${layout.markerDigits}`;
-  let decoration = lineDecorationCache.get(key);
-
-  if (!decoration) {
-    const style = [`--vault-list-depth: ${layout.depth}`];
-    if (layout.markerDigits >= 3) style.push(`--list-marker-width: ${(layout.markerDigits + 1) * 0.62 + 0.4}em`);
-    decoration = Decoration.line({
-      class: layout.kind === "item" ? "vault-cm-list-item-line" : layout.code ? "vault-cm-list-continuation vault-cm-list-code" : "vault-cm-list-continuation",
-      attributes: {
-        style: style.join("; "),
-        // Bullets cycle • ◦ ▪ by depth (CSS draws the glyph).
-        "data-list-glyph": String(layout.depth % 3),
-      },
-    });
-    lineDecorationCache.set(key, decoration);
-  }
-
-  return decoration;
-}
+/** A code line in an item: its box starts at the item's content column. */
+const listCodeLine = Decoration.line({ class: "vault-cm-list-code" });
 
 function buildListLayout(view: EditorView): DecorationSet {
   const { state } = view;
@@ -427,7 +397,7 @@ function buildListLayout(view: EditorView): DecorationSet {
         const layout = listLineLayout(state, line);
 
         if (layout) {
-          ranges.push(layoutLineDecoration(layout).range(line.from));
+          if (layout.code) ranges.push(listCodeLine.range(line.from));
           if (layout.hidden > 0) ranges.push(hiddenIndent.range(line.from, line.from + layout.hidden));
         }
       }

@@ -52,19 +52,21 @@ and signed-in users can disable all author styling globally from
 ### How Live mode differs (read this first)
 
 Read mode and shared pages show the rendered document. **Live** mode is the
-editor, and it builds the same blocks: each heading, paragraph and quote is a
-real element with the same class as in Read, so your CSS applies to both
-alike, nested selectors (`.vault-md-blockquote .vault-md-p`) and margins
-included. A few things still differ:
+editor, and it builds the same blocks: each heading, paragraph, quote, list and
+list item is a real element with the same class as in Read, so your CSS applies
+to both alike: nested selectors (`.vault-md-ul .vault-md-li`), margins, and
+list markers (`list-style`, `.vault-md-li::marker`) included. A few things
+still differ:
 
 - **Start from `:scope`.** Font, colour and line height set on `:scope` (the
   document root, see "Style the whole document with `:scope`" below) reach
   every block in both modes. Most themes need little else.
-- **Lists are lines in Live** (for now): `.vault-md-li` works in both, but list
-  containers (`.vault-md-ul`, `.vault-md-ol`) and blocks inside a list item
-  (`.vault-md-li .vault-md-p`) apply in Read only.
-- **Blank lines are lines in Live**, so rules that rely on the very next block
-  (`.vault-md-h1 + .vault-md-p`) may not match there.
+- **The blank line between two blocks stays in Live**, closed up to no height,
+  because the caret can go there. A rule for the very next block
+  (`.vault-md-h1 + .vault-md-p`) doesn't match across it; `~` does. Avoid
+  `:first-child` and `:nth-child()` on blocks for the same reason.
+- **Quotes, headings and lists inside a list item or a quote** may still show as
+  text in Live.
 - Rendered blocks (callouts, tables, code blocks, math, embeds) are the real
   thing in both modes.
 - **The editor tells you.** Rules that won't apply in Live are kept, and the
@@ -682,7 +684,7 @@ The animation is skipped for readers who ask for reduced motion.
 | Callout colors look wrong or unstyled | `--callout-color` was set as hex/named instead of an `R, G, B` triple. |
 | Custom icon didn't apply | Use a valid `lucide-<id>` from [lucide.dev/icons](https://lucide.dev/icons); raw `<svg>` values are stripped. On public pages the built-in icon shows first, then swaps once the page loads. |
 | Nothing changes in the editor while typing | You are in **Source** mode, which never applies snippets; switch to **Live** or **Read**. |
-| Something shows in Read but not in Live | The editor's **Note** says why: a list container, one block inside another, or a rule that relies on the next block. Set document-wide styling on `:scope` instead. |
+| Something shows in Read but not in Live | The editor's **Note** says why: usually a rule that relies on the very next block (`+`). Use `~`, or a margin on the block itself. |
 | Paragraphs keep the app's font or colour | Set them on `:scope`, not on `*` or `:where(*)`, which also restyle code, math and embeds. |
 | A `:scope` property was dropped | The body only takes text styling, colours, backgrounds and variables. Put layout and spacing on the blocks. |
 | Styling works for you but not a viewer | The viewer turned off the **Custom styling** pill, or disabled author styling globally. |

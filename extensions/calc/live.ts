@@ -49,14 +49,10 @@ import { parseCalcPresentation } from "./lib/directive";
  *
  * ## Two hazards a block widget carries, and how each is handled here
  *
- * **Margins are invisible to CodeMirror.** A block widget is measured with
- * `getBoundingClientRect()`, which excludes margin, so the `margin: 1rem 0` on
- * the Read-mode `.vault-calc-block` card left the height map 32px short and put
- * *every line below the block in the document* out of step with its own
- * coordinates — clicks landed a line or two off for the rest of the page. The
- * widget therefore renders the card inside a spacing frame that carries the gap
- * as padding, the same rule `applyStableBlockWidgetSpacing` enforces in
- * `live-blocks.ts`. Never put vertical margin on a block widget's root.
+ * **Margins.** CodeMirror used to miss the margin around a block, so the card
+ * sat in a frame that carried its gap as padding. Vault's CodeMirror patch
+ * (`patches/`) measures margins, so the card keeps its Read-mode margin, which
+ * collapses with the block wrapper's as it does in Read (docs/35).
  *
  * **A replace widget is opaque to the cursor.** CodeMirror cannot know which
  * source character a pixel inside a widget stands for, so every click resolves
@@ -113,8 +109,6 @@ class CalcBlockWidget extends WidgetType {
   }
 
   toDOM(): HTMLElement {
-    // The card's own vertical gap lives on this frame as padding, where
-    // CodeMirror can measure it. See the header note on margins.
     const frame = document.createElement("div");
     frame.className = "vault-cm-calc-block-frame";
 

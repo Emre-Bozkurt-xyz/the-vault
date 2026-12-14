@@ -108,8 +108,9 @@ test.describe("rendered tables and callouts", () => {
     await openDoc(page, await seedDoc("table from above", TABLE_DOC));
     const text = await editorText(page);
     await setCaret(page, text.indexOf("Intro.") + 6);
+    // One press: the blank line in between is closed (`live-gaps.ts`).
     await page.keyboard.press("ArrowDown");
-    await page.keyboard.press("ArrowDown");
+    await expect(page.locator(".vault-cm-live-object-selected")).toHaveCount(1);
     await page.keyboard.type("hello");
     const { lines, at } = await around(page, "hello");
     expect(lines[at + 1]).toBe("");
