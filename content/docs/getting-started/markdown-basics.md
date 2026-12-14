@@ -107,7 +107,8 @@ const message = "Hello";
 ````
 
 With a language on the first line, suggestions open as you type: names from the
-block and the language's own words. **Tab** picks one, **Enter** starts a new
+block, the language's own words and its standard library. In Java, C and C++ a
+pick also adds the `import` or `#include` it needs. **Tab** picks one, **Enter** starts a new
 line as usual (or picks, once you have moved through the list with the arrow
 keys), and **Ctrl+Space** opens them any time. Turn them off in Settings →
 Editor.

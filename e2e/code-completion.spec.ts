@@ -105,3 +105,36 @@ test("the setting keeps the menu shut until Ctrl+Space", async ({ page, seedDoc,
     await sql`delete from user_settings where user_id = ${owner.id} and namespace = 'editor'`;
   }
 });
+
+test("after a dot TypeScript answers, loaded with the first one", async ({ page, seedDoc }) => {
+  const id = await seedDoc("Typed completion", block("js", "const xs = [1, 2];\n"));
+  await openDoc(page, id);
+  await typeAfter(page, "const xs = [1, 2];\n", "cons");
+  await expect(option(page, "console")).toBeVisible();
+  expect(page.workers()).toHaveLength(0);
+  await page.keyboard.press("Enter");
+
+  await page.keyboard.type("xs.ma", { delay: 60 });
+  await expect(option(page, "map")).toBeVisible({ timeout: 30_000 });
+  expect(page.workers().length).toBe(1);
+  await page.waitForTimeout(150);
+  await page.keyboard.press("Tab");
+  await page.keyboard.type("((x) => x.toF", { delay: 60 });
+  await expect(option(page, "toFixed")).toBeVisible();
+  await page.waitForTimeout(150);
+  await page.keyboard.press("Tab");
+  expect(await editorText(page)).toContain("xs.map((x) => x.toFixed");
+});
+
+test("accepting a class adds the import it needs, undone in one step", async ({ page, seedDoc }) => {
+  const id = await seedDoc("Import completion", block("java", "class Main {\n  \n}"));
+  await openDoc(page, id);
+  await typeAfter(page, "class Main {\n  ", "ArrayLi");
+  await expect(option(page, "ArrayList")).toContainText("java.util");
+  await page.waitForTimeout(700); // Apart from the typing, for undo.
+  await page.keyboard.press("Tab");
+  expect(await editorText(page)).toContain("```java\nimport java.util.ArrayList;\nclass Main {\n  ArrayList\n}");
+  await page.keyboard.press("Control+z");
+  expect(await editorText(page)).not.toContain("import");
+  expect(await editorText(page)).not.toContain("ArrayList");
+});

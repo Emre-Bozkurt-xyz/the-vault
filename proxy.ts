@@ -31,8 +31,7 @@ export function proxy(request: NextRequest) {
   // so it gets an allow-listed `frame-ancestors` instead of `'self'` and must
   // NOT carry `X-Frame-Options` — XFO has no allow-list concept and would
   // block the framing outright regardless of what CSP says. Every other route
-  // keeps today's behavior exactly: `frame-ancestors 'self'` + `X-Frame-Options:
-  // SAMEORIGIN`.
+  // is framed by nothing: `frame-ancestors 'none'` + `X-Frame-Options: DENY`.
   const isEmbedRoute = request.nextUrl.pathname.startsWith("/embed/");
   const reportOnlyCsp = buildReportOnlyCsp(nonce, { embed: isEmbedRoute });
 
@@ -60,7 +59,7 @@ export function proxy(request: NextRequest) {
   response.headers.set("Content-Security-Policy-Report-Only", reportOnlyCsp);
   response.headers.set("X-Content-Type-Options", "nosniff");
   if (!isEmbedRoute) {
-    response.headers.set("X-Frame-Options", "SAMEORIGIN");
+    response.headers.set("X-Frame-Options", "DENY");
   }
   // The desktop sign-in exchange carries a one-time code and verifier in its
   // query string; its 303 must not leak them as a referrer (docs/04).

@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { EditorState, Transaction } from "@codemirror/state";
 import { markdown } from "@codemirror/lang-markdown";
 import { history, isolateHistory, undo } from "@codemirror/commands";
-import { codeFenceAt, codeFenceLineNumbers, codeLanguageChange, formattedCodeChange } from "./code-fences";
+import { codeFenceAt, codeFenceLineNumbers, codeLanguageChange, fenceOffset, formattedCodeChange } from "./code-fences";
 import { fencedCodeLanguage } from "./code-languages";
 import { codeLanguages, resolveCodeLanguage } from "@/lib/code/languages";
 
@@ -125,5 +125,21 @@ describe("shared language catalog", () => {
   });
   it.each(codeLanguages)("loads the $label editor grammar", async (language) => {
     expect(await fencedCodeLanguage(language.id)!.load()).toBeDefined();
+  });
+});
+
+describe("fenceOffset", () => {
+  it("finds a position in the fence's own text, in lists and quotes too", () => {
+    for (const [prefix, marked] of [
+      ["", "```js\nconst a = 1;\na.|\n```\n"],
+      ["  ", "- item\n\n  ```js\n  const a = 1;\n  a.|\n  ```\n"],
+      ["> ", "> ```js\n> const a = 1;\n> a.|\n> ```\n"],
+    ]) {
+      const position = marked.indexOf("|");
+      const state = EditorState.create({ doc: marked.replace("|", ""), extensions: [markdown()] });
+      const fence = codeFenceAt(state, position)!;
+      expect(fence.source, prefix).toBe("const a = 1;\na.");
+      expect(fenceOffset(state, fence, position), prefix).toBe("const a = 1;\na.".length);
+    }
   });
 });

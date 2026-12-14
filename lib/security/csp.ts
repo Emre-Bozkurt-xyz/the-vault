@@ -91,10 +91,12 @@ function serialize(directives: Record<string, string[]>): string {
 
 export type CspOptions = {
   /**
-   * Set for requests under `/embed/...`: swaps `frame-ancestors 'self'` for
+   * Set for requests under `/embed/...`: swaps `frame-ancestors 'none'` for
    * the configured embed allow-list so the route can be framed by Den (or
    * whatever origin `EMBED_FRAME_ANCESTORS` names). Every other route keeps
-   * `'self'` — framing stays locked down by default.
+   * `'none'`: nothing frames a Vault page, not even Vault. A script in a visual
+   * can point its own frame here, and in WebKit that request has the reader's
+   * cookies; this keeps the page from being shown.
    */
   embed?: boolean;
 };
@@ -119,7 +121,7 @@ function r2UploadConnectSrc(): string[] {
 
 export function buildEnforcedCsp(options: CspOptions = {}): string {
   return serialize({
-    "frame-ancestors": options.embed ? embedFrameAncestors() : ["'self'"],
+    "frame-ancestors": options.embed ? embedFrameAncestors() : ["'none'"],
     // Also what stops a visual's script from sending data out by navigating its
     // own frame (`lib/visuals/sandbox-frame.ts`).
     "frame-src": iframeFrameSrc,
@@ -144,9 +146,11 @@ export function buildReportOnlyCsp(nonce: string, options: CspOptions = {}): str
     // file through a blob: URL to capture its poster frame.
     "media-src": ["'self'", "blob:"],
     "font-src": ["'self'", "data:"],
+    // The code formatter and TypeScript for completion (`lib/code/`).
+    "worker-src": ["'self'"],
     "connect-src": ["'self'", ...collabConnectSrc(), ...r2UploadConnectSrc()],
     "frame-src": iframeFrameSrc,
-    "frame-ancestors": options.embed ? embedFrameAncestors() : ["'self'"],
+    "frame-ancestors": options.embed ? embedFrameAncestors() : ["'none'"],
     "object-src": ["'none'"],
     "base-uri": ["'self'"],
     "form-action": ["'self'"],

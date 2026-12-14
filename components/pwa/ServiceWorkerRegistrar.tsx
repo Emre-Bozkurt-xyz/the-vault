@@ -16,7 +16,14 @@ export function ServiceWorkerRegistrar() {
     if (typeof navigator === "undefined" || !("serviceWorker" in navigator)) return;
 
     let reloading = false;
+    // On a first visit the new worker claims a page that had none. The page is
+    // already current, and reloading it lost what had been typed meanwhile.
+    let controlled = navigator.serviceWorker.controller !== null;
     const onControllerChange = () => {
+      if (!controlled) {
+        controlled = true;
+        return;
+      }
       if (reloading) return;
       reloading = true;
       window.location.reload();

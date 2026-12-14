@@ -12,7 +12,7 @@ describe("next.config headers", () => {
 
     expect(rule?.source).toBe("/((?!embed/|visual-frame/).*)");
     const value = rule?.headers.find((header) => header.key === "Content-Security-Policy")?.value;
-    expect(value).toContain("frame-ancestors 'self'");
+    expect(value).toContain("frame-ancestors 'none'");
     expect(value).toContain("object-src 'none'");
     expect(value).toMatch(/frame-src 'self' https:\/\/www\.youtube\.com/);
     // No script/style restriction is enforced yet: that is report-only.

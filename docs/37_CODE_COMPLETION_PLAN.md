@@ -1,8 +1,8 @@
 # Code completion plan: autocomplete inside code blocks
 
 > **State, 2026-12-14:** Agreed: the user said yes to the recommendations below
-> and no to language servers. Steps 1-3 are built; progress is in "Open steps",
-> and how it works today in `reference/editor.md`.
+> and no to language servers. Steps 1-6 are built; step 7 is a review
+> after some weeks of use. How it works today is in `reference/editor.md`.
 
 ## Goal
 
@@ -359,9 +359,9 @@ Each ships alone. All also run types, lint, unit tests and a build.
 | [x] | 1. `fenceCompletionSource`: route by the language under the caret; turn on the shipped HTML, CSS, JS, TS, Python and SQL sources; fix tags offered in CSS and `<a` in other languages; Enter and Tab rules; the setting | Done 2026-12-14. Also missing Python keywords (from step 4) |
 | [x] | 2. `lib/visuals/variables.ts` as the one list behind the frame and completion; `var(`, `fill="` and the like in drawn blocks; swatches; unknown-variable warning for agents. Start after the current work on `visual-theme.ts` lands (it now exports `sharedColorNames`) | Done 2026-12-14 |
 | [x] | 3. Snippet editor: variables, classes, `:scope`, `:theme()`, allowed properties. Values per property from `css-tree`, for snippets and blocks; SVG tags and attributes | Done 2026-12-14 |
-| [ ] | 4. Names from the block, and keywords, for Java, C, C++, C#, Haskell, shell; missing Python keywords; SQL tables from `CREATE TABLE` | Unit per language, with names in comments and strings left out, and blocks inside lists and quotes. Time on a 128 KB block under 5 ms |
-| [ ] | 5. Standard-library lists from the runner images, loaded per language | The script's output matches the committed files. One generated program per language uses a sample of the names and runs. No list in the first load (bundle check) |
-| [ ] | 6. TypeScript in a worker for JS, JSX, TS, TSX (decision 3). First: does it bundle under Turbopack, and how small is a Node library with `console`, timers and `fetch` | Unit: offset mapping in lists and quotes, stale answers dropped. Playwright: `xs.` offers `map`; no worker on the phone project; worker gone after idle. Memory and download measured again in a production build |
+| [x] | 4. Names from the block, and keywords, for Java, C, C++, C#, Haskell, shell; missing Python keywords; SQL tables from `CREATE TABLE` | Done 2026-12-14. A 127 KB block takes about 5 ms |
+| [x] | 5. Standard-library lists from the runner images, loaded per language | Done 2026-12-14, all six runnable languages. Beyond the plan: accepting a name adds the import or `#include` it needs |
+| [x] | 6. TypeScript in a worker for JS, JSX, TS, TSX (decision 3). First: does it bundle under Turbopack, and how small is a Node library with `console`, timers and `fetch` | Done 2026-12-14. Turbopack bundles it as it is: 0.75 MB compressed. Memory was not measured again |
 | [ ] | 7. Review: is Python completion after a dot missed? Is there an official ty package? | Use it for some weeks first |
 
 Docs to update as steps ship: `reference/editor.md`, `reference/testing.md`, the

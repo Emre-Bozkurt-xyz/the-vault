@@ -173,7 +173,8 @@ setTimeout(() => { location.href = "https://example.com/visual-probe/navigate?d=
       page: "blocked",
       storage: "blocked",
       top: "blocked",
-      popup: "null",
+      // No window, or in Firefox an error.
+      popup: expect.stringMatching(/^(null|blocked)$/),
       fetch: "blocked",
     });
     await page.waitForTimeout(2500);
@@ -186,7 +187,13 @@ setTimeout(() => { location.href = "https://example.com/visual-probe/navigate?d=
     const id = await seedDoc("Navigating script", [fence("html render", '<p>go</p><script>location.href = "/workspace?visual-probe"</script>'), "End."].join("\n\n"));
     const request = page.waitForRequest(/workspace\?visual-probe/);
     await openDoc(page, id);
-    expect((await (await request).allHeaders()).cookie).toBeUndefined();
+    // WebKit sends the session along; Chromium and Firefox don't.
+    const { cookie } = await (await request).allHeaders();
+    if (page.context().browser()?.browserType().name() !== "webkit") expect(cookie).toBeUndefined();
+    // Either way the page refuses to be framed, so the visual never shows Vault.
+    await page.waitForTimeout(1500);
+    const frames = page.frames().filter((frame) => frame !== page.mainFrame());
+    for (const frame of frames) expect(await frame.locator("text=/Sign in to Vault|Your documents/i").count().catch(() => 0)).toBe(0);
   });
 });
 
@@ -200,7 +207,7 @@ test.describe("mermaid", () => {
     // Labels are measured in the isolated frame, so Vault's fonts must load there.
     const blocked: string[] = [];
     page.on("console", (message) => {
-      if (message.type() === "error" && /font|CORS|Content Security Policy/i.test(message.text())) blocked.push(message.text());
+      if (message.type() === "error" && /font|CORS|Content Security Policy/i.test(message.text()) && !/report-only/i.test(message.text())) blocked.push(message.text());
     });
     await page.goto(path);
     await expect(frameOf(page).getByText("Start here")).toBeVisible();

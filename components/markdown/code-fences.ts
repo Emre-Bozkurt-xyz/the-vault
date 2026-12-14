@@ -54,6 +54,18 @@ export function codeFenceAt(state: EditorState, position = state.selection.main.
   };
 }
 
+/**
+ * Where a document position in a fence's body falls in `fence.source`, whose
+ * lines have lost the list or quote prefix they carry in the document.
+ */
+export function fenceOffset(state: EditorState, fence: CodeFence, position: number): number {
+  const line = state.doc.lineAt(position);
+  const above = line.number - state.doc.lineAt(fence.bodyFrom).number;
+  const before = fence.source.split("\n").slice(0, above).reduce((sum, text) => sum + text.length + 1, 0);
+  const prefix = line.text.startsWith(fence.prefix) ? fence.prefix.length : 0;
+  return Math.min(fence.source.length, before + Math.max(0, position - line.from - prefix));
+}
+
 /** Conservative async guard: reject any intervening document edit, including remote edits. */
 export function formattedCodeChange(snapshot: EditorState, current: EditorState, fence: CodeFence, formatted: string): ChangeSpec {
   if (current.doc !== snapshot.doc) throw new Error("The document changed while formatting. Please try again.");

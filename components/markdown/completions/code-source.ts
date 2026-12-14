@@ -2,13 +2,15 @@ import type { CompletionContext, CompletionResult, CompletionSource } from "@cod
 import { cssLanguage } from "@codemirror/lang-css";
 import { htmlCompletionSource } from "@codemirror/lang-html";
 import { javascriptLanguage } from "@codemirror/lang-javascript";
+import { syntaxTree } from "@codemirror/language";
 import type { EditorState } from "@codemirror/state";
 
-import { codeFenceAt, type CodeFence } from "@/components/markdown/code-fences";
+import { codeFenceAt, isMarkdownLeafBlock, type CodeFence } from "@/components/markdown/code-fences";
 import { isInsideCode } from "@/components/markdown/completion-context";
 import { cssCompletions, plainCss, type CssSurface } from "@/components/markdown/completions/css";
-import { javascriptCompletions, pythonCompletions, sqlCompletions } from "@/components/markdown/completions/languages";
+import { javascriptCompletions, nodeCompletions, pythonCompletions, sqlCompletions } from "@/components/markdown/completions/languages";
 import { markupCompletions } from "@/components/markdown/completions/markup";
+import { textCompletions, textLanguages, usedKeys } from "@/components/markdown/completions/text-languages";
 import { resolveCodeLanguage } from "@/lib/code/languages";
 import { isInlineStyleProperty } from "@/lib/html-style";
 import { visualFenceKind } from "@/lib/visuals/fence";
@@ -57,16 +59,22 @@ function codeCompletions(context: CompletionContext, fence: CodeFence) {
       }
       case "javascript":
       case "jsx":
-        return javascriptCompletions(context, false);
+        return nodeCompletions(context, fence, language === "jsx" ? "jsx" : "js");
       case "typescript":
       case "tsx":
-        return javascriptCompletions(context, true);
+        return nodeCompletions(context, fence, language === "tsx" ? "tsx" : "ts");
       case "python":
-        return pythonCompletions(context);
+        return pythonCompletions(context, text);
       case "sql":
-        return sqlCompletions(context, text);
-      default:
-        return null;
+        return sqlCompletions(context, text, () => sqlInDocument(context.state));
+      case "json":
+        return usedKeys(context, text, /"([\w-]+)"\s*:/g);
+      case "yaml":
+        return usedKeys(context, text, /^[ \t-]*([\w-]+):/gm);
+      default: {
+        const known = language ? textLanguages[language] : undefined;
+        return known && text ? textCompletions(context, fence, known) : null;
+      }
     }
   })();
 
@@ -74,6 +82,24 @@ function codeCompletions(context: CompletionContext, fence: CodeFence) {
   if (!fence.prefix.includes(">")) return result;
   const flat = (found: CompletionResult | null) => found && { ...found, options: found.options.filter((option) => typeof option.apply !== "function") };
   return result instanceof Promise ? result.then(flat) : flat(result);
+}
+
+/**
+ * Every SQL block's text. A query is usually written below the block that
+ * creates its tables, and SQL doesn't run here: a name from another block is
+ * not a suggestion that fails, as it would be in the languages that do.
+ */
+function sqlInDocument(state: EditorState) {
+  const blocks: string[] = [];
+  syntaxTree(state).iterate({
+    enter(node) {
+      if (node.name !== "FencedCode") return !isMarkdownLeafBlock(node.name);
+      const fence = codeFenceAt(state, node.from + 1);
+      if (fence && resolveCodeLanguage(fence.info)?.id === "sql") blocks.push(fence.source);
+      return false;
+    },
+  });
+  return blocks.join(";\n");
 }
 
 /** In a tag: `style=""` is CSS to the parser, and `markupCompletions` handles it with its range. */

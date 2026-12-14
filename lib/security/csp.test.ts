@@ -9,7 +9,7 @@ import {
 describe("buildEnforcedCsp", () => {
   it("carries the safe high-value directives", () => {
     const csp = buildEnforcedCsp();
-    expect(csp).toContain("frame-ancestors 'self'");
+    expect(csp).toContain("frame-ancestors 'none'");
     expect(csp).toContain("object-src 'none'");
     expect(csp).toContain("base-uri 'self'");
     expect(csp).toContain("form-action 'self'");
@@ -66,10 +66,10 @@ describe("embed frame-ancestors", () => {
     }
   });
 
-  it("non-embed requests keep frame-ancestors 'self' regardless of the env var", () => {
+  it("non-embed requests keep frame-ancestors 'none' regardless of the env var", () => {
     process.env.EMBED_FRAME_ANCESTORS = "https://den.ems-place.com";
-    expect(buildEnforcedCsp()).toContain("frame-ancestors 'self'");
-    expect(buildReportOnlyCsp("n")).toContain("frame-ancestors 'self'");
+    expect(buildEnforcedCsp()).toContain("frame-ancestors 'none'");
+    expect(buildReportOnlyCsp("n")).toContain("frame-ancestors 'none'");
   });
 
   it("embed requests get the configured allow-list", () => {
@@ -82,7 +82,7 @@ describe("embed frame-ancestors", () => {
     expect(reportOnly).toContain(
       "frame-ancestors https://den.ems-place.com https://other.example.com",
     );
-    expect(enforced).not.toContain("frame-ancestors 'self'");
+    expect(enforced).not.toContain("frame-ancestors 'none'");
   });
 
   it("an absent env var defaults embed requests to the Den origin, not '*'", () => {

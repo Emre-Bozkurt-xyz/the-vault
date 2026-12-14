@@ -166,8 +166,9 @@ describe("programming languages", () => {
   });
 
   it("offer no HTML tags where nothing is known", async () => {
-    for (const info of ["haskell", "csharp", "bash", "", "json"]) {
-      expect(await labels(info, "a|", { explicit: true }), info).toEqual([]);
+    for (const info of ["haskell", "csharp", "bash", "", "json", "markdown"]) {
+      const found = await labels(info, "x <|", { explicit: true });
+      expect(found.filter((label) => /^<|^(abbr|div|span)$/.test(label)), info).toEqual([]);
     }
   });
 });
