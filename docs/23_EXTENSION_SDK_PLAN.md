@@ -262,7 +262,8 @@ and `ctx.canEdit` tell it which.
 the directive's raw source (sliced via `node.position`, per the 2026-09-08
 decision), label and attributes. `FenceContribution` is `{ Component }`,
 receiving the fence's language, info string and body. It renders instead of the
-core code block. Nothing uses fences yet; they are here because a diagram
+core code block. Built 2026-12-14 with Mermaid (`docs/36_RENDERED_VISUALS_PLAN.md`;
+the info string is not passed). They are here because a diagram
 renderer (mermaid-class, ~1 MB) is exactly the large, niche extension that lazy
 loading exists for.
 

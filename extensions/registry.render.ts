@@ -9,6 +9,7 @@ import calcRender from "./calc/render";
 import calendarRender from "./calendar/render";
 import dictionaryRender from "./dictionary/render";
 import kitchenRender from "./kitchen/render";
+import mermaidRender from "./mermaid/render";
 import stickersRender from "./stickers/render";
 import tasksRender from "./tasks/render";
 
@@ -17,6 +18,7 @@ export const renderModules: readonly RenderModule[] = [
   calendarRender,
   dictionaryRender,
   kitchenRender,
+  mermaidRender,
   stickersRender,
   tasksRender,
 ];

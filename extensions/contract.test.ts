@@ -180,6 +180,9 @@ describe("every extension", () => {
         for (const name of manifest.syntax?.inline ?? []) {
           expect(Object.keys(renderModule?.inline ?? {})).toContain(name);
         }
+        for (const name of manifest.syntax?.fences ?? []) {
+          expect(Object.keys(renderModule?.fences ?? {})).toContain(name);
+        }
       });
 
       // A container keeps its source in Live mode (`live: "source"`), so

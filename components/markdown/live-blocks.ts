@@ -25,6 +25,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { MarkdownDocument } from "@/components/markdown/MarkdownDocument";
 import { VisualBlock } from "@/components/markdown/visuals/VisualBlock";
 import { ExtensionBlockHost } from "@/components/extensions/ExtensionBlockHost";
+import { ExtensionFenceHost } from "@/components/extensions/ExtensionFenceHost";
 import {
   getAssetEmbedClassName,
   getAssetEmbedStyle,
@@ -55,7 +56,7 @@ import {
 } from "@/lib/extension-host/blocks";
 import { scanContainerBlocks } from "@/lib/markdown/directive-blocks";
 import { imageFrameHeight } from "@/lib/image-size-cache";
-import { visualFenceKind, type VisualKind } from "@/lib/visuals/fence";
+import { drawnFence, type DrawnFence } from "@/lib/extension-host/fences";
 import type {
   LiveBlockScanContext,
   LiveBlockSpec,
@@ -175,7 +176,7 @@ export type LiveImageBlock = {
   listLevel: number;
 };
 
-/** A code fence that is drawn (`lib/visuals/fence.ts`): SVG, or HTML marked `render`. */
+/** A code fence that is drawn (`lib/extension-host/fences.ts`): `svg`, `html render`, or an extension's. */
 export type LiveVisualBlock = {
   kind: "visual";
   from: number;
@@ -184,7 +185,7 @@ export type LiveVisualBlock = {
   endLine: number;
   /** The whole fence. */
   source: string;
-  visual: VisualKind;
+  fence: DrawnFence;
   /** What is between the fences. */
   body: string;
 };
@@ -220,6 +221,8 @@ export type LiveBlockOptions = {
    * the engine provides it to each root itself.
    */
   extensionStateStore?: ExtensionStateStore | null;
+  /** Whether HTML visuals with a script run without asking: the viewer's own document. */
+  runScripts?: boolean;
 };
 type LiveBlockWidgetOptions = LiveBlockOptions & LiveBlockWidgetContext;
 
@@ -251,13 +254,13 @@ const coreMarkdownLiveBlockSpecs = [
     id: "visual",
     priority: 5,
     scan: (state, context) => getLiveVisualBlocks(state, context.syntaxExclusions),
-    widget: (block) => new VisualBlockWidget(block as LiveVisualBlock),
-    activeDecorations: (_state, block) => [
+    widget: (block, context) => new VisualBlockWidget(block as LiveVisualBlock, context),
+    activeDecorations: (_state, block, context) => [
       // Beside its open source the drawing stays, and follows the typing.
       Decoration.widget({
         block: true,
         side: 1,
-        widget: new VisualBlockWidget(block as LiveVisualBlock, true),
+        widget: new VisualBlockWidget(block as LiveVisualBlock, context, true),
       }).range(block.to),
     ],
   },
@@ -2352,13 +2355,15 @@ class MathBlockWidget extends WidgetType {
 const visualBlockMounts = new WeakMap<HTMLElement, { root: Root; releaseHeight: () => void }>();
 
 /**
- * A drawn SVG or HTML fence. It takes no pointer events: WebKit gives the page
- * none from inside a script-free frame, so clicks go to the editor, which
- * finds the block by its place on screen.
+ * A drawn fence. A picture takes no pointer events: WebKit gives the page none
+ * from inside a script-free frame, so clicks go to the editor, which finds the
+ * block by its place on screen. A visual running a script keeps its clicks and
+ * has a button for its source.
  */
 class VisualBlockWidget extends WidgetType {
   constructor(
     private readonly block: LiveVisualBlock,
+    private readonly options: LiveBlockOptions,
     /** Drawn under the fence's open source. */
     private readonly preview = false,
   ) {
@@ -2372,8 +2377,10 @@ class VisualBlockWidget extends WidgetType {
   eq(widget: VisualBlockWidget) {
     return (
       widget.preview === this.preview &&
-      widget.block.visual === this.block.visual &&
-      widget.block.body === this.block.body
+      widget.block.fence.name === this.block.fence.name &&
+      widget.block.body === this.block.body &&
+      widget.options.runScripts === this.options.runScripts &&
+      widget.options.extensions === this.options.extensions
     );
   }
 
@@ -2388,21 +2395,45 @@ class VisualBlockWidget extends WidgetType {
       root: createRoot(container),
       releaseHeight: holdWidgetHeight(container, liveBlockHeightKey(this.block), view),
     });
-    this.render(container);
+    this.render(container, view);
     return container;
   }
 
   /** Typing in the open source redraws in the same frame instead of a new one. */
-  updateDOM(dom: HTMLElement, _view: EditorView, from?: WidgetType) {
+  updateDOM(dom: HTMLElement, view: EditorView, from?: WidgetType) {
     if (!(from instanceof VisualBlockWidget) || !visualBlockMounts.has(dom)) return false;
-    if (!this.preview || !from.preview || from.block.visual !== this.block.visual) return false;
-    this.render(dom);
+    if (!this.preview || !from.preview || from.block.fence.name !== this.block.fence.name) return false;
+    this.render(dom, view);
     return true;
   }
 
-  private render(container: HTMLElement) {
+  private render(container: HTMLElement, view: EditorView) {
+    const { fence, body } = this.block;
     visualBlockMounts.get(container)?.root.render(
-      createElement(VisualBlock, { kind: this.block.visual, source: this.block.body, showSource: !this.preview }),
+      fence.owner === null
+        ? createElement(VisualBlock, {
+            kind: fence.name,
+            source: body,
+            scripts: this.options.runScripts ? "run" : "ask",
+            showSource: !this.preview,
+            onEditSource: this.preview
+              ? undefined
+              : () => {
+                  const from = view.posAtDOM(container);
+                  view.dispatch({
+                    effects: revealLiveSource.of(from),
+                    selection: EditorSelection.cursor(from),
+                    scrollIntoView: true,
+                  });
+                  view.focus();
+                },
+          })
+        : createElement(ExtensionFenceHost, {
+            ctx: createRenderContext(this.options.extensions, fence.owner),
+            name: fence.name,
+            source: body,
+            showSource: !this.preview,
+          }),
     );
   }
 
@@ -2414,8 +2445,9 @@ class VisualBlockWidget extends WidgetType {
     window.setTimeout(() => mount.root.unmount(), 0);
   }
 
-  ignoreEvent() {
-    return false;
+  /** Its own buttons work; every other click is the editor's. */
+  ignoreEvent(event: Event) {
+    return event.target instanceof Element && event.target.closest("button") !== null;
   }
 }
 
@@ -3694,8 +3726,8 @@ function getLiveVisualBlocks(state: EditorState, codeRanges: SyntaxRange[]): Liv
   for (const range of codeRanges) {
     const opening = state.doc.lineAt(range.from);
     const info = /^ {0,3}(?:`{3,}|~{3,})(.*)$/.exec(opening.text)?.[1];
-    const visual = info ? visualFenceKind(info) : null;
-    if (!visual) continue;
+    const drawn = info ? drawnFence(info) : null;
+    if (!drawn) continue;
 
     let node: ReturnType<Tree["resolveInner"]> | null = syntaxTree(state).resolveInner(range.from, 1);
     while (node && node.name !== "FencedCode") node = node.parent;
@@ -3712,7 +3744,7 @@ function getLiveVisualBlocks(state: EditorState, codeRanges: SyntaxRange[]): Liv
       startLine: opening.number,
       endLine: closing.number,
       source: state.doc.sliceString(opening.from, closing.to),
-      visual,
+      fence: drawn,
       body: fence.source,
     });
   }

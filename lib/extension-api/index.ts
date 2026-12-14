@@ -326,6 +326,29 @@ export type InlineContribution = {
   load: () => Promise<{ default: ComponentType<InlineProps> }>;
 };
 
+/** What a fence component receives. */
+export type FenceProps<TSettings = Record<string, unknown>> = {
+  ctx: ExtensionRenderContext<TSettings>;
+  /** The fence's language as claimed, lowercase: `mermaid`. */
+  name: string;
+  /** The text between the fences. Untrusted: any author of any document wrote it. */
+  source: string;
+  /**
+   * False when the source is already on screen (its editor is open beside the
+   * drawing), so an error need not repeat it.
+   */
+  showSource: boolean;
+};
+
+/**
+ * One fence language an extension draws in place of its code, for every reader,
+ * in Read mode, on public pages and in Live mode. Rendered only in the browser;
+ * without JavaScript readers see the source.
+ */
+export type FenceContribution = {
+  load: () => Promise<{ default: ComponentType<FenceProps> }>;
+};
+
 /**
  * Live-mode rendering (plan §6): CodeMirror extensions that draw this
  * extension's syntax while the source stays editable, for every author of a
@@ -407,6 +430,7 @@ export type RenderModule = {
   manifestId: string;
   blocks: Readonly<Record<string, BlockContribution>>;
   inline: Readonly<Record<string, InlineContribution>>;
+  fences: Readonly<Record<string, FenceContribution>>;
   overlays: Readonly<Record<string, OverlayContribution>>;
   links: LinkContribution | null;
   analyze: AnalyzeContribution | null;
@@ -427,6 +451,8 @@ export function defineRender<const M extends ExtensionManifest>(
       [K in SyntaxNames<M, "containers">]?: Extract<BlockContribution, { form: "container" }>;
     };
     inline?: { [K in SyntaxNames<M, "inline">]?: InlineContribution };
+    /** Fence languages drawn in place of their code (`syntax.fences`). */
+    fences?: { [K in SyntaxNames<M, "fences">]?: FenceContribution };
     /**
      * Read-only overlays, keyed by manifest overlay id. They render for every
      * reader of a document that has this extension's state, enabled or not.
@@ -474,6 +500,14 @@ export function defineRender<const M extends ExtensionManifest>(
     }
   }
 
+  const fenceClaims = new Set(manifest.syntax?.fences ?? []);
+  const fences = (render.fences ?? {}) as Record<string, FenceContribution>;
+  for (const name of Object.keys(fences)) {
+    if (!fenceClaims.has(name)) {
+      throw new Error(`"${manifest.id}" draws fence "${name}" without claiming it in manifest.syntax.fences.`);
+    }
+  }
+
   const overlays = (render.overlays ?? {}) as Record<string, OverlayContribution>;
   const declared = new Set((manifest.overlays ?? []).map((overlay) => overlay.id));
   for (const id of Object.keys(overlays)) {
@@ -486,6 +520,7 @@ export function defineRender<const M extends ExtensionManifest>(
     manifestId: manifest.id,
     blocks,
     inline,
+    fences,
     overlays,
     links: render.links ?? null,
     analyze: render.analyze ?? null,

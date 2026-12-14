@@ -48,19 +48,15 @@ function messagesFor({ kind, source }: VisualFence): string[] {
   const hasScript = /<script\b|<[^>]+\son[a-z]+\s*=|href\s*=\s*["']?\s*javascript:/i.test(source);
 
   if (kind === "svg" && !/<svg\b/i.test(source)) messages.push("There is no <svg> element, so nothing is drawn.");
-  if (hasScript) {
-    messages.push(
-      kind === "html"
-        ? "It has a script or an event handler. Vault doesn't run scripts, so readers see the source. Draw the finished result with HTML, CSS and SVG instead."
-        : "Scripts and event handlers in an SVG are removed.",
-    );
+  if (hasScript && kind === "svg") {
+    messages.push("Scripts and event handlers in an svg fence are removed. Use an html render fence for anything interactive.");
   }
   if (
-    /<(?:img|image|use|source|video|audio|iframe|object|embed)\b[^>]*\s(?:src|href|xlink:href|data)\s*=\s*["']?\s*(?!data:|#)[^\s"'>]/i.test(source) ||
+    /<(?:script|img|image|use|source|video|audio|iframe|object|embed)\b[^>]*\s(?:src|href|xlink:href|data)\s*=\s*["']?\s*(?!data:|#)[^\s"'>]/i.test(source) ||
     /<link\b[^>]*stylesheet/i.test(source) ||
     /@import|url\(\s*['"]?\s*(?:https?:)?\/\//i.test(source)
   ) {
-    messages.push("Nothing is loaded from elsewhere (pictures, fonts, stylesheets). Put everything in the block, or embed an uploaded image outside it.");
+    messages.push("Nothing is loaded from elsewhere (scripts, libraries, pictures, fonts, stylesheets). Put everything in the block, or embed an uploaded image outside it.");
   }
   if (kind === "svg" && /<svg\b/i.test(source) && !svgSize(source)) {
     messages.push("The <svg> has no viewBox, so it can't scale to the reader's screen. Add one.");

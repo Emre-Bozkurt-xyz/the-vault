@@ -1479,6 +1479,83 @@
     background: transparent;
   }
 
+  /* Room for a drawing that is on its way. */
+  .vault-md-visual-room {
+    height: 7rem;
+  }
+
+  .vault-md-visual-ask {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.6rem 1rem;
+    border: 1px dashed var(--border);
+    border-radius: var(--radius-lg);
+    padding: 0.75rem 1rem;
+    color: var(--muted-foreground);
+    font-family: var(--font-sans);
+    font-size: 0.875rem;
+    line-height: 1.4;
+  }
+
+  .vault-md-visual-ask > span {
+    flex: 1 1 14rem;
+  }
+
+  .vault-md-visual-ask > button,
+  .vault-md-visual-edit {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4rem;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-md);
+    background: var(--card);
+    color: var(--foreground);
+    padding: 0.35rem 0.75rem;
+    font-family: var(--font-sans);
+    font-size: 0.85rem;
+    line-height: 1.4;
+    cursor: pointer;
+    pointer-events: auto;
+  }
+
+  .vault-md-visual-ask > button:hover,
+  .vault-md-visual-edit:hover {
+    background: var(--accent);
+  }
+
+  .vault-md-visual-ask svg,
+  .vault-md-visual-edit svg {
+    width: 0.9rem;
+    height: 0.9rem;
+  }
+
+  .vault-md-visual-edit {
+    position: absolute;
+    top: 0.4rem;
+    right: 0.4rem;
+    padding: 0.35rem;
+    opacity: 0;
+    transition: opacity 120ms;
+  }
+
+  .vault-md-visual:hover > .vault-md-visual-edit,
+  .vault-md-visual-edit:focus-visible {
+    opacity: 1;
+  }
+
+  @media (hover: none) {
+    .vault-md-visual-edit {
+      opacity: 1;
+    }
+  }
+
+  /* A running visual keeps its own clicks, in Live mode too. */
+  .vault-markdown-editor-live .vault-md-visual[data-visual-state="running"] {
+    pointer-events: auto;
+  }
+
   .vault-md-visual-note {
     margin: 0.4rem 0 0;
     color: var(--muted-foreground);
@@ -1502,7 +1579,7 @@
       padding: 0;
     }
 
-    .vault-md-visual[data-visual="html"][data-visual-state="pending"] > .vault-md-pre {
+    .vault-md-visual:not([data-visual="svg"])[data-visual-state="pending"] > .vault-md-pre {
       height: 7rem;
     }
   }

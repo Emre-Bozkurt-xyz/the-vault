@@ -15,7 +15,7 @@ export function registerVaultVisualTools(server: McpServer): void {
     {
       title: "Get the guide to drawings, charts and HTML",
       description:
-        "Read this before putting a chart, diagram or laid-out block in a document. A ```svg fence, or a ```html render fence, is drawn in place for everyone who reads the document. The guide has the theme variables and chart colours, sizing for phones, what is removed (scripts, anything loaded from elsewhere) and worked examples. Pass `section` (a heading, e.g. 'Colours and fonts', 'Size', 'What is left out') to read one part.",
+        "Read this before putting a chart, diagram or laid-out block in a document. A ```mermaid, ```svg or ```html render fence is drawn in place for everyone who reads the document. The guide says which to use, and has the theme variables and chart colours, sizing for phones, how scripts run, what is left out (anything loaded from elsewhere) and worked examples. Pass `section` (a heading, e.g. 'Colours and fonts', 'Size', 'What is left out') to read one part.",
       inputSchema: {
         section: z
           .string()

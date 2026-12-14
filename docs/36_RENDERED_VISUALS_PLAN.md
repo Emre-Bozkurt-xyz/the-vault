@@ -1,8 +1,9 @@
 # Rendered visuals plan: SVG, Mermaid and HTML blocks
 
-> **State, 2026-12-14:** In progress. Steps 1-4 are built: SVG and script-free
-> HTML draw in Read, Live and on public pages. Progress is in "Open steps" at
-> the end; how it works today is in `reference/editor.md`.
+> **State, 2026-12-14:** Steps 1-6 are built: SVG, Mermaid and HTML, with or
+> without a script, draw in Read, Live and on public pages. Small steps are
+> left in "Open steps" at the end; how it works today is in
+> `reference/editor.md`.
 
 ## Goal
 
@@ -131,6 +132,8 @@ call `get_visual_guide` for facts, so the two cannot drift.
 | [x] | 4. Guide, `get_visual_guide`, MCP instructions and warnings | Done 2026-12-14; not yet tried from a real chat |
 | [ ] | 4b. Live mode: fences inside list items and quotes | They draw in Read; Live shows their source |
 | [ ] | 4c. Insert menu and slash items for a drawing | Today you type the fence |
-| [ ] | 5. Fence rendering in the extension SDK, then the Mermaid extension | `syntax.fences` is declared and detected today, but nothing renders it |
-| [ ] | 6. HTML with script | Opaque-origin frame on its own route, enforced `frame-src`; runs by itself in own documents, on a click elsewhere |
+| [x] | 5. Fence rendering in the extension SDK, then the Mermaid extension | Done 2026-12-14. The ES-module build, so each diagram type loads its own chunks; colours mapped to the theme |
+| [x] | 6. HTML with script | Done 2026-12-14, with `frame-src` enforced. A script can still open a Vault page in its own frame (the policy must allow this site), but as a stranger: no cookies are sent |
+| [ ] | 6b. Check Mermaid source for agents | The server can't parse a diagram, so a write never warns about a broken one; the reader sees the error |
+| [ ] | 6c. Try it all in the desktop app and on a phone | Only Playwright's browsers so far |
 | [ ] | 7. A ` ```chart ` fence (data plus a chart type) | Only if SVG charts prove not good enough |

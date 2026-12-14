@@ -35,7 +35,7 @@ export type ParsedVisual =
       /** It refers to pictures or files the frame will not load. */
       hasBlockedContent: boolean;
     }
-  | { status: "script" }
+  | { status: "script"; title?: string }
   | { status: "empty" };
 
 /** Elements that only load, run or redirect something. */
@@ -51,7 +51,7 @@ export function parseVisual(source: string, kind: VisualKind, origin: string): P
 
   // Half of a page that needs script is misleading: say so instead. An SVG's
   // script is an extra, and the picture stands without it.
-  if (kind === "html" && needsScript(parsed)) return { status: "script" };
+  if (kind === "html" && needsScript(parsed)) return { status: "script", title: parsed.title.trim() || undefined };
 
   let content: ParentNode = parsed.body;
   if (kind === "svg") {

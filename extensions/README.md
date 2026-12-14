@@ -175,6 +175,35 @@ Read mode writes through its own UI action, which checks access on the server
 may edit before showing controls. Kitchen's pantry does this with
 `widgetContext` (`self.canEdit`) and `editPantry`.
 
+### A drawn fence
+
+To draw a code block in place of its code, as Mermaid does, claim its language
+in `syntax.fences` and give it a component:
+
+```tsx
+// render.tsx
+fences: { mermaid: { load: () => import("./MermaidFence") } },
+```
+
+It receives `{ ctx, name, source, showSource }` and renders in Read mode, on
+public pages and in Live mode, where it is a widget whose source opens like any
+block's, with the drawing kept below. It never renders on the server: readers
+without JavaScript get the source. `ctx.canEdit` is true only in Live mode,
+where clicks select the block and reach nothing inside it.
+
+`source` is untrusted: a stranger's public page runs your component on it. From
+`@/lib/extension-api/react`:
+
+- `DrawnVisual` (`kind="svg"`) shows SVG from anywhere in a frame where nothing
+  runs or loads. Never put generated markup in the page yourself.
+- `createSandboxTool({ code })` runs a library in one hidden, isolated frame and
+  gives you `call(input)`. Use it for anything that parses text into markup. The
+  library is never imported: list it in `vendor.json`, and
+  `scripts/copy-extension-vendor.mjs` serves it from `/vendor/`.
+- `useVisualTheme(ref)` has the page's colours (as hex), fonts, and the CSS to
+  measure text under.
+- `VisualSource` shows the source with the reason it isn't drawn.
+
 ### Toasts, a dock, and the keyboard
 
 Three host parts for blocks that people act on, from `@/lib/extension-api/react`.
@@ -402,8 +431,6 @@ implementation reads state; Kitchen's reads its pantries' text.
 
 The SDK grows with each extension moved behind it (plan §14):
 
-- **Fence renderers** are designed in the plan but not built. (Link previews,
-  dialogs and link completion are supported; see the dictionary.)
 - **Styles** live in `app/styles/`, following
   [`docs/CSS_CONTRACT.md`](../docs/CSS_CONTRACT.md): in `components.css`, or,
   for a large extension, in its own files imported by `app/globals.css` right

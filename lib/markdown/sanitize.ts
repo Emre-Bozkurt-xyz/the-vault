@@ -110,8 +110,9 @@ export const safeHtmlSchema: Schema = {
       "disabled",
     ],
     time: [...(defaultSchema.attributes?.time ?? []), "dateTime"],
-    // `remarkVisualFences`: a fence to draw. Authored, it does what the fence does.
-    code: [...(defaultSchema.attributes?.code ?? []), ["data-visual", "svg", "html"], ["dataVisual", "svg", "html"]],
+    // `remarkVisualFences`: the name of a fence to draw, looked up before use.
+    // Authored, it does what the fence does.
+    code: [...(defaultSchema.attributes?.code ?? []), "data-visual", "dataVisual"],
     // Scoped to the directive element rather than added to `"*"`: the key is
     // only meaningful on this tag, and widening the wildcard would let any
     // authored element carry it. Worst case for authored raw HTML is

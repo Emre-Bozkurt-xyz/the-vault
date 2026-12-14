@@ -43,11 +43,13 @@ import {
 import { CalloutIcon } from "@/components/markdown/CalloutIcon";
 import { MarkdownImage } from "@/components/markdown/MarkdownImage";
 import { CodeBlock, InlineCode } from "@/components/markdown/CodeBlock";
-import { VisualBlock } from "@/components/markdown/visuals/VisualBlock";
+import { ExtensionFenceHost } from "@/components/extensions/ExtensionFenceHost";
+import { VisualBlock, type VisualScripts } from "@/components/markdown/visuals/VisualBlock";
 import { codeInfoFromClassName, codeNodeText, rehypeCodeHighlight } from "@/lib/markdown/code-highlight";
 import { ExtensionLinkHost } from "@/components/extensions/ExtensionLinkHost";
 import { WebLinkHoverCard } from "@/components/markdown/WebLinkPreview";
 import { extensionDirectiveOwners } from "@/lib/extension-host/blocks";
+import { drawnFenceNamed } from "@/lib/extension-host/fences";
 import { planExtensionParts } from "@/lib/extension-host/plan";
 import {
   createRenderContext,
@@ -128,6 +130,11 @@ type MarkdownDocumentProps = {
   onTaskToggle?: ReadTaskToggle;
   /** Internal source handles for a region of the same editable document. */
   taskSource?: { tasks: Map<number, ParsedTask>; offset: number };
+  /**
+   * Whether HTML visuals with a script run without asking: only for the
+   * viewer's own document.
+   */
+  runScripts?: boolean;
 };
 
 // Server-side pruning (`pruneWikiEmbedBodies`) keeps bodies to this same depth.
@@ -432,6 +439,7 @@ function createMarkdownComponents(
    * the page (`DocumentOverlayHost`).
    */
   sourceLine: SourceLineOf | null = null,
+  scripts: VisualScripts = "ask",
 ): Components {
   const headingProps = (
     children: ReactNode,
@@ -652,9 +660,14 @@ function createMarkdownComponents(
   pre({ children, className, style, node }) {
     const code = node?.children.find((child) => child.type === "element" && child.tagName === "code");
     if (!code || code.type !== "element") return <pre {...styledProps("vault-md-pre", className, style)}>{children}</pre>;
-    const visual = code.properties.dataVisual;
-    if (visual === "svg" || visual === "html") {
-      return <VisualBlock kind={visual} source={codeNodeText(code).replace(/\n$/, "")} />;
+    const drawn = drawnFenceNamed(code.properties.dataVisual);
+    if (drawn) {
+      const source = codeNodeText(code).replace(/\n$/, "");
+      return drawn.owner === null ? (
+        <VisualBlock kind={drawn.name} source={source} scripts={scripts} />
+      ) : (
+        <ExtensionFenceHost ctx={{ ...createRenderContext(extensions, drawn.owner), canEdit: false }} name={drawn.name} source={source} />
+      );
     }
     // Mark the block's own <code> so the `code` renderer below can tell it from
     // inline code. Context would be the usual tool, but this tree also renders
@@ -1181,7 +1194,10 @@ export function MarkdownDocument({
   extensions,
   onTaskToggle,
   taskSource,
+  runScripts = false,
 }: MarkdownDocumentProps) {
+  // Never passed to an embedded document: its author may be somebody else.
+  const scripts: VisualScripts = disableLinks ? "off" : runScripts ? "run" : "ask";
   const bodyMarkdown = stripDocumentFrontmatter(markdown || "").trim()
     ? stripDocumentFrontmatter(markdown || "")
     : "_No content yet._";
@@ -1256,6 +1272,7 @@ export function MarkdownDocument({
             onTaskToggle={onTaskToggle}
             startLine={sourceOffset + block.startLine}
             sourceLine={offsetSourceLine(sourceLine, block.startLine)}
+            scripts={scripts}
           />
         ) : block.type === "region" ? (
           <VaultRegion
@@ -1268,6 +1285,7 @@ export function MarkdownDocument({
             embedTrail={embedTrail}
             onTaskToggle={onTaskToggle}
             taskSource={readTasks ? { tasks: readTasks, offset: sourceOffset + block.startLine } : undefined}
+            runScripts={runScripts}
           />
         ) : (
           <WikiDocumentEmbed
@@ -1330,6 +1348,7 @@ function VaultRegion({
   embedTrail,
   onTaskToggle,
   taskSource,
+  runScripts,
 }: {
   block: Extract<WikiDocumentEmbedBlock, { type: "region" }>;
   disableLinks: boolean;
@@ -1339,6 +1358,7 @@ function VaultRegion({
   embedTrail: string[];
   onTaskToggle?: ReadTaskToggle;
   taskSource?: { tasks: Map<number, ParsedTask>; offset: number };
+  runScripts: boolean;
 }) {
   const body = block.markdown ? (
     <MarkdownDocument
@@ -1352,6 +1372,7 @@ function VaultRegion({
       className="vault-md-region-body"
       onTaskToggle={onTaskToggle}
       taskSource={taskSource}
+      runScripts={runScripts}
     />
   ) : null;
 
@@ -1396,6 +1417,7 @@ function MarkdownBlock({
   onTaskToggle,
   startLine,
   sourceLine,
+  scripts,
 }: {
   parts: DirectivePart[];
   disableLinks: boolean;
@@ -1409,6 +1431,7 @@ function MarkdownBlock({
   onTaskToggle?: ReadTaskToggle;
   startLine: number;
   sourceLine: SourceLineOf | null;
+  scripts: VisualScripts;
 }) {
   return (
     <>
@@ -1454,6 +1477,7 @@ function MarkdownBlock({
             onTaskToggle={onTaskToggle}
             startLine={startLine + part.startLine}
             sourceLine={offsetSourceLine(sourceLine, part.startLine)}
+            scripts={scripts}
           />
         );
       })}
@@ -1474,6 +1498,7 @@ function MarkdownSegment({
   onTaskToggle,
   startLine,
   sourceLine,
+  scripts,
 }: {
   markdown: string;
   disableLinks: boolean;
@@ -1487,6 +1512,7 @@ function MarkdownSegment({
   onTaskToggle?: ReadTaskToggle;
   startLine: number;
   sourceLine: SourceLineOf | null;
+  scripts: VisualScripts;
 }) {
   const renderedMarkdown = transformWikiLinks(
     transformAssetEmbeds(markdown, assetLinks),
@@ -1528,6 +1554,7 @@ function MarkdownSegment({
         readTasks,
         onTaskToggle,
         sourceLine,
+        scripts,
       )}
     >
       {renderedMarkdown}

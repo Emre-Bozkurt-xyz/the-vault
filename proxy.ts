@@ -79,9 +79,10 @@ export function proxy(request: NextRequest) {
 }
 
 export const config = {
-  // Run on everything except Next internals and static asset files. Asset
+  // Run on everything except Next internals, static asset files and
+  // `/visual-frame/...`, which sends its own, stricter headers. Asset
   // content is served through /api routes, which we intentionally cover.
   matcher: [
-    "/((?!_next/static|_next/image|favicon.ico|robots.txt|sitemap.xml|.*\\.(?:png|jpg|jpeg|gif|webp|svg|ico|css|js|woff|woff2|ttf|map)$).*)",
+    "/((?!visual-frame/|vendor/|_next/static|_next/image|favicon.ico|robots.txt|sitemap.xml|.*\\.(?:png|jpg|jpeg|gif|webp|svg|ico|css|js|woff|woff2|ttf|map)$).*)",
   ],
 };

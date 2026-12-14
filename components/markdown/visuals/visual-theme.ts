@@ -3,22 +3,25 @@
  * style where it stands, as a stylesheet for its frame.
  */
 
-/** App variables a visual can use, by the same names. */
-const sharedVariables = [
-  "--background",
-  "--foreground",
-  "--card",
-  "--card-foreground",
-  "--muted",
-  "--muted-foreground",
-  "--accent",
-  "--accent-foreground",
-  "--primary",
-  "--primary-foreground",
-  "--border",
-  "--destructive",
-  "--radius",
+/** App colours a visual can use, by the same names (`--background`, …). */
+export const sharedColorNames = [
+  "background",
+  "foreground",
+  "card",
+  "card-foreground",
+  "muted",
+  "muted-foreground",
+  "accent",
+  "accent-foreground",
+  "primary",
+  "primary-foreground",
+  "border",
+  "destructive",
 ] as const;
+
+export type SharedColorName = (typeof sharedColorNames)[number];
+
+const sharedVariables = [...sharedColorNames.map((name) => `--${name}`), "--radius"];
 
 const fontVariables = {
   "--font-sans": "--font-ui",

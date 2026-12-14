@@ -58,6 +58,16 @@ import {
 } from "@/server/extension-actions";
 
 export { ExtensionDock, type ExtensionDockProps } from "@/components/extensions/ExtensionDock";
+/**
+ * Drawing for fences: `DrawnVisual` shows an SVG (or script-free HTML) that may
+ * come from anywhere, in a frame where nothing runs or loads; `VisualSource`
+ * shows a fence's source with why it isn't drawn. `createSandboxTool` runs a
+ * library on untrusted text away from Vault's page; `useVisualTheme` gives it
+ * the colours and fonts to draw with.
+ */
+export { VisualBlock as DrawnVisual, VisualSource } from "@/components/markdown/visuals/VisualBlock";
+export { createSandboxTool, type SandboxTool } from "@/components/markdown/visuals/sandbox";
+export { useVisualTheme, type VisualTheme } from "@/components/markdown/visuals/use-visual-theme";
 export type { ViewportInsets } from "@/lib/viewport-insets";
 
 export type { ExtensionActionOutcome } from "@/server/extension-actions";

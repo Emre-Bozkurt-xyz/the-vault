@@ -9,6 +9,7 @@ import calcManifest from "./calc/manifest";
 import calendarManifest from "./calendar/manifest";
 import dictionaryManifest from "./dictionary/manifest";
 import kitchenManifest from "./kitchen/manifest";
+import mermaidManifest from "./mermaid/manifest";
 import stickersManifest from "./stickers/manifest";
 import tasksManifest from "./tasks/manifest";
 
@@ -33,6 +34,10 @@ export const clientExtensions: readonly ClientExtensionEntry[] = [
   {
     manifest: kitchenManifest,
     editor: () => import("./kitchen/editor"),
+  },
+  {
+    manifest: mermaidManifest,
+    editor: () => import("./mermaid/editor"),
   },
   {
     manifest: stickersManifest,

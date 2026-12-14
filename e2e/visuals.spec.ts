@@ -104,13 +104,134 @@ test("nothing in a visual runs or loads", async ({ page, seedDoc }) => {
   expect(asked).toEqual([]);
 });
 
-test("html with a script shows its source and says why", async ({ page, seedDoc }) => {
-  const id = await seedDoc("Scripted visual", [fence("html render", "<p id=n></p><script>n.textContent='ran'</script>"), "End."].join("\n\n"));
-  await openDoc(page, id);
-  await setMode(page, "Read");
-  const block = page.locator('.vault-md-visual[data-visual-state="source"]');
-  await expect(block).toContainText("has a script");
-  await expect(block.locator("pre")).toContainText("n.textContent");
+test.describe("html with a script", () => {
+  const COUNTER = '<button id="b">0</button><script>b.onclick = () => { b.textContent = Number(b.textContent) + 1 }</script>';
+  const running = (page: Page) => page.locator('[data-visual-state="running"]');
+  const waiting = (page: Page) => page.locator('[data-visual-state="waiting"]');
+
+  test("runs by itself in the reader's own document, in Read and in Live", async ({ page, seedDoc }) => {
+    const id = await seedDoc("Own script", ["Above.", fence("html render", COUNTER), "End."].join("\n\n"));
+    await openDoc(page, id);
+    const button = running(page).frameLocator("iframe").locator("#b");
+    await button.click();
+    await button.click();
+    await expect(button).toHaveText("2");
+    // Its clicks are its own, so the source has a button.
+    await running(page).hover();
+    await page.getByRole("button", { name: "Edit source" }).click();
+    await expect(page.locator(".cm-content")).toContainText("```html render");
+    await setMode(page, "Read");
+    await running(page).frameLocator("iframe").locator("#b").click();
+    await expect(running(page).frameLocator("iframe").locator("#b")).toHaveText("1");
+  });
+
+  test("asks first on a public page, and inside an embedded document", async ({ browser, baseURL, page, seedDoc }) => {
+    const inner = await seedDoc("Scripted inner", fence("html render", COUNTER));
+    const path = await publish(inner);
+    const context = await browser.newContext({ baseURL });
+    const visitor = await context.newPage();
+    await visitor.goto(path);
+    await expect(waiting(visitor)).toContainText("runs a script");
+    await expect(visitor.locator('iframe[src^="/visual-frame"]')).toHaveCount(0);
+    await visitor.getByRole("button", { name: "Run" }).click();
+    await running(visitor).frameLocator("iframe").locator("#b").click();
+    await expect(running(visitor).frameLocator("iframe").locator("#b")).toHaveText("1");
+    await context.close();
+
+    const outer = await seedDoc("Scripted outer", `![[doc:${inner}]]\n\nEnd.`);
+    await openDoc(page, outer);
+    await setMode(page, "Read");
+    await expect(waiting(page)).toHaveCount(1);
+    await expect(running(page)).toHaveCount(0);
+  });
+
+  test("reaches nothing outside its frame", async ({ page, context, seedDoc }) => {
+    const asked: string[] = [];
+    await context.route(/visual-probe/, (route) => {
+      asked.push(route.request().url());
+      return route.abort();
+    });
+    const probe = `<p id="r">running</p><script>
+const out = { origin: String(self.origin) };
+const attempt = (name, run) => { try { out[name] = String(run()) } catch (error) { out[name] = "blocked" } };
+attempt("cookie", () => document.cookie); attempt("page", () => parent.document.title); attempt("storage", () => localStorage.length);
+attempt("top", () => { top.location = "/visual-probe/top"; return "moved" }); attempt("popup", () => window.open("/visual-probe/popup"));
+attempt("ready", () => parent.postMessage({ vault: "size", content: "x" }, "*"));
+fetch("/visual-probe/fetch", { credentials: "include" }).then(() => out.fetch = "sent", () => out.fetch = "blocked");
+new Image().src = "/visual-probe/image"; navigator.sendBeacon?.("/visual-probe/beacon", "x");
+const outside = document.createElement("script"); outside.src = "/visual-probe/script"; document.head.append(outside);
+setTimeout(() => { r.textContent = JSON.stringify(out) }, 600);
+setTimeout(() => { location.href = "https://example.com/visual-probe/navigate?d=1" }, 2500);
+</script>`;
+    const id = await seedDoc("Probing script", [fence("html render", probe), "End."].join("\n\n"));
+    await openDoc(page, id);
+    const report = running(page).frameLocator("iframe").locator("#r");
+    await expect(report).toContainText("origin");
+    expect(JSON.parse((await report.textContent())!)).toMatchObject({
+      origin: "null",
+      cookie: "blocked",
+      page: "blocked",
+      storage: "blocked",
+      top: "blocked",
+      popup: "null",
+      fetch: "blocked",
+    });
+    await page.waitForTimeout(2500);
+    expect(asked).toEqual([]);
+    expect(page.url()).toContain(`/docs/${id}`);
+  });
+
+  test("is a stranger to Vault even if it opens Vault in its own frame", async ({ page, seedDoc }) => {
+    // `frame-src` has to allow this site, so this navigation goes through.
+    const id = await seedDoc("Navigating script", [fence("html render", '<p>go</p><script>location.href = "/workspace?visual-probe"</script>'), "End."].join("\n\n"));
+    const request = page.waitForRequest(/workspace\?visual-probe/);
+    await openDoc(page, id);
+    expect((await (await request).allHeaders()).cookie).toBeUndefined();
+  });
+});
+
+test.describe("mermaid", () => {
+  const FLOW = "flowchart LR\n  A[Start here] --> B{Ready?}\n  B -->|yes| C[Go]";
+
+  test("draws for a signed-out reader, and only the isolated frame loads Mermaid", async ({ browser, baseURL, seedDoc }) => {
+    const path = await publish(await seedDoc("Diagram", [fence("mermaid", FLOW), fence("mermaid", "flowchart LR\n  A -->"), "End."].join("\n\n")));
+    const context = await browser.newContext({ baseURL });
+    const page = await context.newPage();
+    await page.goto(path);
+    await expect(frameOf(page).getByText("Start here")).toBeVisible();
+    await expect(page.locator('[data-visual-state="source"]')).toContainText("can't be drawn");
+    await expect(page.locator('[data-visual-state="source"] pre')).toContainText("A -->");
+    expect(await page.evaluate(() => "mermaid" in window)).toBe(false);
+    expect(await page.locator('iframe[src="/visual-frame/tool"]').getAttribute("sandbox")).toBe("allow-scripts");
+    expect(await drawn(page).locator("iframe").getAttribute("sandbox")).not.toContain("allow-scripts");
+    await context.close();
+  });
+
+  test("a hostile diagram runs nothing in the page", async ({ page, seedDoc }) => {
+    const hostile = `%%{init: {"securityLevel": "loose", "htmlLabels": true, "themeCSS": "x{}</style><img src=x onerror=top.ran=1>"}}%%\nflowchart LR\n  A["<img src=x onerror='top.ran=2'><script>top.ran=3</script>Label"] --> B\n  click A "javascript:top.ran=4"\n  click B call alert()`;
+    const id = await seedDoc("Hostile diagram", [fence("mermaid", hostile), fence("mermaid", FLOW), "End."].join("\n\n"));
+    await openDoc(page, id);
+    await setMode(page, "Read");
+    await expect(page.getByTitle("Diagram").last()).toBeVisible();
+    await page.waitForTimeout(1000);
+    expect(await page.evaluate(() => (window as { ran?: unknown }).ran)).toBeUndefined();
+    for (const frame of await drawn(page).locator("iframe").all()) {
+      await expect(frame.contentFrame().locator("script, [onerror], a[href^='javascript']")).toHaveCount(0);
+    }
+  });
+
+  test("redraws while its source is edited in Live", async ({ openLive }) => {
+    const page = await openLive(["Above.", fence("mermaid", FLOW), "Last line."].join("\n\n"));
+    const block = page.locator(".cm-content [data-live-block=visual]");
+    await expect(block.frameLocator("iframe").getByText("Start here")).toBeVisible();
+    const box = await stableBox(block);
+    await page.mouse.dblclick(box.x + box.width / 2, box.y + box.height / 2);
+    const text = await editorText(page);
+    await setCaret(page, text.indexOf("Start here"));
+    await page.keyboard.type("Now ");
+    const preview = page.locator(".vault-cm-visual-preview");
+    await expect(preview.frameLocator("iframe").getByText("Now Start here")).toBeVisible();
+  });
 });
 
 test("a visual as tall as its own frame stops growing", async ({ page, seedDoc }) => {

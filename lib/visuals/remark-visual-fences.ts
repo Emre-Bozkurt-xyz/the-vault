@@ -1,6 +1,6 @@
 import type { Code, Root, RootContent } from "mdast";
 
-import { visualFenceKind } from "@/lib/visuals/fence";
+import { drawnFence } from "@/lib/extension-host/fences";
 
 /**
  * Marks the fences Vault draws with `data-visual` on their `<code>`, which
@@ -17,6 +17,6 @@ function visit(node: Root | RootContent) {
 }
 
 function mark(node: Code) {
-  const kind = visualFenceKind([node.lang, node.meta].filter(Boolean).join(" "));
-  if (kind) node.data = { ...node.data, hProperties: { ...node.data?.hProperties, dataVisual: kind } };
+  const fence = drawnFence([node.lang, node.meta].filter(Boolean).join(" "));
+  if (fence) node.data = { ...node.data, hProperties: { ...node.data?.hProperties, dataVisual: fence.name } };
 }

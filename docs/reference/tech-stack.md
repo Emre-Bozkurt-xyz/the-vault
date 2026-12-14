@@ -35,6 +35,7 @@ Auth:
 
 Editor:
   - CodeMirror Markdown editor on document pages
+  - Mermaid 12 (diagrams; never imported: copied to `public/vendor/` and run in an isolated frame, docs/36)
   - Markdown text stored in `documents.markdown`
   - Debounced autosave plus manual save
 

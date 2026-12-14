@@ -23,9 +23,10 @@ Vault sanitizes rendered HTML. Unsafe content is removed or normalized, includin
 
 Inline styles are also sanitized. Only a constrained set of style properties is allowed by Vault's style sanitizer.
 
-Code blocks marked `svg` or `html render` are drawn under their own rules: the
-browser runs no script in them and loads nothing from elsewhere. See the guide
-"Drawings, charts and HTML".
+Code blocks marked `svg`, `mermaid` or `html render` are drawn under their own
+rules: they load nothing from elsewhere, and a script in one runs shut off from
+the page, your account and the internet, after you press **Run** unless the
+document is yours. See the guide "Drawings, charts and HTML".
 
 ## Supported HTML
 

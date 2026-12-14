@@ -10,19 +10,21 @@ describe("next.config headers", () => {
       candidate.headers.some((header) => header.key === "Content-Security-Policy"),
     );
 
-    expect(rule?.source).toBe("/((?!embed/).*)");
+    expect(rule?.source).toBe("/((?!embed/|visual-frame/).*)");
     const value = rule?.headers.find((header) => header.key === "Content-Security-Policy")?.value;
     expect(value).toContain("frame-ancestors 'self'");
     expect(value).toContain("object-src 'none'");
+    expect(value).toMatch(/frame-src 'self' https:\/\/www\.youtube\.com/);
     // No script/style restriction is enforced yet: that is report-only.
     expect(value).not.toContain("script-src");
   });
 
   it("excludes embed routes and includes everything else", () => {
-    const matches = (path: string) => new RegExp("^/((?!embed/).*)$").test(path);
+    const matches = (path: string) => new RegExp("^/((?!embed/|visual-frame/).*)$").test(path);
     expect(matches("/workspace")).toBe(true);
     expect(matches("/public/some-note")).toBe(true);
     expect(matches("/embed/editor/abc")).toBe(false);
+    expect(matches("/visual-frame/html")).toBe(false);
   });
 });
 

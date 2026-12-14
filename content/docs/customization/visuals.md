@@ -16,13 +16,45 @@ read the document sees the drawing, on public pages and share links too.
 
 | You write | You get |
 | --- | --- |
+| ` ```mermaid ` | A diagram from a few lines of text: flowcharts, sequences, timelines and more |
 | ` ```svg ` | The drawing, always |
-| ` ```html render ` | The page drawn, in place |
+| ` ```html render ` | The page drawn, in place, interactive if it has a script |
 | ` ```html ` | The code, as a sample |
 | ` ```xml ` | Use this to show SVG code instead of drawing it |
 
 For a table, a list, a callout or math, use Markdown: it stays easy to edit and
 to search.
+
+## A diagram
+
+[Mermaid](https://mermaid.js.org/intro/) turns text into a diagram, which makes
+it the easiest to write and to change later:
+
+````md
+```mermaid
+flowchart LR
+  A[Idea] --> B{Worth it?}
+  B -->|yes| C[Build it]
+  B -->|no| D[Let it go]
+```
+````
+
+```mermaid
+flowchart LR
+  A[Idea] --> B{Worth it?}
+  B -->|yes| C[Build it]
+  B -->|no| D[Let it go]
+```
+
+Flowcharts (`flowchart`), sequences (`sequenceDiagram`), states
+(`stateDiagram-v2`), classes, entity relationships (`erDiagram`), Gantt charts,
+timelines, mind maps, pies and Git graphs all work, in the reader's theme, so
+there is no need to set colours. Put a label in quotes when it has brackets or
+other punctuation: `A["Save (draft)"]`. A diagram that can't be read shows its
+code and says which line is wrong.
+
+Turn on **Mermaid diagrams** in Settings → Extensions to get **Diagram** in the
+Insert and `/` menus. Diagrams draw for everyone whether it is on or not.
 
 ## A chart
 
@@ -95,6 +127,30 @@ draws:
 </div>
 ```
 
+## Something interactive
+
+An `html render` block can have a script: a calculator, a chart with a slider, a
+small simulation.
+
+````md
+```html render
+<label>Yearly growth <input id="rate" type="range" min="1" max="15" value="7"></label>
+<p id="out"></p>
+<script>
+  const show = () => {
+    out.textContent = `At ${rate.value}%, 1,000 becomes ${Math.round(1000 * (1 + rate.value / 100) ** 10)} in ten years.`;
+  };
+  rate.oninput = show;
+  show();
+</script>
+```
+````
+
+In your own documents it runs by itself. In anybody else's, and on public pages,
+it waits for the reader to press **Run**. The script is on its own either way:
+it can't see the page around it, your account or the internet, and it keeps
+nothing between visits. Write it without libraries, because none can be loaded.
+
 ## Colours and fonts
 
 Every reader has their own theme, light or dark. Use these variables instead of
@@ -133,16 +189,18 @@ A drawing is as wide as the text column and as tall as its content.
 
 ## What is left out
 
-Nothing in a drawing can run, and nothing is loaded from anywhere else. That is
-why it is safe to show in a document somebody shared with you.
+Nothing is loaded from anywhere else, and a script runs shut off from Vault.
+That is why a drawing is safe to show in a document somebody shared with you.
 
-- **No scripts**, and no `onclick` and the like. An HTML block that has them
-  shows its code instead. CSS works, with hover styles, transitions and
-  animations, and so does `<details>`.
-- **No outside files**: pictures, fonts and stylesheets from a web address
-  don't load. Put CSS in a `<style>` inside the block. For a photo, upload it
-  and embed it outside the block.
-- **Links** to web addresses work, and open in a new tab.
+- **No outside files**: libraries, pictures, fonts and stylesheets from a web
+  address don't load. Put CSS in a `<style>` inside the block. For a photo,
+  upload it and embed it outside the block.
+- **No scripts in `svg` blocks.** CSS works everywhere, with hover styles,
+  transitions and animations, and so does `<details>`.
+- **In a block with a script**, links, pop-ups, `alert` and saved data
+  (`localStorage`) don't work, and a form sends nothing: handle its `submit`
+  yourself.
+- **Links** in other drawings work, and open in a new tab.
 - A block can be up to 256 KB.
 
 Add a `<title>` as the first thing in an `<svg>` that says what it shows. Screen
@@ -150,7 +208,10 @@ readers announce it.
 
 ## Editing one
 
-In **Live** mode a drawing is selected with a click, like an image. Double-click
+In **Live** mode a drawing is selected with a click, like an image. A wide diagram
+is shrunk to fit there; in **Read** mode it scrolls sideways instead of getting
+too small to read. Double-click
 it, or choose **Edit source**, to open its code; the drawing stays below and
-follows your typing. A drawing inside a list item or a quote shows its code in
+follows your typing. A block with a script keeps its own clicks, so use the
+button in its corner to open the code. A drawing inside a list item or a quote shows its code in
 Live mode, and draws in **Read** mode.

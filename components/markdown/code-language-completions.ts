@@ -4,6 +4,7 @@ import type { EditorView } from "@codemirror/view";
 
 import { codeLanguages } from "@/lib/code/languages";
 import { codeTemplate } from "@/lib/code/templates";
+import { extensionFences } from "@/lib/extension-host/fences";
 import { codeFenceAt, type CodeFence } from "./code-fences";
 
 /**
@@ -102,7 +103,18 @@ export function codeLanguageCompletionSpec(
   return { changes, selection, userEvent: "input.complete", scrollIntoView: true };
 }
 
-function matches(language: (typeof codeLanguages)[number], word: string) {
+/** What the menu offers: the code languages, then the fences extensions draw. */
+const offered: readonly { id: string; label: string; aliases: readonly string[]; draws?: boolean }[] = [
+  ...codeLanguages,
+  ...[...extensionFences.keys()].map((name) => ({
+    id: name,
+    label: name[0].toUpperCase() + name.slice(1),
+    aliases: [],
+    draws: true,
+  })),
+];
+
+function matches(language: (typeof offered)[number], word: string) {
   const names = [language.id, language.label.toLowerCase(), ...language.aliases];
   return {
     exact: names.includes(word),
@@ -116,7 +128,7 @@ export function codeLanguageCompletionSource(context: CompletionContext): Comple
   const word = target.word.toLowerCase();
   if (!word && !context.explicit) return null;
 
-  const ranked = codeLanguages
+  const ranked = offered
     .map((language, index) => ({ language, index, ...matches(language, word) }))
     .filter((entry) => !word || entry.prefix)
     .sort((a, b) => Number(b.exact) - Number(a.exact) || a.index - b.index);
@@ -125,7 +137,7 @@ export function codeLanguageCompletionSource(context: CompletionContext): Comple
   const options: Completion[] = ranked.map(({ language }) => ({
     label: language.id,
     displayLabel: language.label,
-    detail: codeTemplate(language.id) ? "starter code" : undefined,
+    detail: language.draws ? "drawn" : codeTemplate(language.id) ? "starter code" : undefined,
     type: "text",
     apply(view: EditorView, _completion: Completion, _from: number, applyTo: number) {
       const current = openingFenceWordAt(view.state, applyTo);

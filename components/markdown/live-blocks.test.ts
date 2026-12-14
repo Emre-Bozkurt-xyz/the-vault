@@ -128,7 +128,7 @@ describe("getMarkdownLiveBlocks", () => {
     const state = editor('Text.\n\n```svg\n<svg></svg>\n```\n\n~~~html render\n<b>a</b>\n\n<i>b</i>\n~~~\n');
     const blocks = getMarkdownLiveBlocks(state);
     expect(shape(blocks)).toEqual(["visual 3-5", "visual 7-11"]);
-    expect(blocks[1]).toMatchObject({ visual: "html", body: "<b>a</b>\n\n<i>b</i>" });
+    expect(blocks[1]).toMatchObject({ fence: { owner: null, name: "html" }, body: "<b>a</b>\n\n<i>b</i>" });
     expect(state.doc.sliceString(blocks[0].from, blocks[0].to)).toBe("```svg\n<svg></svg>\n```");
   });
 

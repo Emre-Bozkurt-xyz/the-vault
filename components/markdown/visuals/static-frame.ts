@@ -1,15 +1,7 @@
+import { createHeightFollower } from "@/components/markdown/visuals/frame-height";
 import { fillStaticFrame, setStaticFrameTheme, type ParsedVisual } from "@/components/markdown/visuals/static-visual";
 import { onThemeChange, visualTheme } from "@/components/markdown/visuals/visual-theme";
 import { svgSize, type VisualKind } from "@/lib/visuals/fence";
-
-/** Taller visuals scroll inside their frame. */
-const MAX_HEIGHT = 6000;
-/**
- * A visual sized by its own frame (`100vh` plus a margin) grows by the same
- * amount each time the frame does, forever. After this many equal steps it
- * goes back to the height it started from, and scrolls.
- */
-const MAX_EQUAL_STEPS = 3;
 
 /** Heights drawn in this tab, so a block scrolled back into view doesn't jump. */
 const drawnHeights = new Map<string, { width: number; height: number }>();
@@ -48,31 +40,17 @@ export function drawInFrame(
   fillStaticFrame(inner, visual, theme());
 
   const root = inner.documentElement;
-  let measuredWidth = 0;
-  let growth = { step: 0, count: 0, from: 0 };
-  let chasing = false;
+  const follow = createHeightFollower();
   const measure = () => {
     const width = frame.clientWidth;
-    if (width === 0) return; // In a hidden tab or panel.
-    if (width !== measuredWidth) {
-      measuredWidth = width;
-      growth = { step: 0, count: 0, from: 0 };
-      chasing = false;
-    }
-    if (chasing) return;
-
     const current = frame.clientHeight;
     const scrollbar = Math.max(0, current - root.clientHeight);
-    const content = Math.ceil(root.getBoundingClientRect().height) + scrollbar;
-    const step = content - current;
-    if (step > 0 && current < MAX_HEIGHT) growth = step === growth.step ? { ...growth, count: growth.count + 1 } : { step, count: 1, from: current };
-    chasing = growth.count >= MAX_EQUAL_STEPS;
-
-    const height = chasing ? growth.from : Math.min(MAX_HEIGHT, content);
-    root.style.overflowY = content > height ? "auto" : "";
-    frame.style.height = `${height}px`;
+    const next = follow({ width, current, content: Math.ceil(root.getBoundingClientRect().height) + scrollbar });
+    if (!next) return;
+    root.style.overflowY = next.scrolls ? "auto" : "";
+    frame.style.height = `${next.height}px`;
     frame.dataset.measured = "true";
-    rememberHeight(source, width, height);
+    rememberHeight(source, width, next.height);
   };
 
   const observer = new ResizeObserver(measure);

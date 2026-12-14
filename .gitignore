@@ -21,6 +21,9 @@
 /.next/
 /out/
 
+# libraries copied for isolated frames (scripts/copy-extension-vendor.mjs)
+/public/vendor/
+
 # production
 /build
 backups/

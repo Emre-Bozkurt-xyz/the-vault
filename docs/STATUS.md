@@ -14,7 +14,7 @@ Yjs/Hocuspocus collaboration; GitHub and Google sign-in (Auth.js); server-side
 permission helpers; direct, link and public sharing; friends; admin moderation
 and official docs; a `/workspace` shell with tabs and panels; a media library
 on private-by-default R2 assets with folders, a Bin and share links; an
-extension SDK (`extensions/`: calendar, stickers, dictionary, calc, tasks, kitchen);
+extension SDK (`extensions/`: calendar, stickers, dictionary, calc, tasks, kitchen, mermaid);
 tasks, an agenda and Markdown boards; code blocks run in a gVisor sandbox; an
 MCP server with its own OAuth server, a knowledge-base tool (`get_context`) and CSS snippet tools;
 the Den embed bridge; user CSS snippets; a PWA shell; a Windows desktop app;
@@ -43,7 +43,8 @@ first lines say so).
 | Settings and extension browser | `13_SETTINGS_AND_EXTENSION_BROWSER_PLAN.md` | Built. Left: a browser pass over the settings modal |
 | Metadata, tags, search | `14_METADATA_TAGS_SEARCH_PLAN.md` | Built. Left: click through folder default tags in a running app |
 | Live block architecture | `35_LIVE_BLOCK_ARCHITECTURE_PLAN.md` | Proposed 2026-12-11: Live builds Read's block structure with CodeMirror block wrappers, and a five-line CodeMirror patch makes margins measure correctly (spike: clicks exact with it, up to 4 lines low without). Steps 1 (the patch, click spec) and 2 (wrappers for headings, paragraphs, quotes; one stylesheet) deployed 2026-12-12 (`09412bb`); that build misplaced every click in documents with frontmatter, fixed 2026-12-13 (guard in the patch, spec case). Step 3 (lists as nested blocks with Read's markers, blank lines closed up) deployed 2026-12-13 (`64f0f1f`); it also fixed production doubling the first letter of a new paragraph typed on a phone keyboard. Follow-up fixes deployed 2026-12-14: close at most one blank line per run, keep leading/extra blank lines open, guard hidden frontmatter from cursor/delete, fix checkbox caret/space swallowing, and make Read-mode checkboxes non-clickable. Next: step 4, inline marks |
-| Rendered visuals (SVG, Mermaid, HTML fences) | `36_RENDERED_VISUALS_PLAN.md` | Steps 1-4 shipped 2026-12-14: `svg` and script-free `html render` fences draw in Read, Live and on public pages in a script-free frame; guide and `get_visual_guide` for agents. Next: fences in the extension SDK and Mermaid (step 5), then HTML with script (step 6) |
+| Rendered visuals (SVG, Mermaid, HTML fences) | `36_RENDERED_VISUALS_PLAN.md` | `svg` and script-free `html render` fences, the guide and `get_visual_guide` deployed 2026-12-14 (`4a3a787`). Shipped the same day: Mermaid (an extension, run in an isolated frame) and HTML with a script (runs by itself in own documents, on a click elsewhere). Left: small steps 4b, 4c, 6b, 6c |
+| Code completion in code blocks | `37_CODE_COMPLETION_PLAN.md` | Agreed 2026-12-14 (no language servers). Steps 1-3 in progress: completion routed by language, Vault's variables, the snippet editor |
 | Snippet authoring | `34_SNIPPET_AUTHORING_PLAN.md` | Slices 1-5 deployed 2026-12-11 (`1a1dd7b`) (`:scope` root, `:theme()`, Live paragraph class, Read-only notes, guide), with the fix for Live clicks landing low under snippet margins. Left: slice 6, letting agents see the result (a new service, needs a go-ahead) |
 | MCP integration | `15_MCP_INTEGRATION_PLAN.md` | Phases 1-4 implemented. Endpoint moved from `/api/mcp/mcp` to `/api/mcp` 2026-12-14; clients must reconnect. Snippet tools (list, read, create, update, attach; no delete) deployed 2026-12-11 (`9b5dd29`); not yet tried from a real client. Open item: read-while-hot |
 | Den embed bridge | `DEN_EMBED_BRIDGE.md` | Implemented; never run against a real Den client. An admin page for services is deferred |
@@ -101,8 +102,7 @@ Open items only, one line each; older write-ups: `docs/archive/known-issues-befo
 
 - Strict CSP cannot be enforced yet: statically prerendered pages (`/privacy`,
   `/terms`) cannot carry a per-request nonce. The policy is report-only.
-- `MarkdownDocument` heading ids are not idempotent across renders: a
-  development-only hydration warning.
+- `MarkdownDocument` heading ids are not idempotent across renders: a development-only hydration warning.
 - Embed bridge rendered snapshot (`GET /api/embed/documents/:id/rendered`):
   private asset images do not load for cross-origin viewers, and calendar
   state and sticker overlays are omitted (deliberate).
@@ -112,8 +112,7 @@ Open items only, one line each; older write-ups: `docs/archive/known-issues-befo
 - HTML paste: a block pasted inside a list item or quote loses the indent or
   `> ` prefix; adjacent lists merge; footnotes and image sizes are not kept.
 - Code highlighting's 128 KiB budget is per rendered segment, not per document.
-- Code runner timings assume the Minecraft server is stopped; contention is
-  unmeasured.
-- MCP: `read_document` loads the whole readable snapshot to compute backlinks.
-  Fine at tens of documents; needs a link index if a vault grows large.
+- Code runner timings assume the Minecraft server is stopped; contention is unmeasured.
+- MCP: `read_document` loads the whole readable snapshot to compute backlinks; needs a link index if a vault grows large.
+- Code blocks: typing a property in a `css` block or `<style>` offers HTML tags, and Enter inserts one (plan 37 step 1).
 - Lint: 22 pre-existing problems (14 errors, 8 warnings) as of 2026-12-11.

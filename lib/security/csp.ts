@@ -4,8 +4,8 @@
  * Two policies are emitted per request:
  *
  *  - An ENFORCED policy carrying only directives we are confident cannot break
- *    the app: `frame-ancestors` (clickjacking), `object-src`, `base-uri`,
- *    `form-action`. These ship immediately.
+ *    the app: `frame-ancestors` (clickjacking), `frame-src` (the embed
+ *    providers), `object-src`, `base-uri`, `form-action`.
  *  - A REPORT-ONLY policy carrying the full strict, nonce-based script/style
  *    policy. It never blocks; it lets us validate before flipping to enforce.
  *
@@ -19,6 +19,8 @@
 // Hosts allowed for `<iframe>` embeds. Keep in sync with the
 // `allowedIframeProviders` allowlist in components/markdown/MarkdownDocument.tsx.
 const iframeFrameSrc = [
+  // Visuals that run script, in their own isolated route.
+  "'self'",
   "https://www.youtube.com",
   "https://youtube.com",
   "https://www.youtube-nocookie.com",
@@ -28,6 +30,7 @@ const iframeFrameSrc = [
   "https://player.vimeo.com",
   "https://w.soundcloud.com",
   "https://embed.music.apple.com",
+  "https://bandcamp.com",
   "https://*.bandcamp.com",
 ];
 
@@ -44,7 +47,7 @@ const defaultEmbedFrameAncestors = ["https://den.ems-place.com"];
  * misconfigured env var (e.g. accidentally set to `*` or a blank string)
  * still resolves to the safe default rather than opening framing to anyone.
  */
-function embedFrameAncestors(): string[] {
+export function embedFrameAncestors(): string[] {
   const raw = process.env.EMBED_FRAME_ANCESTORS;
 
   if (!raw || !raw.trim()) {
@@ -117,6 +120,9 @@ function r2UploadConnectSrc(): string[] {
 export function buildEnforcedCsp(options: CspOptions = {}): string {
   return serialize({
     "frame-ancestors": options.embed ? embedFrameAncestors() : ["'self'"],
+    // Also what stops a visual's script from sending data out by navigating its
+    // own frame (`lib/visuals/sandbox-frame.ts`).
+    "frame-src": iframeFrameSrc,
     "object-src": ["'none'"],
     "base-uri": ["'self'"],
     "form-action": ["'self'"],

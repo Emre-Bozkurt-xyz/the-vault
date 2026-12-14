@@ -13,21 +13,22 @@ describe("visualWarnings", () => {
     expect(messages(fence("svg", '<svg viewBox="0 0 9 9"><use href="#a"/><image href="data:image/png;base64,AA"/></svg>'))).toEqual([]);
     expect(messages(fence("html render", '<a href="https://example.com">x</a> <b style="color:red">on = off</b>'))).toEqual([]);
     expect(messages(fence("html", "<script>1</script>"))).toEqual([]);
+    expect(messages(fence("html render", "<p id=a></p><script>a.textContent = 1</script>"))).toEqual([]);
   });
 
   it("says what will not run, load or scale, and where", () => {
-    const markdown = `# T\n\n${fence("html render", "<script>1</script>")}\n\n${fence("html render", '<img src="https://example.com/a.png">')}\n\n${fence("svg", "<svg><g/></svg>")}`;
+    const markdown = `# T\n\n${fence("html render", '<script src="https://cdn.example.com/chart.js"></script>')}\n\n${fence("html render", '<img src="https://example.com/a.png">')}\n\n${fence("svg", "<svg><g/></svg>")}`;
     const warnings = visualWarnings(markdown);
     expect(warnings.map((warning) => warning.line)).toEqual([3, 7, 11]);
-    expect(warnings[0].message).toMatch(/script/);
+    expect(warnings[0].message).toMatch(/Nothing is loaded.*scripts/);
     expect(warnings[1].message).toMatch(/Nothing is loaded/);
     expect(warnings[2].message).toMatch(/viewBox/);
-    expect(messages(fence("html render", '<button onclick="go()">x</button>'))[0]).toMatch(/event handler/);
+    expect(messages(fence("svg", '<svg viewBox="0 0 1 1" onload="go()"></svg>'))[0]).toMatch(/event handlers/);
     expect(messages(fence("svg", "<p>no</p>"))).toHaveLength(1);
   });
 
   it("only speaks of what the edit added", () => {
-    const old = fence("html render", "<script>1</script>");
+    const old = fence("svg", "<svg><g/></svg>");
     expect(messages(`New line\n\n${old}`, old)).toEqual([]);
     expect(messages(`${old}\n\n${fence("svg", "<svg></svg>")}`, old)).toHaveLength(1);
   });

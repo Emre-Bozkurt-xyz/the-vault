@@ -1792,6 +1792,7 @@ export function MarkdownEditor({
             wikiLinks: wikiLinkMap,
             onConfigureAssetGroup: configureAssetGroup,
             extensions: documentExtensions,
+            runScripts: ownedByViewer,
           }),
           // The toolbar that stands in for source on rendered images, blocks
           // and links (`live-object-tools.tsx`).
@@ -1972,6 +1973,7 @@ export function MarkdownEditor({
       shareLinkId,
       embedSessionToken,
       documentExtensions,
+      ownedByViewer,
       editorModules,
       runEditorCommand,
       extensionSlashCommands,
@@ -2762,6 +2764,7 @@ export function MarkdownEditor({
                     assetLinks={assetLinkMap}
                     contained={false}
                     extensions={documentExtensions}
+                    runScripts={ownedByViewer}
                   />
                 </DocumentCanvas>
               </div>

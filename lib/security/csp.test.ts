@@ -89,14 +89,14 @@ describe("embed frame-ancestors", () => {
     delete process.env.EMBED_FRAME_ANCESTORS;
     const csp = buildEnforcedCsp({ embed: true });
     expect(csp).toContain("frame-ancestors https://den.ems-place.com");
-    expect(csp).not.toContain("*");
+    expect(csp.split("; ")[0]).not.toContain("*");
   });
 
   it("an empty env var does not degrade into '*'", () => {
     process.env.EMBED_FRAME_ANCESTORS = "";
     const csp = buildEnforcedCsp({ embed: true });
     expect(csp).toContain("frame-ancestors https://den.ems-place.com");
-    expect(csp).not.toContain("*");
+    expect(csp.split("; ")[0]).not.toContain("*");
   });
 
   it("a literal '*' in the env var does not pass through", () => {
@@ -113,5 +113,25 @@ describe("generateNonce", () => {
     const b = generateNonce();
     expect(a).not.toEqual(b);
     expect(a).toMatch(/^[A-Za-z0-9+/]+=*$/);
+  });
+});
+
+describe("frame-src", () => {
+  it("is enforced, for every provider the renderer embeds and our own frames", () => {
+    const directive = buildEnforcedCsp().split("; ").find((entry) => entry.startsWith("frame-src"));
+    for (const source of [
+      "'self'",
+      "https://www.youtube.com",
+      "https://www.youtube-nocookie.com",
+      "https://open.spotify.com",
+      "https://embed.tidal.com",
+      "https://player.vimeo.com",
+      "https://w.soundcloud.com",
+      "https://embed.music.apple.com",
+      "https://bandcamp.com",
+      "https://*.bandcamp.com",
+    ]) {
+      expect(directive?.split(" ")).toContain(source);
+    }
   });
 });

@@ -7,6 +7,7 @@ import { unified } from "unified";
 import { describe, expect, it } from "vitest";
 
 import { rehypeSanitizeContent, safeHtmlSchema } from "@/lib/markdown/sanitize";
+import { drawnFenceNamed } from "@/lib/extension-host/fences";
 import { remarkVisualFences } from "./remark-visual-fences";
 
 /** The part of `MarkdownDocument`'s pipeline the mark has to survive. */
@@ -35,7 +36,9 @@ describe("remarkVisualFences", () => {
     expect(await render("```html\n<b>hi</b>\n```")).not.toContain("data-visual");
   });
 
-  it("lets raw HTML carry only the two known kinds", async () => {
-    expect(await render('<pre><code data-visual="script">x</code></pre>')).not.toContain("data-visual");
+  it("leaves a mark that names nothing to the lookup", () => {
+    expect(drawnFenceNamed("svg")).toEqual({ owner: null, name: "svg" });
+    expect(drawnFenceNamed("script")).toBeNull();
+    expect(drawnFenceNamed(["svg"])).toBeNull();
   });
 });
