@@ -197,8 +197,14 @@ test.describe("mermaid", () => {
     const path = await publish(await seedDoc("Diagram", [fence("mermaid", FLOW), fence("mermaid", "flowchart LR\n  A -->"), "End."].join("\n\n")));
     const context = await browser.newContext({ baseURL });
     const page = await context.newPage();
+    // Labels are measured in the isolated frame, so Vault's fonts must load there.
+    const blocked: string[] = [];
+    page.on("console", (message) => {
+      if (message.type() === "error" && /font|CORS|Content Security Policy/i.test(message.text())) blocked.push(message.text());
+    });
     await page.goto(path);
     await expect(frameOf(page).getByText("Start here")).toBeVisible();
+    expect(blocked).toEqual([]);
     await expect(page.locator('[data-visual-state="source"]')).toContainText("can't be drawn");
     await expect(page.locator('[data-visual-state="source"] pre')).toContainText("A -->");
     expect(await page.evaluate(() => "mermaid" in window)).toBe(false);

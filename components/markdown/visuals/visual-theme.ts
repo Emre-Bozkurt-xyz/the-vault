@@ -83,7 +83,11 @@ function fontFaces(stacks: string[]) {
         if (!(rule instanceof CSSFontFaceRule)) continue;
         const css = rule.cssText.replace(/url\((["']?)(.*?)\1\)/g, (match, _quote, url: string) => {
           try {
-            return `url("${new URL(url, sheet.href ?? document.baseURI).href}")`;
+            // A URL of its own: an isolated frame needs the response's CORS
+            // header, and caches hold copies of the plain one without it.
+            const absolute = new URL(url, sheet.href ?? document.baseURI);
+            if (absolute.protocol !== "data:") absolute.searchParams.set("frame", "1");
+            return `url("${absolute.href}")`;
           } catch {
             return match;
           }

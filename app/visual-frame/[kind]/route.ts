@@ -16,7 +16,9 @@ export async function GET(request: Request, { params }: { params: Promise<{ kind
     headers: {
       "Content-Type": "text/html; charset=utf-8",
       "Content-Security-Policy": sandboxFramePolicy(kind, siteOrigins(getSiteUrl(), request.headers), embedFrameAncestors()),
-      "Cache-Control": "private, max-age=3600",
+      // `no-transform`: Cloudflare otherwise adds its analytics script, which
+      // the policy blocks with an error in every reader's console.
+      "Cache-Control": "private, max-age=3600, no-transform",
       "Referrer-Policy": "no-referrer",
       "X-Content-Type-Options": "nosniff",
     },
