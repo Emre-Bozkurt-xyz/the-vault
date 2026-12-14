@@ -85,3 +85,24 @@ for (const width of [1280, 390]) {
     expect(misses).toEqual([]);
   });
 }
+
+// Hidden frontmatter lines are `display: none` and measure as nothing at the
+// page's corner; counting the way down from there as a gap put every click in a
+// document with frontmatter a screen too high (2026-12-13).
+test("clicks land on the clicked line below hidden frontmatter", async ({ page, seedDoc }) => {
+  const body = Array.from({ length: 30 }, (_, n) => `Paragraph number ${n + 1} text.`).join("\n\n");
+  const frontmatter = ["---", "status: draft", "tags: [a, b]", "---", ""].join("\n");
+  await openDoc(page, await seedDoc("Click frontmatter", `${frontmatter}\n${body}\n`));
+
+  for (const number of [1, 4, 8]) {
+    const text = `Paragraph number ${number} text.`;
+    const line = page.locator(".cm-line", { hasText: text });
+    await expect(line).toBeVisible();
+    const box = (await line.boundingBox())!;
+    await page.mouse.click(box.x + 60, box.y + box.height / 2);
+    await page.keyboard.type("@");
+    const landed = (await editorText(page)).split("\n").find((entry) => entry.includes("@")) ?? "(nowhere)";
+    expect(landed.replace("@", "")).toBe(text);
+    await page.keyboard.press("Backspace");
+  }
+});

@@ -1,50 +1,84 @@
 diff --git a/node_modules/@codemirror/view/dist/index.cjs b/node_modules/@codemirror/view/dist/index.cjs
-index 2e8ca40..f5ed8cb 100644
+index 2e8ca40..0ab81fc 100644
 --- a/node_modules/@codemirror/view/dist/index.cjs
 +++ b/node_modules/@codemirror/view/dist/index.cjs
-@@ -3281,6 +3281,10 @@ class DocView {
+@@ -3281,13 +3281,24 @@ class DocView {
          let widest = -1, ltr = this.view.textDirection == exports.Direction.LTR;
          let spaceAbove = 0;
          let scan = (tile, pos, measureBounds) => {
-+            // Bottom of the previous sibling, so a gap left by vertical margins
-+            // between blocks counts as space above the next one (Vault patch,
++            // Bottom of the previous drawn sibling, so a gap left by vertical
++            // margins between blocks counts as space above the next one. A
++            // child that isn't displayed has an all-zero rectangle, which says
++            // nothing about where it is, so it takes no part (Vault patch,
 +            // docs/35_LIVE_BLOCK_ARCHITECTURE_PLAN.md).
 +            let prevBottom = null;
              for (let i = 0; i < tile.children.length; i++) {
                  if (pos > to)
                      break;
-@@ -3288,6 +3292,9 @@ class DocView {
+                 let child = tile.children[i], end = pos + child.length;
                  let childRect = child.dom.getBoundingClientRect(), { height } = childRect;
-                 if (measureBounds && !i)
-                     spaceAbove += childRect.top - measureBounds.top;
-+                else if (prevBottom != null && pos >= from && childRect.top > prevBottom)
-+                    spaceAbove += childRect.top - prevBottom;
-+                prevBottom = childRect.bottom;
+-                if (measureBounds && !i)
+-                    spaceAbove += childRect.top - measureBounds.top;
++                if (height || childRect.width) {
++                    if (prevBottom == null)
++                        spaceAbove += measureBounds ? childRect.top - measureBounds.top : 0;
++                    else if (pos >= from && childRect.top > prevBottom)
++                        spaceAbove += childRect.top - prevBottom;
++                    prevBottom = childRect.bottom;
++                }
                  if (child instanceof BlockWrapperTile) {
                      if (end > from)
                          scan(child, pos, childRect);
+@@ -3312,8 +3323,8 @@ class DocView {
+                         }
+                     }
+                 }
+-                if (measureBounds && i == tile.children.length - 1)
+-                    spaceAbove += measureBounds.bottom - childRect.bottom;
++                if (measureBounds && i == tile.children.length - 1 && prevBottom != null)
++                    spaceAbove += measureBounds.bottom - prevBottom;
+                 pos = end + child.breakAfter;
+             }
+         };
 diff --git a/node_modules/@codemirror/view/dist/index.js b/node_modules/@codemirror/view/dist/index.js
-index cfb4459..edd1cdf 100644
+index cfb4459..800bc7c 100644
 --- a/node_modules/@codemirror/view/dist/index.js
 +++ b/node_modules/@codemirror/view/dist/index.js
-@@ -3277,6 +3277,10 @@ class DocView {
+@@ -3277,13 +3277,24 @@ class DocView {
          let widest = -1, ltr = this.view.textDirection == Direction.LTR;
          let spaceAbove = 0;
          let scan = (tile, pos, measureBounds) => {
-+            // Bottom of the previous sibling, so a gap left by vertical margins
-+            // between blocks counts as space above the next one (Vault patch,
++            // Bottom of the previous drawn sibling, so a gap left by vertical
++            // margins between blocks counts as space above the next one. A
++            // child that isn't displayed has an all-zero rectangle, which says
++            // nothing about where it is, so it takes no part (Vault patch,
 +            // docs/35_LIVE_BLOCK_ARCHITECTURE_PLAN.md).
 +            let prevBottom = null;
              for (let i = 0; i < tile.children.length; i++) {
                  if (pos > to)
                      break;
-@@ -3284,6 +3288,9 @@ class DocView {
+                 let child = tile.children[i], end = pos + child.length;
                  let childRect = child.dom.getBoundingClientRect(), { height } = childRect;
-                 if (measureBounds && !i)
-                     spaceAbove += childRect.top - measureBounds.top;
-+                else if (prevBottom != null && pos >= from && childRect.top > prevBottom)
-+                    spaceAbove += childRect.top - prevBottom;
-+                prevBottom = childRect.bottom;
+-                if (measureBounds && !i)
+-                    spaceAbove += childRect.top - measureBounds.top;
++                if (height || childRect.width) {
++                    if (prevBottom == null)
++                        spaceAbove += measureBounds ? childRect.top - measureBounds.top : 0;
++                    else if (pos >= from && childRect.top > prevBottom)
++                        spaceAbove += childRect.top - prevBottom;
++                    prevBottom = childRect.bottom;
++                }
                  if (child instanceof BlockWrapperTile) {
                      if (end > from)
                          scan(child, pos, childRect);
+@@ -3308,8 +3319,8 @@ class DocView {
+                         }
+                     }
+                 }
+-                if (measureBounds && i == tile.children.length - 1)
+-                    spaceAbove += measureBounds.bottom - childRect.bottom;
++                if (measureBounds && i == tile.children.length - 1 && prevBottom != null)
++                    spaceAbove += measureBounds.bottom - prevBottom;
+                 pos = end + child.breakAfter;
+             }
+         };
