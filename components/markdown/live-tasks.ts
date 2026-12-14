@@ -189,6 +189,18 @@ export class TaskCheckboxWidget extends WidgetType {
     return box;
   }
 
+  /**
+   * A caret after the box stands where the task's text starts, past the box's
+   * margin: on an empty task no text node gives it that place.
+   */
+  coordsAt(dom: HTMLElement, pos: number) {
+    if (pos <= 0) return null;
+    const rect = dom.getBoundingClientRect();
+    if (!rect.width && !rect.height) return null;
+    const x = rect.right + (Number.parseFloat(getComputedStyle(dom).marginRight) || 0);
+    return { left: x, right: x, top: rect.top, bottom: rect.bottom };
+  }
+
   ignoreEvent() {
     return true;
   }

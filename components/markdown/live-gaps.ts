@@ -1,10 +1,11 @@
 /**
  * The space between blocks in Live mode (docs/35_LIVE_BLOCK_ARCHITECTURE_PLAN.md,
  * step 3). In Markdown a blank line separates two blocks; it isn't content, and
- * Read mode draws the blocks' margins there instead. Live does the same: a
- * blank line takes no height unless the caret is on it, where a new block is
- * being started. A setext heading's `===` underline, hidden while idle, takes
- * none either.
+ * Read mode draws the blocks' margins there instead. Live does the same: of a
+ * run of blank lines, one takes no height unless the caret is on it, where a
+ * new block is being started. Further blank lines were typed to be seen and
+ * stay open, as do those above the first text. A setext heading's `===`
+ * underline, hidden while idle, takes no height either.
  *
  * ↑/↓ go from block to block over a closed gap (`nextShownLine`, used by
  * `live-blocks.ts`); ←/→ still step onto it, which opens it.
@@ -24,6 +25,8 @@ export type LiveGapConfig = {
   isCaretPlaced?: (state: EditorState) => boolean;
   /** The rendered block the caret selects. */
   selectedBlock?: (state: EditorState) => { startLine: number; endLine: number } | null;
+  /** Last line of the frontmatter hidden at the top, or 0. */
+  hiddenFrontmatterEnd?: (state: EditorState) => number;
 };
 
 /** Set in Live mode only. */
@@ -39,28 +42,58 @@ function ancestor(state: EditorState, pos: number, side: -1 | 1, test: (name: st
   return null;
 }
 
-/** Whether anything but blank lines is in the document's visible body. */
-const bodies = new WeakMap<EditorState["doc"], boolean>();
-function hasBody(state: EditorState, excluded: ReadonlySet<number>) {
+/** 1-based number of the first line not hidden with the frontmatter. */
+export function firstVisibleLine(state: EditorState): number {
+  return Math.min(state.doc.lines, (state.facet(gapConfig)[0]?.hiddenFrontmatterEnd?.(state) ?? 0) + 1);
+}
+
+const bodies = new WeakMap<EditorState["doc"], { from: number; line: number | null }>();
+
+/** 1-based number of the first visible line with text on it; null when there is none. */
+function firstBodyLine(state: EditorState): number | null {
+  const from = firstVisibleLine(state);
   let found = bodies.get(state.doc);
-  if (found === undefined) {
-    found = false;
-    let number = 0;
-    for (const text of state.doc.iterLines()) {
-      number += 1;
-      if (!blank.test(text) && !excluded.has(number)) {
-        found = true;
+  if (found?.from !== from) {
+    found = { from, line: null };
+    let number = from;
+    for (const text of state.doc.iterLines(from)) {
+      if (!blank.test(text)) {
+        found.line = number;
         break;
       }
+      number += 1;
     }
     bodies.set(state.doc, found);
   }
-  return found;
+  return found.line;
+}
+
+/**
+ * Whether this blank line is the one its run gives up. Between two blocks that
+ * is the run's last line, so lines added with Enter stay open; at the end of
+ * the document it is the first, so the next Enter starts a block a gap below.
+ */
+function closesRun(state: EditorState, line: Line, excluded: ReadonlySet<number>): boolean {
+  const first = firstBodyLine(state);
+  if (first === null || line.number <= first) return false;
+  const fences = codeFenceLineNumbers(state).all;
+  if (fences.has(line.number)) return false;
+
+  const { doc } = state;
+  const pattern = blank.test(line.text) ? blank : blankQuote;
+  const inRun = (number: number) =>
+    number > first && number <= doc.lines && !excluded.has(number) && !fences.has(number) && pattern.test(doc.line(number).text);
+
+  if (!inRun(line.number + 1)) return line.number < doc.lines || !inRun(line.number - 1);
+  if (inRun(line.number - 1)) return false;
+  let end = line.number + 1;
+  while (inRun(end + 1)) end += 1;
+  return end === doc.lines;
 }
 
 /**
  * The range a caret must be in for this line to show, when the line is one
- * Live closes up: a blank line between blocks (its own range), or a setext
+ * Live closes up: the blank line between blocks (its own range), or a setext
  * underline (the heading's). Null for a line that always shows.
  */
 function closingRange(state: EditorState, line: Line): { from: number; to: number } | null {
@@ -68,8 +101,7 @@ function closingRange(state: EditorState, line: Line): { from: number; to: numbe
   if (!excluded || excluded.has(line.number)) return null;
 
   if (blank.test(line.text) || blankQuote.test(line.text)) {
-    if (codeFenceLineNumbers(state).all.has(line.number) || !hasBody(state, excluded)) return null;
-    return { from: line.from, to: line.to };
+    return closesRun(state, line, excluded) ? { from: line.from, to: line.to } : null;
   }
 
   if (line.number > 1 && /^\s{0,3}(=+|-+)\s*$/.test(line.text)) {
@@ -91,19 +123,20 @@ function caretsOf(state: EditorState): readonly number[] {
 }
 
 /**
- * The next line with any height, going down or up from `lineNumber`. Past the
- * last block it is the document's edge, where a caret can start a new one.
- * Null when there is no line that way.
+ * The next line with any height, going down or up from `lineNumber`, never one
+ * in the hidden frontmatter. Going down past the last block it is the
+ * document's last line, where a caret can start a new one. Null when there is
+ * no line that way.
  */
 export function nextShownLine(state: EditorState, lineNumber: number, forward: boolean): Line | null {
   const { doc } = state;
   const step = forward ? 1 : -1;
-  if (lineNumber + step < 1 || lineNumber + step > doc.lines) return null;
-  for (let number = lineNumber + step; number >= 1 && number <= doc.lines; number += step) {
+  const top = firstVisibleLine(state);
+  for (let number = forward ? Math.max(lineNumber + 1, top) : lineNumber - 1; number >= top && number <= doc.lines; number += step) {
     const line = doc.line(number);
     if (!isClosedLine(state, line)) return line;
   }
-  return doc.line(forward ? doc.lines : 1);
+  return forward && lineNumber < doc.lines ? doc.line(doc.lines) : null;
 }
 
 const closedLine = Decoration.line({ class: "vault-live-gap" });
@@ -119,6 +152,8 @@ const closedText = Decoration.mark({});
 
 function startsNewBlock(state: EditorState, line: Line) {
   if (!blank.test(line.text) || line.number === 1) return false;
+  if (state.facet(gapConfig)[0]?.excludedLines(state).has(line.number)) return false;
+  if (codeFenceLineNumbers(state).all.has(line.number)) return false;
   const above = state.doc.line(line.number - 1);
   if (blank.test(above.text)) return true;
   // Right under text, a typed line continues that paragraph, item or quote.
@@ -135,11 +170,14 @@ function buildGaps(view: EditorView, carets: readonly number[]): { decorations: 
   for (const { from, to } of view.visibleRanges) {
     for (let position = from; position <= to; ) {
       const line = state.doc.lineAt(position);
+      // Any blank line holding a caret, closing or not: a block typed there
+      // must not move it into a new element mid-composition.
+      if (carets.some((caret) => caret >= line.from && caret <= line.to) && startsNewBlock(state, line)) {
+        newBlock = line.from;
+      }
       const range = closingRange(state, line);
-      if (range) {
-        if (carets.some((caret) => caret >= range.from && caret <= range.to)) {
-          if (startsNewBlock(state, line)) newBlock = line.from;
-        } else if (selected && (line.number === selected.startLine - 1 || line.number === selected.endLine + 1)) {
+      if (range && !carets.some((caret) => caret >= range.from && caret <= range.to)) {
+        if (selected && (line.number === selected.startLine - 1 || line.number === selected.endLine + 1)) {
           ranges.push(caretLine.range(line.from));
         } else {
           ranges.push(closedLine.range(line.from));

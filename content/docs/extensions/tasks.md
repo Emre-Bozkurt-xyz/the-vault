@@ -89,8 +89,7 @@ only changes the checkbox; it does not create a new occurrence.
 
 Click a box in the editor to tick it or untick it. With Tasks on, ticking also
 records the day you finished it, as `:done[…]`.
-In **Read** mode, editors can also tick boxes, including nested tasks and tasks
-inside a region. Readers without edit access cannot tick boxes.
+In **Read** mode, checkboxes are read-only.
 
 ## The agenda
 

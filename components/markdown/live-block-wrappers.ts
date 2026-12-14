@@ -43,10 +43,18 @@ export type LiveDrawnLines = {
   lines: ReadonlySet<number>;
   /** The blocks among them (Live blocks, extension containers), disjoint. */
   groups: readonly { startLine: number; endLine: number }[];
+  /** The first line not hidden with the frontmatter; 1 when left out. */
+  firstVisibleLine?: number;
 };
 
 type BlockWrapperSet = ReturnType<typeof BlockWrapper.set>;
 type Attributes = Record<string, string>;
+
+/**
+ * For the top block when hidden lines come before it: `:first-child` misses
+ * it, and it takes no space above either.
+ */
+const firstBlock: Attributes = { "data-first-block": "" };
 
 const wrappers = new Map<string, BlockWrapper>();
 
@@ -89,6 +97,7 @@ export function liveBlockWrapperRanges(state: EditorState, drawn: LiveDrawnLines
   // (CodeMirror's own tests: `range(0, 2)` wraps the lines at 0 and 2), so it
   // ends where the block's last line starts.
   const wrap = (className: string, depth: number, first: number, last: number, attributes?: Attributes) => {
+    if (depth === 0 && first > 1 && first === drawn.firstVisibleLine) attributes = { ...attributes, ...firstBlock };
     ranges.push(wrapperFor(className, depth, attributes).range(doc.line(first).from, doc.line(last).from));
   };
 
@@ -233,10 +242,13 @@ export function createLiveBlockWrappers(drawnLines: (state: EditorState) => Live
         this.tree = tree;
         this.drawn = drawn;
         this.newBlock = newBlock;
-        this.wrappers =
-          newBlock === null
-            ? this.blocks
-            : this.blocks.update({ add: [wrapperFor("vault-md-p", 99).range(newBlock)], sort: true });
+        if (newBlock === null) {
+          this.wrappers = this.blocks;
+        } else {
+          const number = state.doc.lineAt(newBlock).number;
+          const attributes = number > 1 && number === drawn.firstVisibleLine ? firstBlock : undefined;
+          this.wrappers = this.blocks.update({ add: [wrapperFor("vault-md-p", 99, attributes).range(newBlock)], sort: true });
+        }
       }
 
       update(update: ViewUpdate) {

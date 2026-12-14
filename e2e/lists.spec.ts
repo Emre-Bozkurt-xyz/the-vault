@@ -62,6 +62,47 @@ test.describe("lists", () => {
     expect((await editorText(page)).endsWith("1. [] ")).toBe(true);
   });
 
+  test("a new task's caret stands where its text starts, and spaces move it on", async ({ openLive }) => {
+    const page = await openLive("# Caret\n\nIntro.\n\n");
+    await setCaret(page, (await editorText(page)).length);
+    await page.keyboard.type("[] ");
+    expect((await editorText(page)).endsWith("- [ ] ")).toBe(true);
+    const places = () =>
+      page.evaluate(() => {
+        const box = document.querySelector(".cm-content .vault-cm-task-checkbox")!;
+        const cursor = document.querySelector(".cm-cursor-primary")!;
+        return {
+          caret: cursor.getBoundingClientRect().left,
+          // Where the text column starts: the box and its margin.
+          text: box.getBoundingClientRect().right + Number.parseFloat(getComputedStyle(box).marginRight),
+        };
+      });
+    // The drawn caret is centred on its position, so up to a pixel before it.
+    await expect.poll(async () => Math.abs((await places()).caret - (await places()).text)).toBeLessThanOrEqual(1);
+    const { caret } = await places();
+
+    await page.keyboard.press("Space");
+    expect((await editorText(page)).endsWith("- [ ]  ")).toBe(true);
+    await expect.poll(async () => (await places()).caret - caret).toBeGreaterThan(2);
+  });
+
+  test("checkboxes in Read mode can't be clicked", async ({ page, seedDoc, storedMarkdown }) => {
+    const doc = "# Read only\n\n- [ ] open task\n- [x] done task\n";
+    const id = await seedDoc("lists read only", doc);
+    await openDoc(page, id);
+    await page.locator('button[title="Read mode"]').dispatchEvent("click");
+
+    const boxes = page.locator(".vault-document-canvas input.vault-md-checkbox");
+    await expect(boxes).toHaveCount(2);
+    for (const box of await boxes.all()) {
+      await expect(box).toBeDisabled();
+      await expect(box).not.toHaveCSS("cursor", "pointer");
+    }
+    await boxes.first().click({ force: true });
+    await expect(boxes.first()).not.toBeChecked();
+    expect(await storedMarkdown(id)).toBe(doc);
+  });
+
   test("the task shortcut makes a task and toggles it", async ({ page, seedDoc, setTasks }) => {
     await setTasks(false);
     await openDoc(page, await seedDoc("lists shortcut", "# Shortcut\n\nplain line\n\n- bullet\n"));
@@ -187,7 +228,7 @@ test.describe("lists", () => {
       "# Parity", "", "Intro.", "",
       "- bullet one", "- bullet two", "  - nested bullet", "",
       "7. seven", "7. eight", "",
-      "- [ ] task one", "  - [x] nested task", "- [ ] task two", "", "", "", "Outro one.", "", "Outro two.", "",
+      "- [ ] task one", "  - [x] nested task", "- [ ] task two", "", "Outro one.", "", "Outro two.", "",
       "> Quote one", ">", "> Quote two", "", "Last.", "",
     ].join("\n");
     await openDoc(page, await seedDoc("lists parity", doc));

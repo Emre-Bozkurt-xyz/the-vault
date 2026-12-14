@@ -25,7 +25,7 @@ Important files:
 | `components/markdown/MarkdownEditor.tsx` | Editable Markdown document component |
 | `components/markdown/MarkdownToolbar.tsx` | The one-row formatting toolbar: Text, B, I, code, link, List, Insert |
 | `components/markdown/toolbar-state.ts` | The caret line's style for the toolbar (a tiny store fed by an update listener), Paragraph clearing, menu step logic |
-| `components/markdown/MarkdownDocument.tsx` | Markdown renderer; the editor's Read preview can supply a task-toggle callback, while viewer/public renders remain read-only |
+| `components/markdown/MarkdownDocument.tsx` | Markdown renderer (Read preview, viewer, share, public and embed surfaces render checkboxes read-only) |
 | `lib/markdown.ts` | Shared Markdown limits |
 | `lib/wiki-links.ts` | Obsidian-style wiki-link parsing/rendering helpers |
 
@@ -50,7 +50,7 @@ Supported editor features:
 | Autosave | Yes |
 | Read/Live/Source modes | Yes |
 
-In the editor's Read preview, task checkboxes are clickable, including duplicate lines, loose/nested lists, same-document regions, and task lines with asset embeds. `lib/tasks/read-source.ts` maps the original task sequence to the transformed render source; wiki and directive splits preserve starting line offsets, and regions inherit the containing document's handles. A transform that cannot be matched safely leaves ambiguous boxes disabled. `toggleReadCheckboxAction` in `server/tasks.ts` authenticates and sends the original line through `applyTaskChange`/`withLiveDocumentText`, which checks edit access and rejects a changed line. The Tasks setting controls whether completing it stamps `:done[today]`; ordinary Markdown checkboxes still toggle when Tasks is off. Viewer/public/share/embedded previews have no toggle callback.
+In the editor's Read preview (as on viewer, public, share and embedded surfaces), task checkboxes are read-only and disabled (changed 2026-12-14). `toggleReadCheckboxAction` in `server/tasks.ts` still powers Live-mode recurring task completion (`recurringTaskCompletion`), authenticating and routing the line through `applyTaskChange`/`withLiveDocumentText`. `MarkdownDocument`'s optional `onTaskToggle` prop and `lib/tasks/read-source.ts` remain covered by unit tests, unused by the editor.
 
 Task priority is portable Markdown: `:priority[high]`, `:priority[medium]`, or `:priority[low]`, absent for none. `parseTasks` reads the first valid field on the task line, preserves unknown values in text, and skips inline code. `planTaskEdit` sets/clears priority with minimal text edits and removes duplicates. The index stores priority; migration `0026_free_lester.sql` adds the nullable column and invalidates only index stamps. Task menus and detail controls write through existing permission-checked live actions. Priority badges appear in workspace lists, document panels and query blocks; Live and Read chips render with Tasks disabled. Equal dates/times sort high, medium, low, then none. `vault.tasks.setTaskPriority` uses the SDK task service, and `listTasks` includes priority. Authenticated browser verification remains.
 

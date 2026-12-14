@@ -58,6 +58,25 @@ export function getFrontmatterEndLine(doc: Text): number {
 }
 
 /**
+ * Last line Live mode hides at the top of the document, or `0`: the frontmatter
+ * block and, when text follows it, the blank line Vault writes after the closing
+ * `---`. An empty body keeps its one line, to type on.
+ */
+export function getHiddenFrontmatterEndLine(doc: Text): number {
+  const end = getFrontmatterEndLine(doc);
+
+  if (!end) {
+    return 0;
+  }
+
+  if (end + 1 < doc.lines && /^\s*$/.test(doc.line(end + 1).text)) {
+    return end + 1;
+  }
+
+  return end;
+}
+
+/**
  * True when `pos` sits inside math: a `$$` display block (as Live mode finds
  * them: a line starting `$$` up to the next line ending `$$`) or `$…$` inline
  * math on its line (single dollars, not doubled or backslash-escaped, paired

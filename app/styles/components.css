@@ -136,7 +136,7 @@
 
   /*
    * Live mode's blocks (`live-block-wrappers.ts`) are spaced like Read's. The
-   * blank lines between them take no height (`live-gaps.ts`): an empty box that
+   * blank line between them takes no height (`live-gaps.ts`): an empty box that
    * margins collapse through, as if it weren't there. `:where()` keeps the rule
    * as easy to override as Read's.
    */
@@ -144,7 +144,7 @@
     margin-top: 0.85rem;
   }
 
-  :where(.vault-markdown-editor-live .cm-content) > .vault-live-block:first-child {
+  :where(.vault-markdown-editor-live .cm-content) > .vault-live-block:is(:first-child, [data-first-block]) {
     margin-top: 0;
   }
 

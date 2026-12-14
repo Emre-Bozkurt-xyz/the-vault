@@ -73,9 +73,9 @@ import {
   type InlineObject,
   type StandaloneImage,
 } from "@/components/markdown/live-objects";
-import { isMarkdownLeafBlock } from "@/components/markdown/code-fences";
+import { codeFenceLineNumbers, isMarkdownLeafBlock } from "@/components/markdown/code-fences";
 import { lineListContext } from "@/components/markdown/list-syntax";
-import { nextShownLine } from "@/components/markdown/live-gaps";
+import { firstVisibleLine, isClosedLine, nextShownLine } from "@/components/markdown/live-gaps";
 import { settleLiveObjects } from "@/components/markdown/live-settle";
 
 export type LiveAssetGroupLineKind = "first" | "middle" | "last" | "single";
@@ -864,7 +864,7 @@ function moveVerticallyAroundLiveBlocks(view: EditorView, forward: boolean) {
       return true;
     }
 
-    if (selected.startLine <= 1) {
+    if (selected.startLine <= firstVisibleLine(state)) {
       return true;
     }
 
@@ -901,6 +901,18 @@ function moveVerticallyAroundLiveBlocks(view: EditorView, forward: boolean) {
   const nextLine = nextShownLine(state, line.number, forward);
 
   if (!nextLine) {
+    const top = firstVisibleLine(state);
+
+    // CodeMirror stepped up into the hidden frontmatter: stop at the top.
+    if (!forward && predictedLine.number < top) {
+      view.dispatch({
+        selection: EditorSelection.cursor(doc.line(top).from),
+        scrollIntoView: true,
+        userEvent: "select",
+      });
+      return true;
+    }
+
     return false;
   }
 
@@ -922,15 +934,21 @@ function moveVerticallyAroundLiveBlocks(view: EditorView, forward: boolean) {
   }
 
   // CodeMirror's motion skipped a line (a replaced range in between) or
-  // stopped on a closed gap: land on the next line instead, keeping the column.
-  const columnOffset = selection.head - line.from;
+  // stopped on a closed gap: land on the next line instead, on the row
+  // nearest (a wrapped paragraph's last, going up), keeping the column.
+  const x =
+    predicted.goalColumn === undefined
+      ? view.coordsAtPos(selection.head)?.left
+      : view.contentDOM.getBoundingClientRect().left + predicted.goalColumn;
+  const edge = forward ? view.coordsAtPos(nextLine.from, 1) : view.coordsAtPos(nextLine.to, -1);
+  let target = x === undefined || !edge ? null : view.posAtCoords({ x, y: (edge.top + edge.bottom) / 2 }, false);
+
+  if (target === null || target < nextLine.from || target > nextLine.to) {
+    target = Math.min(nextLine.to, nextLine.from + selection.head - line.from);
+  }
+
   view.dispatch({
-    selection: EditorSelection.cursor(
-      Math.min(nextLine.to, nextLine.from + columnOffset),
-      undefined,
-      undefined,
-      predicted.goalColumn,
-    ),
+    selection: EditorSelection.cursor(target, undefined, undefined, predicted.goalColumn),
     scrollIntoView: true,
     userEvent: "select",
   });
@@ -1052,6 +1070,98 @@ function deleteAroundLiveBlock(view: EditorView, forward: boolean) {
   const doc = state.doc;
   const line = doc.lineAt(selection.head);
   const blocks = getLiveBlocks(state);
+  const top = firstVisibleLine(state);
+  // A closed blank line can't be seen, so deleting it alone would seem to do
+  // nothing: the deletion reaches what is on its other side.
+  const closedBlank = (number: number) => {
+    const gap = doc.line(number);
+    return /^\s*$/.test(gap.text) && isClosedLine(state, gap);
+  };
+  // Lines whose text means something only on a line of its own: joining onto
+  // or from one would break the fence, rule or heading it makes.
+  const standsAlone = (number: number) =>
+    codeFenceLineNumbers(state).all.has(number) ||
+    /^\s{0,3}(:{3,}|(=+|-+)\s*$|([*_-])(\s*\3){2,}\s*$)/.test(doc.line(number).text);
+
+  if (!forward && selection.head === line.from) {
+    // Never into the hidden frontmatter.
+    if (line.number <= top && top > 1) return true;
+
+    if (line.number > top + 1 && closedBlank(line.number - 1)) {
+      const gapLine = doc.line(line.number - 1);
+      const beforeGap = doc.line(gapLine.number - 1);
+      const above = inactiveBlockEndingAt(state, blocks, beforeGap.number);
+
+      if (above) {
+        view.dispatch(
+          line.length === 0
+            ? {
+                changes: { from: gapLine.to, to: line.to },
+                selection: EditorSelection.cursor(above.to),
+                userEvent: "delete.backward",
+              }
+            : { selection: EditorSelection.cursor(above.to), userEvent: "select" },
+        );
+        return true;
+      }
+
+      if (/^\s*$/.test(beforeGap.text)) {
+        // One of the blank lines on show goes, and the text moves up.
+        view.dispatch({
+          changes: { from: beforeGap.from, to: gapLine.from },
+          scrollIntoView: true,
+          userEvent: "delete.backward",
+        });
+      } else if (line.length > 0 && (standsAlone(beforeGap.number) || standsAlone(line.number))) {
+        view.dispatch({ selection: EditorSelection.cursor(beforeGap.to), scrollIntoView: true, userEvent: "select" });
+      } else {
+        view.dispatch({
+          changes: { from: beforeGap.to, to: line.from },
+          selection: EditorSelection.cursor(beforeGap.to),
+          scrollIntoView: true,
+          userEvent: "delete.backward",
+        });
+      }
+      return true;
+    }
+  }
+
+  if (forward && selection.head === line.to && line.number + 1 < doc.lines && closedBlank(line.number + 1)) {
+    const gapLine = doc.line(line.number + 1);
+    const afterGap = doc.line(gapLine.number + 1);
+    const below = inactiveBlockStartingAt(state, blocks, afterGap.number);
+    // Where what follows the gap ends up once this line is taken out.
+    const moved = gapLine.from - line.from;
+
+    if (below) {
+      view.dispatch(
+        line.length === 0
+          ? {
+              changes: { from: line.from, to: gapLine.from },
+              selection: EditorSelection.cursor(below.from - moved),
+              userEvent: "delete.forward",
+            }
+          : { selection: EditorSelection.cursor(below.from), userEvent: "select" },
+      );
+    } else if (line.length === 0) {
+      view.dispatch({
+        changes: { from: line.from, to: gapLine.from },
+        selection: EditorSelection.cursor(afterGap.from - moved),
+        scrollIntoView: true,
+        userEvent: "delete.forward",
+      });
+    } else if (standsAlone(line.number) || standsAlone(afterGap.number)) {
+      view.dispatch({ selection: EditorSelection.cursor(afterGap.from), scrollIntoView: true, userEvent: "select" });
+    } else {
+      view.dispatch({
+        changes: { from: line.to, to: afterGap.from },
+        selection: EditorSelection.cursor(line.to),
+        scrollIntoView: true,
+        userEvent: "delete.forward",
+      });
+    }
+    return true;
+  }
 
   if (!forward && selection.head === line.from && line.number > 1) {
     const above = inactiveBlockEndingAt(state, blocks, line.number - 1);

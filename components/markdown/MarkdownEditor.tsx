@@ -91,6 +91,7 @@ import { MarkdownDocument } from "@/components/markdown/MarkdownDocument";
 import { createCodeBlockExtension } from "@/components/markdown/code-block-extension";
 import { fencedCodeLanguage } from "@/components/markdown/code-languages";
 import { codeFenceAt, codeFenceLineNumbers } from "@/components/markdown/code-fences";
+import { getFrontmatterEndLine, getHiddenFrontmatterEndLine } from "@/components/markdown/completion-context";
 import { codeLanguageCompletionSource } from "@/components/markdown/code-language-completions";
 import {
   createLiveBlockDecorationExtension,
@@ -144,7 +145,7 @@ import { htmlPasteFor, insertHtmlPaste, notePlainPasteShortcut } from "@/compone
 import { linkSelectionWithPastedUrl } from "@/components/markdown/paste-link";
 import { createLinkPanelExtension, openLinkPanel } from "@/components/markdown/link-panel";
 import { createLiveBlockWrappers, type LiveDrawnLines } from "@/components/markdown/live-block-wrappers";
-import { createLiveGapExtension } from "@/components/markdown/live-gaps";
+import { createLiveGapExtension, firstVisibleLine } from "@/components/markdown/live-gaps";
 import { startsListItem } from "@/components/markdown/list-syntax";
 import {
   bareUrlRanges,
@@ -1819,14 +1820,16 @@ export function MarkdownEditor({
           }),
           createInlineMathTooltipExtension(),
           createMarkdownLivePreviewExtension(wikiLinkMap, assetLinkMap),
-          // Read's block structure around Live's lines (docs/35).
-          createLiveBlockWrappers(getLiveDrawnLines),
-          // Blank lines between blocks become the blocks' margins.
+          // Blank lines between blocks become the blocks' margins. Before the
+          // wrappers, which read the line being started from it.
           createLiveGapExtension({
             excludedLines: (state) => getLiveDrawnLines(state).lines,
             isCaretPlaced,
             selectedBlock: selectedLiveBlock,
+            hiddenFrontmatterEnd: (state) => getHiddenFrontmatterEndLine(state.doc),
           }),
+          // Read's block structure around Live's lines (docs/35).
+          createLiveBlockWrappers(getLiveDrawnLines),
           // Reads the map through the store rather than closing over
           // `wikiLinkMap`, so a link resolved after the wiki-link completion
           // refreshed it previews the current text. Extensions decide which
@@ -2755,7 +2758,6 @@ export function MarkdownEditor({
                 >
                   <MarkdownDocument
                     markdown={markdownValue}
-                    onTaskToggle={!embedSessionToken && !readTaskPending ? toggleReadTask : undefined}
                     wikiLinks={wikiLinkMap}
                     assetLinks={assetLinkMap}
                     contained={false}
@@ -3560,39 +3562,19 @@ function createHiddenFrontmatterExtension() {
 }
 
 function getHiddenFrontmatterDecorations(state: EditorState) {
-  const closingLineNumber = getFrontmatterEndLine(state.doc);
+  const hiddenEnd = getHiddenFrontmatterEndLine(state.doc);
 
-  if (!closingLineNumber) {
+  if (!hiddenEnd) {
     return Decoration.none;
   }
 
   const ranges = [];
 
-  for (let lineNumber = 1; lineNumber <= closingLineNumber; lineNumber += 1) {
+  for (let lineNumber = 1; lineNumber <= hiddenEnd; lineNumber += 1) {
     ranges.push(hiddenFrontmatterLine.range(state.doc.line(lineNumber).from));
   }
 
   return Decoration.set(ranges);
-}
-
-/**
- * Line number of the closing `---` of a leading YAML frontmatter block, or `0`
- * when the document does not open with one. Shared by the frontmatter-hiding
- * decorations and the live horizontal-rule preview so the latter never mistakes
- * a frontmatter delimiter for a thematic break.
- */
-function getFrontmatterEndLine(doc: EditorState["doc"]) {
-  if (doc.lines < 2 || doc.line(1).text.trim() !== "---") {
-    return 0;
-  }
-
-  for (let lineNumber = 2; lineNumber <= doc.lines; lineNumber += 1) {
-    if (doc.line(lineNumber).text.trim() === "---") {
-      return lineNumber;
-    }
-  }
-
-  return 0;
 }
 
 const calloutAliases = new Map<string, string>([
@@ -4166,6 +4148,12 @@ function createMarkdownLivePreviewExtension(
   );
 }
 
+/** Whether `pos` is where the visible text starts, with hidden frontmatter before it. */
+function atHiddenFrontmatterEdge(state: EditorState, pos: number) {
+  const top = firstVisibleLine(state);
+  return top > 1 && pos === state.doc.line(top).from;
+}
+
 /**
  * ←/→ that never "do nothing". A link's hidden syntax (`](url)`, `[[doc:…|`)
  * stays hidden while the caret is on the link, and stepping over it moves the
@@ -4177,6 +4165,10 @@ function moveCaretVisibly(view: EditorView, forward: boolean) {
 
   if (!selection.empty) {
     return false;
+  }
+
+  if (!forward && atHiddenFrontmatterEdge(view.state, selection.head)) {
+    return true;
   }
 
   // Links, wiki links and inline images: their hidden syntax can be any
@@ -4295,6 +4287,10 @@ function deleteWordBesideInlineObject(view: EditorView, backward: boolean) {
     return false;
   }
 
+  if (backward && atHiddenFrontmatterEdge(view.state, selection.head)) {
+    return true;
+  }
+
   const { lineFrom, objects } = renderedInlineObjectsAt(view.state, selection.head);
   const word = wordDeletionAroundInlineObjects(
     objects,
@@ -4399,10 +4395,10 @@ function placeNewDocumentCaret(view: EditorView, caret: NewDocumentCaret, liveMo
   }
 
   let position = caret.offset;
-  const frontmatterEnd = liveMode ? getFrontmatterEndLine(doc) : 0;
+  const hiddenEnd = liveMode ? getHiddenFrontmatterEndLine(doc) : 0;
 
-  if (frontmatterEnd && doc.lineAt(position).number <= frontmatterEnd && frontmatterEnd < doc.lines) {
-    position = doc.line(frontmatterEnd + 1).from;
+  if (hiddenEnd && doc.lineAt(position).number <= hiddenEnd && hiddenEnd < doc.lines) {
+    position = doc.line(hiddenEnd + 1).from;
   }
 
   view.dispatch({
@@ -4425,6 +4421,11 @@ function extendSelectionVisibly(view: EditorView, forward: boolean) {
   }
 
   const range = state.selection.main;
+
+  if (!forward && atHiddenFrontmatterEdge(state, range.head)) {
+    return true;
+  }
+
   const { lineFrom, objects } = renderedInlineObjectsAt(state, range.head);
   const around = stepAroundInlineObjects(objects, range.head - lineFrom, forward);
 
@@ -4440,11 +4441,84 @@ function extendSelectionVisibly(view: EditorView, forward: boolean) {
   return true;
 }
 
+/**
+ * Shift+↑ must not extend a selection into hidden frontmatter lines.
+ */
+function extendSelectionUpBeforeFrontmatter(view: EditorView) {
+  const { state } = view;
+
+  if (state.selection.ranges.length > 1) {
+    return false;
+  }
+
+  const top = firstVisibleLine(state);
+
+  if (top <= 1) {
+    return false;
+  }
+
+  const range = state.selection.main;
+  const predicted = view.moveVertically(EditorSelection.cursor(range.head), false);
+
+  if (state.doc.lineAt(predicted.head).number >= top) {
+    return false;
+  }
+
+  const start = state.doc.line(top).from;
+
+  if (range.head !== start) {
+    view.dispatch({
+      selection: EditorSelection.range(range.anchor, start),
+      scrollIntoView: true,
+      userEvent: "select",
+    });
+  }
+
+  return true;
+}
+
+/**
+ * Enter at the very start of the body when frontmatter has no blank separator
+ * line yet (`---\n...\n---\n|Text` or an empty body `---\n...\n---\n|`):
+ * a single `\n` would become the hidden frontmatter separator and visibly do
+ * nothing, so insert both the separator and the new line.
+ */
+function insertLineAfterBareFrontmatter(view: EditorView) {
+  const { state } = view;
+  const selection = state.selection.main;
+
+  if (!selection.empty || state.selection.ranges.length > 1) {
+    return false;
+  }
+
+  const end = getFrontmatterEndLine(state.doc);
+
+  if (!end || end >= state.doc.lines || getHiddenFrontmatterEndLine(state.doc) !== end) {
+    return false;
+  }
+
+  const firstBody = state.doc.line(end + 1);
+
+  if (selection.head !== firstBody.from) {
+    return false;
+  }
+
+  view.dispatch({
+    changes: { from: selection.head, insert: "\n\n" },
+    selection: EditorSelection.cursor(selection.head + 2),
+    scrollIntoView: true,
+    userEvent: "input",
+  });
+  return true;
+}
+
 const liveCaretKeymap = [
   { key: "ArrowRight", run: (view: EditorView) => moveCaretVisibly(view, true) },
   { key: "ArrowLeft", run: (view: EditorView) => moveCaretVisibly(view, false) },
   { key: "Shift-ArrowRight", run: (view: EditorView) => extendSelectionVisibly(view, true) },
   { key: "Shift-ArrowLeft", run: (view: EditorView) => extendSelectionVisibly(view, false) },
+  { key: "Shift-ArrowUp", run: extendSelectionUpBeforeFrontmatter },
+  { key: "Enter", run: insertLineAfterBareFrontmatter },
   { key: "Backspace", run: (view: EditorView) => deleteBesideInlineObject(view, true) },
   { key: "Delete", run: (view: EditorView) => deleteBesideInlineObject(view, false) },
   // Word deletion: Ctrl on Windows and Linux, Option on a Mac.
@@ -4589,7 +4663,7 @@ function getLivePreviewSkippedLines(state: EditorState): ReadonlySet<number> {
   return lines;
 }
 
-const liveDrawnLines = new WeakMap<ReadonlySet<number>, { end: number; drawn: LiveDrawnLines }>();
+const liveDrawnLines = new WeakMap<ReadonlySet<number>, { hiddenEnd: number; drawn: LiveDrawnLines }>();
 
 /**
  * What Live's block wrappers leave to others: the lines Live block widgets and
@@ -4599,12 +4673,12 @@ const liveDrawnLines = new WeakMap<ReadonlySet<number>, { end: number; drawn: Li
  */
 function getLiveDrawnLines(state: EditorState): LiveDrawnLines {
   const skipped = getLivePreviewSkippedLines(state);
-  const end = getFrontmatterEndLine(state.doc);
+  const hiddenEnd = getHiddenFrontmatterEndLine(state.doc);
   const cached = liveDrawnLines.get(skipped);
-  if (cached && cached.end === end) return cached.drawn;
+  if (cached && cached.hiddenEnd === hiddenEnd) return cached.drawn;
 
   const lines = new Set(skipped);
-  for (let line = 1; line <= end; line += 1) lines.add(line);
+  for (let line = 1; line <= hiddenEnd; line += 1) lines.add(line);
 
   const groups: { startLine: number; endLine: number }[] = [];
   const all = [...getMarkdownLiveBlocks(state), ...scanExtensionContainers(state.doc.toString())]
@@ -4614,11 +4688,11 @@ function getLiveDrawnLines(state: EditorState): LiveDrawnLines {
     const last = groups[groups.length - 1];
     // A block inside a container, or a container a widget draws: one block.
     if (last && block.startLine <= last.endLine) last.endLine = Math.max(last.endLine, block.endLine);
-    else if (block.startLine > end) groups.push(block);
+    else if (block.startLine > hiddenEnd) groups.push(block);
   }
 
-  const drawn = { lines, groups };
-  liveDrawnLines.set(skipped, { end, drawn });
+  const drawn = { lines, groups, firstVisibleLine: hiddenEnd + 1 };
+  liveDrawnLines.set(skipped, { hiddenEnd, drawn });
   return drawn;
 }
 
@@ -5086,7 +5160,7 @@ function decorateInactiveMarkdownLine(
 
   if (isListItem) {
     // Ordered tasks (`1. [ ] a`) are tasks too, drawn with a box as in Read mode.
-    const task = text.match(/^(\s*)(?:[-*+]|\d+[.)])\s+\[([ xX/-])]\s+/);
+    const task = text.match(/^(\s*)(?:[-*+]|\d+[.)])\s+\[([ xX/-])][ \t]/);
 
     if (task) {
       const markerFrom = lineFrom + task[1].length;
@@ -5118,7 +5192,7 @@ function decorateInactiveMarkdownLine(
       }
     } else {
       // The item's own element draws the bullet or number, as in Read.
-      const marker = /^(\s*)(?:[-*+]|\d+[.)])\s*/.exec(text);
+      const marker = /^(\s*)(?:[-*+]|\d+[.)])[ \t]?/.exec(text);
       if (marker) {
         const markerFrom = lineFrom + marker[1].length;
         const markerTo = lineFrom + marker[0].length;

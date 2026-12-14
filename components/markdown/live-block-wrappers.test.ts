@@ -12,14 +12,14 @@ type Group = { startLine: number; endLine: number };
  * wrapper (no contract class) is "block". Attributes other than the class
  * follow in brackets.
  */
-function wrappers(doc: string, groups: Group[] = [], hidden: number[] = []) {
+function wrappers(doc: string, groups: Group[] = [], hidden: number[] = [], firstVisibleLine?: number) {
   const state = EditorState.create({ doc, extensions: [markdown()] });
   ensureSyntaxTree(state, state.doc.length, 5000);
   const lines = new Set(hidden);
   for (const { startLine, endLine } of groups) for (let line = startLine; line <= endLine; line += 1) lines.add(line);
 
   const found: { text: string; first: number; rank: number }[] = [];
-  liveBlockWrapperRanges(state, { lines, groups }).between(0, state.doc.length + 1, (from, to, value) => {
+  liveBlockWrapperRanges(state, { lines, groups, firstVisibleLine }).between(0, state.doc.length + 1, (from, to, value) => {
     const { attributes, rank } = value as unknown as { attributes: Record<string, string>; rank: number };
     const { class: className, ...rest } = attributes;
     const name = className.replace(/^vault-live-block ?/, "").replace("vault-md-", "") || "block";
@@ -110,6 +110,17 @@ describe("Live block wrappers", () => {
 
   it("leaves hidden frontmatter alone", () => {
     expect(wrappers("---\ntags:\n  - a\n---\nText.", [], [1, 2, 3, 4])).toEqual(["p: 5..5"]);
+  });
+
+  it("marks the top block when hidden lines come before it", () => {
+    const hidden = [1, 2, 3, 4];
+    const front = "---\na: 1\n---\n\n";
+    expect(wrappers(`${front}Text.\n\nMore.`, [], hidden, 5)).toEqual(["p: 5..5 [data-first-block]", "p: 7..7"]);
+    expect(wrappers(`${front}- a`, [], hidden, 5)).toEqual(["ul: 5..5 [data-first-block]", "li: 5..5"]);
+    const image = [{ startLine: 5, endLine: 5 }];
+    expect(wrappers(`${front}![img](a.png)`, image, hidden, 5)).toEqual(["block: 5..5 [data-first-block]"]);
+    // A blank line on show comes first: the block keeps its space below it.
+    expect(wrappers(`${front}\nText.`, [], hidden, 5)).toEqual(["p: 6..6"]);
   });
 
   it("covers the document's last line", () => {
