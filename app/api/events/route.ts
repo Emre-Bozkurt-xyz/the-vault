@@ -1,6 +1,6 @@
 import { auth } from "@/auth";
 import { isUserActiveById } from "@/server/authz";
-import { subscribeToLiveEvents } from "@/server/live-events";
+import { liveEventsListening, subscribeToLiveEvents } from "@/server/live-events";
 import { formatLiveNoticeFrame } from "@/lib/live/wire";
 
 export const runtime = "nodejs";
@@ -24,6 +24,13 @@ export async function GET(request: Request) {
 
   if (!userId || !(await isUserActiveById(userId))) {
     return new Response(null, { status: 401 });
+  }
+
+  // The response is the client's sign that it will hear what is published
+  // from now on, so the LISTEN comes first (it never throws; see there).
+  await liveEventsListening();
+  if (request.signal.aborted) {
+    return new Response(null, { status: 499 });
   }
 
   const encoder = new TextEncoder();
@@ -61,7 +68,11 @@ export async function GET(request: Request) {
           // Already closed by the client going away.
         }
       };
-      request.signal.addEventListener("abort", () => cleanup());
+      if (request.signal.aborted) {
+        cleanup();
+        return;
+      }
+      request.signal.addEventListener("abort", () => cleanup(), { once: true });
     },
     cancel() {
       cleanup();

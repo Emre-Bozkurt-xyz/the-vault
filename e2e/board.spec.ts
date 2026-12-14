@@ -62,7 +62,9 @@ test.describe("boards", () => {
 
   test("W finishes a card with a flourish; subtasks tick on the card", async ({ page, seedDoc }) => {
     await openBoard(page, await seedDoc("board finish", BOARD_MD));
-    await card(page, "Skill tree").hover();
+    const skill = card(page, "Skill tree");
+    await skill.hover();
+    await expect.poll(() => skill.evaluate((el) => el.matches(":hover"))).toBe(true);
     await page.keyboard.press("w");
     await expect(page.locator("[data-board-card].is-celebrating")).toHaveCount(1);
     await expect.poll(() => lineWith(page, "Skill tree")).toMatch(/^- \[x\]/);

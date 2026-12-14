@@ -48,9 +48,8 @@ function controlledFetch() {
   return { pending, fetchMock };
 }
 
-const flush = async () => {
-  for (let index = 0; index < 5; index += 1) await new Promise((resolve) => setTimeout(resolve, 0));
-};
+// Local notices and controlled responses only queue microtasks before updating the cache.
+const flush = () => new Promise<void>((resolve) => setImmediate(resolve));
 
 describe("tree binding", () => {
   let queryClient: QueryClient;

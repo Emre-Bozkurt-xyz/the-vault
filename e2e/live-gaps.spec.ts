@@ -1,4 +1,4 @@
-import { editorText, expect, openDoc, selection, setCaret, test } from "./support/fixtures";
+import { editorText, expect, frames, selection, setCaret, test } from "./support/fixtures";
 
 /**
  * The space between blocks in Live mode (`components/markdown/live-gaps.ts`):
@@ -8,8 +8,8 @@ import { editorText, expect, openDoc, selection, setCaret, test } from "./suppor
 
 const DOC = "# Gaps\n\nFirst paragraph.\n\nSecond paragraph.\n\n\n\nThird paragraph.\n";
 
-test("↓ and ↑ go from block to block over closed gaps", async ({ page, seedDoc }) => {
-  await openDoc(page, await seedDoc("gaps arrows", DOC));
+test("↓ and ↑ go from block to block over closed gaps", async ({ openLive }) => {
+  const page = await openLive(DOC);
   const at = async () => {
     const text = await editorText(page);
     const { head } = await selection(page);
@@ -28,8 +28,8 @@ test("↓ and ↑ go from block to block over closed gaps", async ({ page, seedD
   expect((await selection(page)).head).toBe(DOC.length);
 });
 
-test("→ steps onto a gap, which opens it, and typing there starts a block in place", async ({ page, seedDoc }) => {
-  await openDoc(page, await seedDoc("gaps open", DOC));
+test("→ steps onto a gap, which opens it, and typing there starts a block in place", async ({ openLive }) => {
+  const page = await openLive(DOC);
   const third = page.locator(".cm-line", { hasText: "Third paragraph." });
   const top = async () => (await third.boundingBox())!.y;
   await setCaret(page, DOC.indexOf("Second paragraph.") + "Second paragraph.".length);
@@ -46,8 +46,8 @@ test("→ steps onto a gap, which opens it, and typing there starts a block in p
   expect(await editorText(page)).toContain("Second paragraph.\n\nNew block.\n\nThird paragraph.");
 });
 
-test("a paragraph typed at the document's end stays where its caret was", async ({ page, seedDoc }) => {
-  await openDoc(page, await seedDoc("gaps end", "# End\n\nOnly paragraph."));
+test("a paragraph typed at the document's end stays where its caret was", async ({ openLive }) => {
+  const page = await openLive("# End\n\nOnly paragraph.");
   await setCaret(page, (await editorText(page)).length);
   await page.keyboard.press("Enter");
   await page.keyboard.press("Enter");
@@ -58,15 +58,15 @@ test("a paragraph typed at the document's end stays where its caret was", async 
   await expect(page.locator(".cm-content > .vault-md-p")).toHaveCount(2);
 });
 
-test("a click that closes the gap the caret was on stays a click", async ({ page, seedDoc }) => {
-  await openDoc(page, await seedDoc("gaps click", DOC));
+test("a click that closes the gap the caret was on stays a click", async ({ openLive }) => {
+  const page = await openLive(DOC);
   const third = page.locator(".cm-line", { hasText: "Third paragraph." });
   await setCaret(page, DOC.indexOf("Second paragraph.") + "Second paragraph.".length + 1);
   const box = (await third.boundingBox())!;
   await page.mouse.move(box.x + 60, box.y + box.height / 2);
   await page.mouse.down();
   await page.mouse.move(box.x + 61, box.y + box.height / 2);
-  await page.waitForTimeout(100);
+  await frames(page, 2);
   // Held open while the button is down, closed after.
   expect((await third.boundingBox())!.y).toBeCloseTo(box.y, 0);
   await page.mouse.up();

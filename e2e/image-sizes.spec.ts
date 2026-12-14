@@ -2,7 +2,7 @@ import { deflateSync, crc32 } from "node:zlib";
 
 import type { Page } from "@playwright/test";
 
-import { expect, openDoc, test } from "./support/fixtures";
+import { editorReady, expect, frames, openDoc, test } from "./support/fixtures";
 
 /**
  * External images (Markdown pointing at a URL, not a Vault asset) reserve
@@ -131,14 +131,9 @@ async function trackShift(page: Page, selector: "live" | "read", settle: () => P
 
 async function imagesSettled(page: Page, server: { pending: () => number }) {
   await expect.poll(() => server.pending(), { timeout: 20_000 }).toBe(0);
-  await page.waitForTimeout(800);
-}
-
-/** Two frames, so a scroll request has been measured and painted. */
-async function frames(page: Page) {
-  await page.evaluate(
-    () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))),
-  );
+  // Off-screen `loading="lazy"` images in Read mode have no `currentSrc` until scrolled near.
+  await page.waitForFunction(() => [...document.images].filter((image) => image.currentSrc).every((image) => image.complete));
+  await frames(page, 2);
 }
 
 /** Scrolls the document's scroller top to bottom, so every image is drawn. */
@@ -162,7 +157,12 @@ async function jumpWithOutline(page: Page) {
   // The rail, or the drawer on narrow layouts.
   if (!(await item.isVisible())) await page.locator(".vault-outline-inline-toggle").click();
   await item.click();
-  await frames(page);
+  // Wait for CodeMirror's incremental Lezer parser to wrap the jumped-to
+  // heading in `.vault-md-h2` and settle its post-scroll measure; external
+  // images remain delayed for DELAY_MS (1500 ms), so trackShift still measures
+  // every image load.
+  await page.locator(".vault-md-h2 .cm-line", { hasText: "Target heading" }).waitFor({ state: "visible" });
+  await frames(page, 2);
 }
 
 test("Live mode: a heading jumped to stays put while external images load", async ({ page, seedDoc }) => {
@@ -176,10 +176,19 @@ test("Live mode: a heading jumped to stays put while external images load", asyn
   const firstVisit = await trackShift(page, "live", () => imagesSettled(page, server));
   await scrollThrough(page);
   await imagesSettled(page, server);
+  // Ensure every image's natural size reached localStorage before reloading.
+  await expect
+    .poll(() =>
+      page.evaluate(() => {
+        const raw = localStorage.getItem("vault:image-sizes:v1");
+        const parsed = raw ? (JSON.parse(raw) as { entries?: unknown[] }) : null;
+        return parsed?.entries?.length ?? 0;
+      }),
+    )
+    .toBeGreaterThanOrEqual(SIZES.length);
 
   await page.reload({ waitUntil: "domcontentloaded" });
-  await page.waitForSelector(".cm-content");
-  await page.waitForTimeout(1000);
+  await editorReady(page);
   await imagesSettled(page, server);
   await jumpWithOutline(page);
   const revisit = await trackShift(page, "live", () => imagesSettled(page, server));
@@ -215,10 +224,19 @@ test("Read mode: a heading scrolled to stays put while external images load", as
   const firstVisit = await trackShift(page, "read", () => imagesSettled(page, server));
   await scrollThrough(page);
   await imagesSettled(page, server);
+  // Ensure every image's natural size reached localStorage before reloading.
+  await expect
+    .poll(() =>
+      page.evaluate(() => {
+        const raw = localStorage.getItem("vault:image-sizes:v1");
+        const parsed = raw ? (JSON.parse(raw) as { entries?: unknown[] }) : null;
+        return parsed?.entries?.length ?? 0;
+      }),
+    )
+    .toBeGreaterThanOrEqual(SIZES.length);
 
   await page.reload({ waitUntil: "domcontentloaded" });
-  await page.waitForSelector(".cm-content");
-  await page.waitForTimeout(1000);
+  await editorReady(page);
   await openRead();
   await imagesSettled(page, server);
   await jump();

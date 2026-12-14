@@ -1,4 +1,4 @@
-import { editorText, expect, lineWith, openDoc, selectedText, selection, setCaret, test } from "./support/fixtures";
+import { acceptCompletion, editorText, expect, lineWith, openDoc, selectedText, selection, setCaret, stableBox, test } from "./support/fixtures";
 
 /**
  * Live mode around rendered links (2026-11-30 fixes): the caret never stands
@@ -9,8 +9,8 @@ const LINE = "End with [a link](https://example.com/end)";
 const DOC = `# Links\n\nBefore text.\n\n${LINE}\n\nMid [mid link](https://example.com/mid) after.\n`;
 
 test.describe("links in Live mode", () => {
-  test("→ at a link's end steps past it, so typing writes plain text", async ({ page, seedDoc }) => {
-    await openDoc(page, await seedDoc("link arrow right", DOC));
+  test("→ at a link's end steps past it, so typing writes plain text", async ({ openLive }) => {
+    const page = await openLive(DOC);
     const text = await editorText(page);
     await setCaret(page, text.indexOf("a link") + "a link".length);
     await page.keyboard.press("ArrowRight");
@@ -18,8 +18,8 @@ test.describe("links in Live mode", () => {
     expect(await lineWith(page, "End with")).toBe(`${LINE}abc`);
   });
 
-  test("← from after a link steps into its label, never its URL", async ({ page, seedDoc }) => {
-    await openDoc(page, await seedDoc("link arrow left", DOC));
+  test("← from after a link steps into its label, never its URL", async ({ openLive }) => {
+    const page = await openLive(DOC);
     const text = await editorText(page);
     await setCaret(page, text.indexOf(LINE) + LINE.length);
     await page.keyboard.press("ArrowLeft");
@@ -27,8 +27,8 @@ test.describe("links in Live mode", () => {
     expect(await lineWith(page, "End with")).toBe("End with [a linZk](https://example.com/end)");
   });
 
-  test("arrows walk through a link in visible steps and keep it rendered", async ({ page, seedDoc }) => {
-    await openDoc(page, await seedDoc("link walk", DOC));
+  test("arrows walk through a link in visible steps and keep it rendered", async ({ openLive }) => {
+    const page = await openLive(DOC);
     const text = await editorText(page);
     const start = text.indexOf("Mid ") + 3;
     await setCaret(page, start);
@@ -43,24 +43,24 @@ test.describe("links in Live mode", () => {
     await expect(page.locator(".cm-line", { hasText: "Mid" }).first()).not.toContainText("https://");
   });
 
-  test("Backspace after a link removes a label letter, not the hidden )", async ({ page, seedDoc }) => {
-    await openDoc(page, await seedDoc("link backspace", DOC));
+  test("Backspace after a link removes a label letter, not the hidden )", async ({ openLive }) => {
+    const page = await openLive(DOC);
     const text = await editorText(page);
     await setCaret(page, text.indexOf(LINE) + LINE.length);
     await page.keyboard.press("Backspace");
     expect(await lineWith(page, "End with")).toBe("End with [a lin](https://example.com/end)");
   });
 
-  test("Delete before a link removes its first label letter", async ({ page, seedDoc }) => {
-    await openDoc(page, await seedDoc("link delete", DOC));
+  test("Delete before a link removes its first label letter", async ({ openLive }) => {
+    const page = await openLive(DOC);
     const text = await editorText(page);
     await setCaret(page, text.indexOf("[mid link]"));
     await page.keyboard.press("Delete");
     expect(await lineWith(page, "Mid")).toBe("Mid [id link](https://example.com/mid) after.");
   });
 
-  test("End, then typing, lands after the link", async ({ page, seedDoc }) => {
-    await openDoc(page, await seedDoc("link end key", DOC));
+  test("End, then typing, lands after the link", async ({ openLive }) => {
+    const page = await openLive(DOC);
     const text = await editorText(page);
     await setCaret(page, text.indexOf(LINE));
     await page.keyboard.press("End");
@@ -68,8 +68,8 @@ test.describe("links in Live mode", () => {
     expect(await lineWith(page, "End with")).toBe(`${LINE} tail`);
   });
 
-  test("typing just before a link keeps it rendered", async ({ page, seedDoc }) => {
-    await openDoc(page, await seedDoc("link type before", DOC));
+  test("typing just before a link keeps it rendered", async ({ openLive }) => {
+    const page = await openLive(DOC);
     const text = await editorText(page);
     await setCaret(page, text.indexOf("[mid link]"));
     await page.keyboard.type("Z");
@@ -77,8 +77,8 @@ test.describe("links in Live mode", () => {
     await expect(page.locator(".cm-line", { hasText: "Mid" }).first()).not.toContainText("https://");
   });
 
-  test("Shift+arrows select across a link without revealing it", async ({ page, seedDoc }) => {
-    await openDoc(page, await seedDoc("link shift select", DOC));
+  test("Shift+arrows select across a link without revealing it", async ({ openLive }) => {
+    const page = await openLive(DOC);
     const text = await editorText(page);
     await setCaret(page, text.indexOf("Mid ") + 2);
     for (let i = 0; i < 12; i += 1) {
@@ -90,8 +90,8 @@ test.describe("links in Live mode", () => {
 
   // 2026-12-07: a selection dragged from a link's right edge to the next line
   // held the hidden `](url)`, so Backspace left `[a link` behind.
-  test("deleting from the end of a link to the next line keeps the link", async ({ page, seedDoc }) => {
-    await openDoc(page, await seedDoc("link select past end", DOC));
+  test("deleting from the end of a link to the next line keeps the link", async ({ openLive }) => {
+    const page = await openLive(DOC);
     const link = (await page.locator(".cm-line .vault-cm-preview-link", { hasText: "a link" }).boundingBox())!;
     const below = (await page.locator(".cm-line", { hasText: "Mid" }).first().boundingBox())!;
     await page.mouse.move(link.x + link.width - 1, link.y + link.height / 2);
@@ -106,8 +106,8 @@ test.describe("links in Live mode", () => {
     await expect(page.locator(".cm-line", { hasText: "End with" }).first()).not.toContainText("https://");
   });
 
-  test("Ctrl+Backspace after a link removes the label's last word, then empties it, then the link", async ({ page, seedDoc }) => {
-    await openDoc(page, await seedDoc("link word backspace", DOC));
+  test("Ctrl+Backspace after a link removes the label's last word, then empties it, then the link", async ({ openLive }) => {
+    const page = await openLive(DOC);
     const text = await editorText(page);
     await setCaret(page, text.indexOf(LINE) + LINE.length);
     await page.keyboard.press("Control+Backspace");
@@ -124,16 +124,16 @@ test.describe("links in Live mode", () => {
     expect(await lineWith(page, "Mid")).toBe("Mid [ link](https://example.com/mid) after.");
   });
 
-  test("Backspace in a link whose label is empty removes the link whole", async ({ page, seedDoc }) => {
-    await openDoc(page, await seedDoc("link empty label", `${DOC}\nEmpty [](https://example.com/empty) here.\n`));
+  test("Backspace in a link whose label is empty removes the link whole", async ({ openLive }) => {
+    const page = await openLive(`${DOC}\nEmpty [](https://example.com/empty) here.\n`);
     await setCaret(page, (await editorText(page)).indexOf("[](") + 1);
     await page.keyboard.press("Backspace");
     expect(await lineWith(page, "Empty")).toBe("Empty  here.");
   });
 
   // 2026-12-08: deleting a label's last letter keeps the link, so it can be renamed.
-  test("a link's label deleted letter by letter stays a link, ready for a new label", async ({ page, seedDoc }) => {
-    await openDoc(page, await seedDoc("link retype label", DOC));
+  test("a link's label deleted letter by letter stays a link, ready for a new label", async ({ openLive }) => {
+    const page = await openLive(DOC);
     const line = page.locator(".cm-line", { hasText: "End with" }).first();
     await setCaret(page, (await editorText(page)).indexOf(LINE) + LINE.length);
     for (let i = 0; i < "a link".length; i += 1) await page.keyboard.press("Backspace");
@@ -155,8 +155,8 @@ test.describe("links in Live mode", () => {
     expect(await lineWith(page, "End with")).toBe("End with [back](https://example.com/end)");
   });
 
-  test("an edit over part of a link's label keeps it a link; over all of it, removes the link", async ({ page, seedDoc }) => {
-    await openDoc(page, await seedDoc("link edit over selection", DOC));
+  test("an edit over part of a link's label keeps it a link; over all of it, removes the link", async ({ openLive }) => {
+    const page = await openLive(DOC);
     const text = await editorText(page);
     // From inside "a link" to the end of the line: the label's tail, none of `](url)`.
     await setCaret(page, text.indexOf("a link") + 3);
@@ -173,8 +173,8 @@ test.describe("links in Live mode", () => {
   });
 
   // 2026-12-08: typing over exactly a link's label renames the link.
-  test("typing over a selected link label renames the link", async ({ page, seedDoc }) => {
-    await openDoc(page, await seedDoc("link rename by typing", DOC));
+  test("typing over a selected link label renames the link", async ({ openLive }) => {
+    const page = await openLive(DOC);
     await setCaret(page, (await editorText(page)).indexOf("[mid link]"));
     for (let i = 0; i < "mid link".length; i += 1) await page.keyboard.press("Shift+ArrowRight");
     await page.keyboard.type("renamed");
@@ -193,8 +193,8 @@ test.describe("links in Live mode", () => {
 test.describe("finishing links in Live mode", () => {
   const tools = '[aria-label="Link tools"]';
 
-  test("typing a link's closing ) renders it", async ({ page, seedDoc }) => {
-    await openDoc(page, await seedDoc("link typed", "# Typed\n\nStart\n"));
+  test("typing a link's closing ) renders it", async ({ openLive }) => {
+    const page = await openLive("# Typed\n\nStart\n");
     await setCaret(page, (await editorText(page)).indexOf("Start") + "Start".length);
     await page.keyboard.type(" [site](https://example.com/typed)");
     expect(await lineWith(page, "Start")).toBe("Start [site](https://example.com/typed)");
@@ -210,19 +210,15 @@ test.describe("finishing links in Live mode", () => {
     await openDoc(page, await seedDoc("link completed", "# Completed\n\nSee\n"));
     await setCaret(page, (await editorText(page)).indexOf("See") + "See".length);
     await page.keyboard.type(" [[Completion target");
-    await expect(page.locator(".cm-tooltip-autocomplete")).toContainText("Completion target page");
-    // CodeMirror ignores keys for 75 ms after the list updates (`interactionDelay`);
-    // Enter sooner is a newline.
-    await page.waitForTimeout(150);
-    await page.keyboard.press("Enter");
+    await acceptCompletion(page, "Completion target page");
     expect(await lineWith(page, "See")).toBe(`See [[doc:${target}|E2E Completion target page]]`);
     const line = page.locator(".cm-line", { hasText: "See" }).first();
     await expect(line).not.toContainText("doc:");
     await expect(page.locator(tools)).toBeVisible();
   });
 
-  test("a URL pasted over words links them, rendered", async ({ page, seedDoc }) => {
-    await openDoc(page, await seedDoc("link pasted", "# Pasted\n\nRead the docs today\n"));
+  test("a URL pasted over words links them, rendered", async ({ openLive }) => {
+    const page = await openLive("# Pasted\n\nRead the docs today\n");
     const start = (await editorText(page)).indexOf("the docs");
     await setCaret(page, start);
     for (let i = 0; i < "the docs".length; i += 1) await page.keyboard.press("Shift+ArrowRight");
@@ -235,8 +231,8 @@ test.describe("finishing links in Live mode", () => {
     await expect(page.locator(".cm-line", { hasText: "Read" }).first()).not.toContainText("https://");
   });
 
-  test("the link panel links selected words to a web address", async ({ page, seedDoc }) => {
-    await openDoc(page, await seedDoc("link panel url", "# Panel\n\nRead the docs today\n"));
+  test("the link panel links selected words to a web address", async ({ openLive }) => {
+    const page = await openLive("# Panel\n\nRead the docs today\n");
     const start = (await editorText(page)).indexOf("the docs");
     await setCaret(page, start);
     for (let i = 0; i < "the docs".length; i += 1) await page.keyboard.press("Shift+ArrowRight");
@@ -503,15 +499,15 @@ test.describe("following links in Live mode", () => {
 
     for (const selector of [".cm-line .vault-cm-preview-wiki-link", ".vault-cm-table-rendered [data-href]"]) {
       await page.locator(selector, { hasText: "Target page" }).first().hover();
-      // Longer than any open delay: resting on a link opens nothing.
-      await page.waitForTimeout(900);
+      // Longer than any open delay (120/180 ms): resting on a link opens nothing.
+      await page.waitForTimeout(300);
       await expect(page.locator(card)).toHaveCount(0);
 
       await page.keyboard.down("Control");
       await expect(page.locator(card)).toBeVisible();
       await page.keyboard.up("Control");
-      // It stays while the pointer is on the link, and goes when it leaves.
-      await page.waitForTimeout(500);
+      // It stays while the pointer is on the link (close delay is 300 ms), and goes when it leaves.
+      await page.waitForTimeout(400);
       await expect(page.locator(card)).toBeVisible();
       await page.mouse.move(5, 400);
       await expect(page.locator(card)).toHaveCount(0);
@@ -528,8 +524,12 @@ test.describe("following links in Live mode", () => {
   // no longer fits there and moves below, passing under the pointer. That read
   // as the pointer leaving the card, and the card closed.
   test("a web link's card stays when it grows and moves to the link's other side", async ({ page, seedDoc }) => {
+    let releasePreview!: () => void;
+    const previewReady = new Promise<void>((resolve) => {
+      releasePreview = resolve;
+    });
     await page.route("**/api/link-preview**", async (route) => {
-      await new Promise((resolve) => setTimeout(resolve, 700));
+      await previewReady;
       await route.fulfill({
         json: {
           preview: {
@@ -565,22 +565,36 @@ test.describe("following links in Live mode", () => {
         }
       }
     });
-    await page.waitForTimeout(300);
-    const box = (await link.boundingBox())!;
+    const box = await stableBox(link);
     expect(box.y).toBeGreaterThan(140);
     expect(box.y).toBeLessThan(340);
 
-    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
-    await page.keyboard.down("Control");
-    await expect(page.locator(card)).toBeVisible();
-    expect((await page.locator(card).boundingBox())!.y).toBeLessThan(box.y);
+    // An anchor redraw during the 180 ms hold timer or right after open closes the card; retry cleanly.
+    let cardTop = 0;
+    await expect(async () => {
+      const currentBox = await stableBox(link);
+      await page.mouse.move(currentBox.x + currentBox.width / 2, currentBox.y + currentBox.height / 2);
+      await expect.poll(() => link.evaluate((el) => el.matches(":hover")), { timeout: 2_000 }).toBe(true);
+      await page.keyboard.down("Control");
+      try {
+        await expect(page.locator(card)).toBeVisible({ timeout: 2_000 });
+        const cardBox = await page.locator(card).boundingBox({ timeout: 1_000 });
+        if (!cardBox) throw new Error("Card closed before measuring");
+        cardTop = cardBox.y;
+      } catch (error) {
+        await page.keyboard.up("Control");
+        throw error;
+      }
+    }).toPass({ timeout: 15_000 });
+    expect(cardTop).toBeLessThan(box.y);
     await page.keyboard.up("Control");
+    releasePreview();
 
     await expect(page.locator(`${card} .vault-web-preview-image`)).toBeVisible();
     await expect.poll(async () => (await page.locator(card).boundingBox())?.y ?? 0).toBeGreaterThan(box.y);
-    // A hand resting on the link is never quite still.
-    for (let i = 0; i < 4; i += 1) {
-      await page.waitForTimeout(250);
+    // A hand resting on the link is never quite still (outlasts the 300 ms close timer).
+    for (let i = 0; i < 3; i += 1) {
+      await page.waitForTimeout(150);
       await page.mouse.move(box.x + box.width / 2 + (i % 2), box.y + box.height / 2);
     }
     await expect(page.locator(card)).toBeVisible();
@@ -589,13 +603,14 @@ test.describe("following links in Live mode", () => {
     const cardBox = (await page.locator(card).boundingBox())!;
     await page.mouse.move(cardBox.x + 40, cardBox.y + 40, { steps: 5 });
     await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2, { steps: 5 });
-    await page.waitForTimeout(600);
+    await page.waitForTimeout(400);
     await expect(page.locator(card)).toBeVisible();
     await page.mouse.move(5, 400);
     await expect(page.locator(card)).toHaveCount(0);
 
     // And it opens again on the same link.
     await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    await expect.poll(() => link.evaluate((el) => el.matches(":hover"))).toBe(true);
     await page.keyboard.down("Control");
     await expect(page.locator(card)).toBeVisible();
     await page.keyboard.up("Control");

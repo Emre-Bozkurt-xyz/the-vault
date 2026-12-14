@@ -1,6 +1,6 @@
 import type { Page } from "@playwright/test";
 
-import { expect, openDoc, test } from "./support/fixtures";
+import { acceptCompletion, expect, frames, openDoc, openPalette, test } from "./support/fixtures";
 
 /**
  * The Ctrl+K palette: arrow keys while the mouse rests over the list, and what
@@ -38,8 +38,7 @@ const counting = (from: number, to: number) =>
 /** Opens the palette with the mouse already resting where its list will be. */
 async function openUnderPointer(page: Page) {
   await page.mouse.move(720, 420);
-  await page.keyboard.press("Control+k");
-  await expect(input(page)).toBeFocused();
+  await openPalette(page);
 }
 
 test.beforeEach(async ({ seedDoc }) => {
@@ -49,12 +48,11 @@ test.beforeEach(async ({ seedDoc }) => {
 });
 
 test("arrow keys walk the search results in order under a resting mouse", async ({ page }) => {
-  await page.goto("/workspace");
-  await page.waitForTimeout(1500);
+  await page.goto("/workspace", { waitUntil: "domcontentloaded" });
   await openUnderPointer(page);
   await input(page).fill(token);
   await expect(rows(page)).toHaveCount(20);
-  await page.waitForTimeout(300);
+  await frames(page, 3);
 
   // Results appearing under a pointer that has not moved select nothing.
   expect(await selectedRow(page)).toBe(0);
@@ -72,22 +70,20 @@ test("arrow keys walk the search results in order under a resting mouse", async 
 });
 
 test("arrow keys walk the command list in the order shown", async ({ page }) => {
-  await page.goto("/workspace");
-  await page.waitForTimeout(1500);
+  await page.goto("/workspace", { waitUntil: "domcontentloaded" });
   await openUnderPointer(page);
   await input(page).fill("/");
   const count = await rows(page).count();
   expect(count).toBeGreaterThan(18);
-  await page.waitForTimeout(300);
+  await frames(page, 3);
 
   expect(await selectedRow(page)).toBe(0);
   expect(await hold(page, "ArrowDown", count - 1)).toEqual(counting(1, count - 1));
 });
 
 test("a repeat answer with the same results keeps the selection", async ({ page }) => {
-  await page.goto("/workspace");
-  await page.waitForTimeout(1500);
-  await page.keyboard.press("Control+k");
+  await page.goto("/workspace", { waitUntil: "domcontentloaded" });
+  await openPalette(page);
   await input(page).fill(token);
   await expect(rows(page)).toHaveCount(20);
 
@@ -98,14 +94,16 @@ test("a repeat answer with the same results keeps the selection", async ({ page 
     await held;
     await route.continue();
   });
+  const request = page.waitForRequest(/api\/content\/search/);
   await input(page).fill(token.slice(0, -1));
-  await page.waitForTimeout(400);
+  await request;
+  await expect(palette(page)).toContainText("Searching");
   const steady = await selectedRow(page);
   await hold(page, "ArrowDown", 3);
   const answered = page.waitForResponse((response) => response.url().includes("/api/content/search"));
   release();
   await answered;
-  await page.waitForTimeout(500);
+  await expect(palette(page)).not.toContainText("Searching");
 
   expect(await selectedRow(page)).toBe(steady + 3);
 });
@@ -117,7 +115,7 @@ test("inserting belongs to the editor's / menu, not the palette", async ({ page,
   const doc = await seedDoc("palette inserts", "# Inserts\n\nBody.\n\n");
   await openDoc(page, doc);
 
-  await page.keyboard.press("Control+k");
+  await openPalette(page);
   // The document's own commands are there once the page has registered itself.
   await input(page).fill("/sticker");
   await expect(rows(page).filter({ hasText: "Toggle sticker layer" })).toHaveCount(1);
@@ -160,8 +158,6 @@ test("inserting belongs to the editor's / menu, not the palette", async ({ page,
 
   // The new `/sticker` item runs the same command the palette used to.
   await page.keyboard.type("sticker");
-  await expect(menu.locator("li[aria-selected]")).toContainText("Sticker");
-  await page.waitForTimeout(150);
-  await page.keyboard.press("Enter");
+  await acceptCompletion(page, "Sticker");
   await expect(page.getByRole("dialog").filter({ hasText: "Pick a sticker" })).toBeVisible();
 });

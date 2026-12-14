@@ -47,8 +47,7 @@ test.describe("the formatting toolbar", () => {
 
     for (const width of [1440, 768, 390, 320]) {
       await page.setViewportSize({ width, height: 900 });
-      await page.waitForTimeout(300);
-      await expectOneRow(page);
+      await expect(async () => expectOneRow(page)).toPass({ timeout: 5_000 });
     }
     // Narrow: the Text trigger keeps its icon and chevron, its label folds away.
     await expect(textTrigger(page).getByText("Paragraph")).toBeHidden();

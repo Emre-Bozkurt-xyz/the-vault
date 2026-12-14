@@ -1,6 +1,6 @@
 import type { EditorView } from "@codemirror/view";
 
-import { settleLiveObjects } from "@/components/markdown/live-blocks";
+import { settleLiveObjects } from "@/components/markdown/live-settle";
 
 const urlPattern = /^(https?:\/\/|mailto:)[^\s<>]+$/i;
 

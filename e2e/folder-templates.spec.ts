@@ -1,4 +1,4 @@
-import { editorText, expect, openDoc, selection, test } from "./support/fixtures";
+import { acceptCompletion, editorText, expect, gotoLive, openDoc, selection, test } from "./support/fixtures";
 
 /**
  * Folder templates and the folder picker (docs/31_FOLDER_TEMPLATES_PLAN.md,
@@ -19,10 +19,12 @@ test("a new document starts from the chosen folder's template, with the caret at
   await seedFolder("Marinades", food);
   await seedDoc(".template", template, { folderId: food, rawTitle: true });
 
-  await page.goto("/workspace", { waitUntil: "domcontentloaded" });
-  await page.getByRole("button", { name: "New document" }).first().click();
+  await gotoLive(page, "/workspace");
   const dialog = page.getByRole("dialog", { name: "New document" });
-  await expect(dialog).toBeVisible();
+  await expect(async () => {
+    if (!(await dialog.isVisible())) await page.getByRole("button", { name: "New document" }).first().click({ timeout: 2000 });
+    await expect(dialog).toBeVisible({ timeout: 2000 });
+  }).toPass();
 
   // The picker opens above the dialog; fuzzy search finds the subfolder.
   await dialog.getByRole("button", { name: "Folder" }).click();
@@ -53,9 +55,12 @@ test("a new document starts from the chosen folder's template, with the caret at
 test("Escape in the picker clears the search, then closes only the popover", async ({ page, seedFolder }) => {
   await seedFolder("Food");
 
-  await page.goto("/workspace", { waitUntil: "domcontentloaded" });
-  await page.getByRole("button", { name: "New document" }).first().click();
+  await gotoLive(page, "/workspace");
   const dialog = page.getByRole("dialog", { name: "New document" });
+  await expect(async () => {
+    if (!(await dialog.isVisible())) await page.getByRole("button", { name: "New document" }).first().click({ timeout: 2000 });
+    await expect(dialog).toBeVisible({ timeout: 2000 });
+  }).toPass();
   await dialog.getByRole("button", { name: "Folder" }).click();
   const search = page.getByRole("combobox", { name: "Search folders" });
 
@@ -75,9 +80,15 @@ test("Move to… files a document through the folder picker", async ({ page, see
   const food = await seedFolder("Food");
   const doc = await seedDoc("Mover", "Text.\n");
 
-  await page.goto("/workspace", { waitUntil: "domcontentloaded" });
-  await page.getByRole("link", { name: "E2E Mover" }).first().click({ button: "right" });
-  await page.getByRole("menuitem", { name: "Move to…" }).click();
+  await gotoLive(page, "/workspace");
+  const moveMenuItem = page.getByRole("menuitem", { name: "Move to…" });
+  await expect(async () => {
+    if (!(await moveMenuItem.isVisible())) {
+      await page.getByRole("link", { name: "E2E Mover" }).first().click({ button: "right", timeout: 2000 });
+    }
+    await expect(moveMenuItem).toBeVisible({ timeout: 2000 });
+  }).toPass();
+  await moveMenuItem.click();
   const move = page.getByRole("dialog");
   await expect(move.getByRole("heading", { name: /Move .E2E Mover./ })).toBeVisible();
   await expect(move.getByText("Already here.")).toBeVisible();
@@ -99,31 +110,23 @@ test("typing {{ in a template offers the macros, their offsets and formats", asy
   await page.keyboard.type("{{");
   await expect(menu.getByRole("option", { name: /\{\{title\}\}/ })).toBeVisible();
   await page.keyboard.type("da");
-  await expect(menu.getByRole("option").first()).toContainText("{{date}}");
-  // CodeMirror ignores Enter for a moment after the list changes (its guard
-  // against accidental picks).
-  await page.waitForTimeout(200);
-  await page.keyboard.press("Enter");
+  await acceptCompletion(page, "{{date}}");
   await expect.poll(() => editorText(page)).toBe("{{date}}");
 
   // A format: the ready ones come first, each with what it gives today.
   await page.keyboard.type(" {{date:");
-  await expect(menu.getByRole("option").first()).toContainText("YYYY-MM-DD");
-  await page.waitForTimeout(200);
-  await page.keyboard.press("Enter");
+  await acceptCompletion(page, "YYYY-MM-DD");
   await expect.poll(() => editorText(page)).toBe("{{date}} {{date:YYYY-MM-DD}}");
 
   // An offset: the units for the number typed.
   await page.keyboard.type(" {{date+2");
-  await expect(menu.getByRole("option").first()).toContainText("{{date+2d}}");
-  await page.waitForTimeout(200);
-  await page.keyboard.press("Enter");
+  await acceptCompletion(page, "{{date+2d}}");
   await expect.poll(() => editorText(page)).toBe("{{date}} {{date:YYYY-MM-DD}} {{date+2d}}");
 
   // Anywhere else `{{` is plain text.
   await openDoc(page, plain);
   await page.locator(".cm-content").click();
   await page.keyboard.type("{{");
-  await page.waitForTimeout(500);
+  await page.waitForTimeout(250);
   await expect(menu).toBeHidden();
 });

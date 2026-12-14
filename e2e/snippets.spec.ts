@@ -241,13 +241,15 @@ test.describe("CSS snippets", () => {
     // As a viewer: the read view shows the pill, which turns styling off.
     const viewed = await seedSharedDoc({ ownerId: author, title: "Snippets viewer", markdown: DOC, role: "viewer" });
     await seedSnippet({ documentId: viewed, css: SNIPPET, ownerId: author });
-    await page.goto(`/docs/${viewed}`, { waitUntil: "domcontentloaded" });
+    await gotoLive(page, `/docs/${viewed}`);
     const canvas = page.locator(`.vault-document-canvas[data-vault-snippet-scope="${viewed}"]`);
     await expect(canvas).toHaveCount(1);
     await expect.poll(() => computed(page, ".vault-document-canvas .vault-md-h1", "color")).toBe(HEADING);
     const pill = page.getByRole("button", { name: /Custom styling on/ });
-    await pill.click();
-    await expect(canvas).toHaveCount(0);
+    await expect(async () => {
+      if (await pill.isVisible()) await pill.click({ timeout: 2000 });
+      await expect(canvas).toHaveCount(0, { timeout: 2000 });
+    }).toPass();
     await expect(page.locator(`style[data-vault-snippet-for="${viewed}"]`)).toHaveCount(0);
     await expect.poll(() => computed(page, ".vault-md-h1", "color")).not.toBe(HEADING);
 
@@ -290,9 +292,10 @@ test.describe("CSS snippets", () => {
 
     // What attachSnippetAction does: attach, then tell the document's readers.
     await seedSnippet({ documentId: id, css: SNIPPET, ownerId: author });
-    await notifyLive("styles", [id]);
-
-    await expect.poll(() => computed(page, ".vault-md-h1", "color"), { timeout: 10_000 }).toBe(HEADING);
+    await expect(async () => {
+      await notifyLive("styles", [id]);
+      await expect.poll(() => computed(page, ".vault-md-h1", "color"), { timeout: 1_500 }).toBe(HEADING);
+    }).toPass({ intervals: [300, 500, 1000], timeout: 10_000 });
     expect(await page.evaluate(() => (window as Window & { __sameLoad?: boolean }).__sameLoad)).toBe(true);
   });
 

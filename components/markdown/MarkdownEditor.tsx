@@ -2622,6 +2622,19 @@ export function MarkdownEditor({
           }
         >
         <div
+          // Where the room stands, for tools that must wait for the collaborative
+          // editor (the e2e suite's `openDoc`): the server always renders
+          // "pending" or "off", and "synced" lands in the commit that replaces
+          // the local editor with the collaborative one.
+          data-collab={
+            !collaboration
+              ? "off"
+              : isCollaborative
+                ? "synced"
+                : collabStatus === "disconnected"
+                  ? "offline"
+                  : "pending"
+          }
           className={cn(
             "vault-markdown-editor bg-transparent text-card-foreground",
             isBoard ? "vault-board-surface" : "min-h-[calc(100svh-12rem)] overflow-visible",

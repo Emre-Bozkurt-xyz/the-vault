@@ -1,4 +1,4 @@
-import { editorText, expect, openDoc, selection, setCaret, test } from "./support/fixtures";
+import { editorText, expect, openDoc, selection, setCaret, stored, test } from "./support/fixtures";
 
 /** Workspace-level behaviour fixed on 2026-11-30: tab memory and early typing. */
 const long = (name: string) =>
@@ -48,5 +48,5 @@ test("text typed the moment a document opens survives the collaboration swap", a
   await setCaret(page, text.indexOf("Start.") + 6);
   await page.keyboard.type(" typed-early", { delay: 10 });
   await expect.poll(() => editorText(page), { timeout: 20_000 }).toContain("typed-early");
-  await expect.poll(() => storedMarkdown(id), { timeout: 20_000 }).toContain("typed-early");
+  await stored(() => storedMarkdown(id)).toContain("typed-early");
 });

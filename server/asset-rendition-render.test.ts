@@ -20,7 +20,7 @@ async function cameraJpeg(width: number, height: number, orientation = 6) {
 
 describe("renderRenditions", () => {
   it("rotates by EXIF orientation, fits each box, and strips every bit of metadata", async () => {
-    const input = await cameraJpeg(3000, 2000, 6);
+    const input = await cameraJpeg(2100, 1400, 6);
     const inputMeta = await sharp(input).metadata();
     expect(inputMeta.orientation).toBe(6);
     expect(inputMeta.exif).toBeDefined();
@@ -28,7 +28,7 @@ describe("renderRenditions", () => {
     const result = await renderRenditions(input, "image/jpeg");
 
     // Displayed (rotated) size of the original.
-    expect(result).toMatchObject({ width: 2000, height: 3000, animated: false, takenAt: null });
+    expect(result).toMatchObject({ width: 1400, height: 2100, animated: false, takenAt: null });
     expect(result.outputs.display).toMatchObject({ width: 1365, height: 2048 });
     expect(result.outputs.thumb).toMatchObject({ width: 640, height: 960 });
 
@@ -66,7 +66,7 @@ describe("renderRenditions", () => {
 
   it("caps tall panoramas by height in the thumbnail", async () => {
     const input = await sharp({
-      create: { width: 800, height: 8000, channels: 3, background: "#ffffff" },
+      create: { width: 100, height: 2200, channels: 3, background: "#ffffff" },
     })
       .jpeg()
       .toBuffer();
@@ -88,9 +88,9 @@ describe("renderRenditions", () => {
   });
 
   it("refuses images over the pixel limit before decoding them", async () => {
-    const input = await cameraJpeg(2000, 1000, 1);
+    const input = await cameraJpeg(40, 30, 1);
     await expect(
-      renderRenditions(input, "image/jpeg", { maxInputPixels: 1_000_000 }),
+      renderRenditions(input, "image/jpeg", { maxInputPixels: 1_000 }),
     ).rejects.toBeInstanceOf(RenditionDecodeError);
   });
 

@@ -1,55 +1,46 @@
-import { readFileSync } from "node:fs";
-
 import { DeleteObjectCommand, ListObjectsV2Command, S3Client } from "@aws-sdk/client-s3";
-import postgres from "postgres";
+
+import { localEnv, sql } from "./db";
 
 /**
- * The local bucket (SeaweedFS) and database, for specs that check or clean up
- * what the app stored. `localBucket` is false for anything but a localhost
- * bucket, so a spec can skip itself rather than ever touch production storage.
+ * The local bucket (SeaweedFS), for specs that check or clean up what the app
+ * stored. `localBucket` is false for anything but a localhost bucket, so a
+ * spec can skip itself rather than ever touch production storage, and every
+ * function here refuses to run without it.
  */
 
-function readEnv() {
-  const file = readFileSync(".env.local", "utf8");
-  const env: Record<string, string> = {};
-  for (const line of file.split(/\r?\n/)) {
-    const match = /^([A-Z0-9_]+)=(.*)$/.exec(line);
-    if (match) env[match[1]] = match[2].trim().replace(/^"|"$/g, "");
-  }
-  return { ...env, ...process.env } as Record<string, string | undefined>;
-}
-
-const env = readEnv();
+const env = localEnv();
 const endpoint = env.R2_ENDPOINT ?? "";
 export const bucketName = env.R2_BUCKET ?? "";
 
 export const localBucket = (() => {
   try {
-    return ["localhost", "127.0.0.1", "::1"].includes(new URL(endpoint).hostname) && bucketName !== "";
+    return ["localhost", "127.0.0.1", "::1", "[::1]"].includes(new URL(endpoint).hostname) && bucketName !== "";
   } catch {
     return false;
   }
 })();
 
-const s3 = localBucket
-  ? new S3Client({
-      region: "auto",
-      endpoint,
-      forcePathStyle: true,
-      credentials: { accessKeyId: env.R2_ACCESS_KEY_ID ?? "", secretAccessKey: env.R2_SECRET_ACCESS_KEY ?? "" },
-    })
-  : null;
+let s3: S3Client | null = null;
 
-export const sql = postgres(env.DATABASE_URL ?? "postgres://vault:vault@localhost:5432/vault", {
-  max: 1,
-  onnotice: () => {},
-});
+function bucket() {
+  if (!localBucket) throw new Error("Not a localhost bucket: the e2e suite never touches any other storage.");
+  return (s3 ??= new S3Client({
+    region: "auto",
+    endpoint,
+    forcePathStyle: true,
+    credentials: { accessKeyId: env.R2_ACCESS_KEY_ID ?? "", secretAccessKey: env.R2_SECRET_ACCESS_KEY ?? "" },
+  }));
+}
+
+// The suite's one database handle (`./db`), re-exported for the asset specs.
+export { sql };
 
 export async function listKeys(prefix: string) {
   const keys: string[] = [];
   let token: string | undefined;
   do {
-    const page = await s3!.send(new ListObjectsV2Command({ Bucket: bucketName, Prefix: prefix, ContinuationToken: token }));
+    const page = await bucket().send(new ListObjectsV2Command({ Bucket: bucketName, Prefix: prefix, ContinuationToken: token }));
     for (const object of page.Contents ?? []) if (object.Key) keys.push(object.Key);
     token = page.IsTruncated ? page.NextContinuationToken : undefined;
   } while (token);
@@ -57,11 +48,24 @@ export async function listKeys(prefix: string) {
 }
 
 export async function deleteKeys(keys: string[]) {
-  for (const key of keys) await s3!.send(new DeleteObjectCommand({ Bucket: bucketName, Key: key }));
+  for (const key of keys) await bucket().send(new DeleteObjectCommand({ Bucket: bucketName, Key: key }));
 }
 
 /** Size in bytes of one object, or null when it is not in the bucket. */
 export async function objectSize(key: string) {
-  const page = await s3!.send(new ListObjectsV2Command({ Bucket: bucketName, Prefix: key }));
+  const page = await bucket().send(new ListObjectsV2Command({ Bucket: bucketName, Prefix: key }));
   return page.Contents?.find((object) => object.Key === key)?.Size ?? null;
+}
+
+/**
+ * Removes everything stored for these users (`users/<id>/…`: originals,
+ * renditions, unfinished uploads). Does nothing without a localhost bucket.
+ */
+export async function deleteUserObjects(userIds: string[]) {
+  if (!localBucket) return;
+  for (const id of userIds) {
+    // A user id is a UUID; anything else would make the prefix too wide.
+    if (!/^[0-9a-f-]{36}$/.test(id)) throw new Error(`Not a user id: ${id}`);
+    await deleteKeys(await listKeys(`users/${id}/`));
+  }
 }

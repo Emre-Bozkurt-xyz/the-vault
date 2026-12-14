@@ -1,6 +1,5 @@
 import { syntaxTree } from "@codemirror/language";
 import {
-  Annotation,
   type ChangeSet,
   EditorSelection,
   Prec,
@@ -77,6 +76,7 @@ import {
 import { isMarkdownLeafBlock } from "@/components/markdown/code-fences";
 import { lineListContext } from "@/components/markdown/list-syntax";
 import { nextShownLine } from "@/components/markdown/live-gaps";
+import { settleLiveObjects } from "@/components/markdown/live-settle";
 
 export type LiveAssetGroupLineKind = "first" | "middle" | "last" | "single";
 
@@ -427,12 +427,8 @@ export function getLiveBlockLineNumbers(state: EditorState): ReadonlySet<number>
 /** Show the source of the object containing this document position. */
 export const revealLiveSource = StateEffect.define<number>();
 
-/**
- * On an edit that finishes links (an accepted `[[` completion, a URL pasted
- * over words, the link panel): show the links it touched rendered, with no
- * source left showing from the typing that led up to it (2026-12-08).
- */
-export const settleLiveObjects = Annotation.define<true>();
+// Defined in live-settle so small helpers can use it without this module.
+export { settleLiveObjects };
 
 export type LiveObjectAt =
   | { kind: "block"; from: number; to: number; block: LiveBlock }

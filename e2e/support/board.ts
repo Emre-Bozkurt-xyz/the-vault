@@ -1,5 +1,7 @@
 import type { Page } from "@playwright/test";
 
+import { openDoc } from "./fixtures";
+
 /** A board document with each kind of card the board draws. */
 export const BOARD_MD = `---
 view: board
@@ -35,10 +37,9 @@ view: board
 - [x] Controller remapping #ux
 `;
 
+/** Opens a board document and waits for its cards and its (hidden) editor's room; see `openDoc`. */
 export async function openBoard(page: Page, id: string) {
-  await page.goto(`/docs/${id}`, { waitUntil: "domcontentloaded" });
-  await page.waitForSelector("[data-board-card]");
-  await page.waitForTimeout(800);
+  await openDoc(page, id, "[data-board-card]");
 }
 
 export const lane = (page: Page, name: string) => page.locator(`[data-board-column][aria-label="${name}"]`);

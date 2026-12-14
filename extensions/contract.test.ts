@@ -246,26 +246,6 @@ describe("every extension", () => {
         });
       }
 
-      const client = clientExtensions[index];
-      if (client.editor) {
-        it("handles every command its manifest declares, in its editor module", async () => {
-          const editor = (await client.editor!()).default;
-          expect(editor.manifestId).toBe(manifest.id);
-          expect(Object.keys(editor.commands).sort()).toEqual(
-            (manifest.commands ?? []).map((command) => command.id).sort(),
-          );
-          for (const item of editor.toolbar) {
-            expect(Object.keys(editor.commands)).toContain(item.command);
-          }
-          const declaredOverlays = (manifest.overlays ?? []).map((overlay) => overlay.id);
-          for (const overlayId of Object.keys(editor.overlays)) {
-            expect(declaredOverlays).toContain(overlayId);
-          }
-          // Importing an editor module transforms its whole UI graph, which
-          // takes longer than vitest's 5 s default while the full suite runs.
-        }, 30_000);
-      }
-
       if (manifest.settings) {
         const settings = manifest.settings;
 
@@ -286,5 +266,30 @@ describe("every extension", () => {
         });
       }
     });
+  }
+
+  // Keep these in one suite so Vitest can overlap the editor graph imports.
+  for (const [index, manifest] of extensionManifests.entries()) {
+    const loadEditor = clientExtensions[index].editor;
+    if (!loadEditor) continue;
+
+    it.concurrent(
+      `${manifest.id} handles every command its manifest declares, in its editor module`,
+      async ({ expect }) => {
+        const editor = (await loadEditor()).default;
+        expect(editor.manifestId).toBe(manifest.id);
+        expect(Object.keys(editor.commands).sort()).toEqual(
+          (manifest.commands ?? []).map((command) => command.id).sort(),
+        );
+        for (const item of editor.toolbar) {
+          expect(Object.keys(editor.commands)).toContain(item.command);
+        }
+        const declaredOverlays = (manifest.overlays ?? []).map((overlay) => overlay.id);
+        for (const overlayId of Object.keys(editor.overlays)) {
+          expect(declaredOverlays).toContain(overlayId);
+        }
+      },
+      30_000, // Transforming the UI graph can exceed the 5 s default under load.
+    );
   }
 });

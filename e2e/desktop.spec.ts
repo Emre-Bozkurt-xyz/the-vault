@@ -1,6 +1,8 @@
 import type { Page } from "@playwright/test";
 
-import { expect, openDoc, test } from "./support/fixtures";
+import type { WorkspaceTab } from "../components/workspace/workspace-types";
+import { workspaceTabsCookie } from "../lib/workspace-layout";
+import { editorReady, expect, frames, openDoc, test } from "./support/fixtures";
 import {
   clearRecordedCalls,
   desktopUserAgent,
@@ -24,19 +26,26 @@ const switcherItems = (page: Page) => page.locator("[data-tab-switcher] [data-ta
 const selectedItem = (page: Page) =>
   page.locator("[data-tab-switcher] [data-tab-switcher-item][aria-selected='true']");
 
-async function visit(page: Page, ids: string[]) {
-  for (const id of ids) {
-    await page.goto(`/docs/${id}`, { waitUntil: "domcontentloaded" });
-    // The tab renders on the server, but the strip only persists it (cookie)
-    // once hydrated; leaving sooner would lose the tab.
-    await expect(page.locator(`[data-tab-strip] a[href="/docs/${id}"]`)).toBeVisible();
-    await expect
-      .poll(async () => {
-        const cookie = (await page.context().cookies()).find((c) => c.name === "vault.workspace.tabs.v1");
-        return decodeURIComponent(cookie?.value ?? "").includes(id);
-      })
-      .toBe(true);
-  }
+async function openWithTabs(page: Page, baseURL: string, docs: [id: string, title: string][]) {
+  const tabs: WorkspaceTab[] = docs.map(([id, title]) => {
+    const href = `/docs/${id}`;
+    return { id: href, href, title: `E2E ${title}`, type: "document" };
+  });
+  const context = page.context();
+  await context.addCookies([{
+    name: workspaceTabsCookie,
+    value: encodeURIComponent(JSON.stringify(tabs)),
+    url: new URL("/", baseURL).href,
+    sameSite: "Lax",
+  }]);
+  // The strip is oldest first, while the switcher reads newest first from localStorage.
+  await context.addInitScript(({ origin, hrefs }) => {
+    const key = "vault.workspace.recentTabs.v1";
+    if (location.origin === origin && localStorage.getItem(key) === null) {
+      localStorage.setItem(key, JSON.stringify(hrefs));
+    }
+  }, { origin: new URL(baseURL).origin, hrefs: tabs.map((tab) => tab.href).reverse() });
+  await openDoc(page, docs.at(-1)![0]);
 }
 
 test.describe("desktop shell", () => {
@@ -93,41 +102,51 @@ test.describe("desktop shell", () => {
   });
 
   test("resting on maximize asks for the snap layouts only once opted in", async ({ page, seedDoc }) => {
+    await page.clock.install();
     await openDoc(page, await seedDoc("snap", "# Snap\n"));
     const maximize = captionButtons(page).nth(1);
+    const box = (await maximize.boundingBox())!;
+    const x = box.x + box.width / 2;
+    const y = box.y + box.height / 2;
+    // Pointer actions can run while the page's animation frames are paused.
+    await page.clock.pauseAt(new Date(await page.evaluate(() => Date.now() + 1_000)));
     await clearRecordedCalls(page);
 
     // Off by default.
-    await maximize.hover();
-    await page.waitForTimeout(800);
+    await page.mouse.move(x, y);
+    await page.clock.fastForward(600);
     expect(await recordedCommands(page, "window_snap_layouts")).toHaveLength(0);
     await page.mouse.move(300, 300);
 
     await page.evaluate(() => window.localStorage.setItem("vault:desktop-snap-hover", "1"));
-    await maximize.hover();
-    await page.waitForTimeout(250);
+    await page.mouse.move(x, y);
+    await page.clock.fastForward(250);
     expect(await recordedCommands(page, "window_snap_layouts")).toHaveLength(0);
-    await page.waitForTimeout(500);
+    await page.clock.fastForward(350);
     expect(await recordedCommands(page, "window_snap_layouts")).toHaveLength(1);
 
     // Leaving early, or clicking, cancels it.
     await page.mouse.move(300, 300);
     await clearRecordedCalls(page);
-    await maximize.hover();
-    await page.waitForTimeout(200);
+    await page.mouse.move(x, y);
+    await page.clock.fastForward(200);
     await page.mouse.move(300, 300);
-    await page.waitForTimeout(700);
-    await maximize.hover();
-    await maximize.click();
-    await page.waitForTimeout(700);
+    await page.clock.fastForward(600);
+    expect(await recordedCommands(page, "window_snap_layouts")).toHaveLength(0);
+    await page.mouse.move(x, y);
+    await page.mouse.click(x, y);
+    await page.clock.fastForward(600);
     expect(await recordedCommands(page, "window_snap_layouts")).toHaveLength(0);
     expect(await recordedCommands(page, "window_toggle_maximize")).toHaveLength(1);
   });
 
-  test("tabs scroll inside their own container; the buttons stay put", async ({ page, seedDoc }) => {
-    const ids: string[] = [];
-    for (let n = 0; n < 9; n++) ids.push(await seedDoc(`overflow tab number ${n}`, `# ${n}\n`));
-    await visit(page, ids);
+  test("tabs scroll inside their own container; the buttons stay put", async ({ page, baseURL, seedDoc }) => {
+    const docs: [string, string][] = [];
+    for (let n = 0; n < 9; n++) {
+      const title = `overflow tab number ${n}`;
+      docs.push([await seedDoc(title, `# ${n}\n`), title]);
+    }
+    await openWithTabs(page, baseURL!, docs);
     await page.setViewportSize({ width: 900, height: 700 });
 
     const strip = page.locator("[data-tab-strip]");
@@ -140,11 +159,11 @@ test.describe("desktop shell", () => {
     expect((await strip.locator(".vault-tab-drag").boundingBox())!.width).toBeGreaterThanOrEqual(48);
   });
 
-  test("Ctrl+W, Ctrl+T, Ctrl+PageDown/PageUp and Ctrl+Shift+T drive the tabs", async ({ page, seedDoc }) => {
+  test("Ctrl+W, Ctrl+T, Ctrl+PageDown/PageUp and Ctrl+Shift+T drive the tabs", async ({ page, baseURL, seedDoc }) => {
     const a = await seedDoc("kbd A", "# A\n");
     const b = await seedDoc("kbd B", "# B\n");
     const c = await seedDoc("kbd C", "# C\n");
-    await visit(page, [a, b, c]);
+    await openWithTabs(page, baseURL!, [[a, "kbd A"], [b, "kbd B"], [c, "kbd C"]]);
     await expect(tabLink(page, "kbd A")).toBeVisible();
 
     // Next / previous in strip order wrap around (order A, B, C; C is active).
@@ -161,10 +180,12 @@ test.describe("desktop shell", () => {
     await expect(tabLink(page, "kbd B")).toHaveCount(0);
     await expect(tabCloseButtons(page)).toHaveCount(before - 1);
     await page.waitForURL(`**/docs/${a}`);
+    await editorReady(page);
 
     // Alt+W keeps working next to Ctrl+W.
     await page.keyboard.press("Alt+w");
     await expect(tabLink(page, "kbd A")).toHaveCount(0);
+    await page.waitForURL(`**/docs/${c}`);
 
     // Ctrl+Shift+T brings back the most recent one (A), then B.
     await page.keyboard.press("Control+Shift+t");
@@ -179,12 +200,12 @@ test.describe("desktop shell", () => {
     await page.waitForURL("**/workspace");
   });
 
-  test("a quick Ctrl+Tab flips between the two most recent tabs", async ({ page, seedDoc }) => {
+  test("a quick Ctrl+Tab flips between the two most recent tabs", async ({ page, baseURL, seedDoc }) => {
     const a = await seedDoc("mru A", "# A\n");
     const b = await seedDoc("mru B", "# B\n");
     const c = await seedDoc("mru C", "# C\n");
     // Visited A, B, C: most recent first that is C, B, A.
-    await visit(page, [a, b, c]);
+    await openWithTabs(page, baseURL!, [[a, "mru A"], [b, "mru B"], [c, "mru C"]]);
 
     await page.keyboard.press("Control+Tab");
     await page.waitForURL(`**/docs/${b}`);
@@ -200,11 +221,11 @@ test.describe("desktop shell", () => {
     await page.waitForURL(`**/docs/${a}`);
   });
 
-  test("holding Ctrl shows the switcher; Tab moves, releasing switches", async ({ page, seedDoc }) => {
+  test("holding Ctrl shows the switcher; Tab moves, releasing switches", async ({ page, baseURL, seedDoc }) => {
     const a = await seedDoc("hold A", "# A\n\nAlpha opening line\n");
     const b = await seedDoc("hold B", "# B\n\nBravo opening line\n");
     const c = await seedDoc("hold C", "# C\n\nCharlie opening line\n");
-    await visit(page, [a, b, c]);
+    await openWithTabs(page, baseURL!, [[a, "hold A"], [b, "hold B"], [c, "hold C"]]);
 
     await page.keyboard.down("Control");
     await page.keyboard.press("Tab");
@@ -235,10 +256,10 @@ test.describe("desktop shell", () => {
     await expect(switcher(page)).toHaveCount(0);
   });
 
-  test("Escape and the window losing focus cancel the switcher", async ({ page, seedDoc }) => {
+  test("Escape and the window losing focus cancel the switcher", async ({ page, baseURL, seedDoc }) => {
     const a = await seedDoc("cancel A", "# A\n");
     const b = await seedDoc("cancel B", "# B\n");
-    await visit(page, [a, b]);
+    await openWithTabs(page, baseURL!, [[a, "cancel A"], [b, "cancel B"]]);
 
     await page.keyboard.down("Control");
     await page.keyboard.press("Tab");
@@ -246,7 +267,7 @@ test.describe("desktop shell", () => {
     await page.keyboard.press("Escape");
     await expect(switcher(page)).toHaveCount(0);
     await page.keyboard.up("Control");
-    await page.waitForTimeout(400);
+    await frames(page, 2);
     expect(page.url()).toContain(`/docs/${b}`);
 
     await page.keyboard.down("Control");
@@ -255,15 +276,15 @@ test.describe("desktop shell", () => {
     await page.evaluate(() => window.dispatchEvent(new Event("blur")));
     await expect(switcher(page)).toHaveCount(0);
     await page.keyboard.up("Control");
-    await page.waitForTimeout(400);
+    await frames(page, 2);
     expect(page.url()).toContain(`/docs/${b}`);
   });
 
-  test("Ctrl+Shift+Tab held starts at the oldest tab; a click on a card switches", async ({ page, seedDoc }) => {
+  test("Ctrl+Shift+Tab held starts at the oldest tab; a click on a card switches", async ({ page, baseURL, seedDoc }) => {
     const a = await seedDoc("pick A", "# A\n");
     const b = await seedDoc("pick B", "# B\n");
     const c = await seedDoc("pick C", "# C\n");
-    await visit(page, [a, b, c]);
+    await openWithTabs(page, baseURL!, [[a, "pick A"], [b, "pick B"], [c, "pick C"]]);
 
     await page.keyboard.down("Control");
     await page.keyboard.press("Shift+Tab");
@@ -278,15 +299,15 @@ test.describe("desktop shell", () => {
     await page.waitForURL(`**/docs/${b}`);
     await expect(switcher(page)).toHaveCount(0);
     await page.keyboard.up("Control");
-    await page.waitForTimeout(300);
+    await frames(page, 2);
     expect(page.url()).toContain(`/docs/${b}`);
   });
 
-  test("closing a tab drops it from the recent order", async ({ page, seedDoc }) => {
+  test("closing a tab drops it from the recent order", async ({ page, baseURL, seedDoc }) => {
     const a = await seedDoc("forget A", "# A\n");
     const b = await seedDoc("forget B", "# B\n");
     const c = await seedDoc("forget C", "# C\n");
-    await visit(page, [a, b, c]);
+    await openWithTabs(page, baseURL!, [[a, "forget A"], [b, "forget B"], [c, "forget C"]]);
     // Close B from the strip while C stays active: the previous tab is now A.
     // Seeded titles carry the suite's "E2E " prefix.
     await page.locator("[data-tab-strip] [aria-label$='forget B'][aria-label^='Close']").click();
@@ -295,16 +316,20 @@ test.describe("desktop shell", () => {
     await page.waitForURL(`**/docs/${a}`);
   });
 
-  test("Ctrl+Shift+T skips a tab that was opened again by hand", async ({ page, seedDoc }) => {
+  test("Ctrl+Shift+T skips a tab that was opened again by hand", async ({ page, baseURL, seedDoc }) => {
     const a = await seedDoc("manual A", "# A\n");
     const b = await seedDoc("manual B", "# B\n");
-    await visit(page, [a, b]);
+    await openWithTabs(page, baseURL!, [[a, "manual A"], [b, "manual B"]]);
     await page.keyboard.press("Control+w"); // closes B, lands on A
     await page.waitForURL(`**/docs/${a}`);
-    await visit(page, [b]); // B is open again
+    await expect(tabLink(page, "manual B")).toHaveCount(0);
+    // A Files-panel link opens B again and keeps the closed-tab history in this page.
+    await page.locator(`aside a[href="/docs/${b}"]`).click();
+    await page.waitForURL(`**/docs/${b}`);
+    await expect(tabLink(page, "manual B")).toBeVisible();
     const count = await tabCloseButtons(page).count();
     await page.keyboard.press("Control+Shift+t");
-    await page.waitForTimeout(400);
+    await frames(page, 2);
     expect(await tabCloseButtons(page).count()).toBe(count);
   });
 
@@ -371,10 +396,10 @@ test.describe("desktop shell, signed out", () => {
 });
 
 test.describe("normal browser", () => {
-  test("has no caption buttons or fallback bar, and Alt+W still closes a tab", async ({ page, seedDoc }) => {
+  test("has no caption buttons or fallback bar, and Alt+W still closes a tab", async ({ page, baseURL, seedDoc }) => {
     const a = await seedDoc("web A", "# A\n");
     const b = await seedDoc("web B", "# B\n");
-    await visit(page, [a, b]);
+    await openWithTabs(page, baseURL!, [[a, "web A"], [b, "web B"]]);
     await expect(page.locator("[data-window-controls]").first()).toBeHidden();
     await expect(page.locator("[data-fallback-title-bar]")).toBeHidden();
     await expect(page.locator(".vault-tab-drag")).toBeHidden();
@@ -383,7 +408,7 @@ test.describe("normal browser", () => {
     const count = await tabCloseButtons(page).count();
     await page.keyboard.press("Control+Tab");
     await page.keyboard.press("Control+Shift+t");
-    await page.waitForTimeout(300);
+    await frames(page, 2);
     expect(await tabCloseButtons(page).count()).toBe(count);
 
     await page.keyboard.press("Alt+w");

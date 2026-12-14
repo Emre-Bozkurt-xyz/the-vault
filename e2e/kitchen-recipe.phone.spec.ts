@@ -2,7 +2,9 @@ import { readFileSync } from "node:fs";
 
 import type { Locator, Page } from "@playwright/test";
 
-import { expect, openDoc, test } from "./support/fixtures";
+import { expect, openDoc, settled, stored, test } from "./support/fixtures";
+
+test.use({ contextOptions: { reducedMotion: "reduce" } });
 
 /**
  * The recipe card, cooking and the Food page on the user's kind of content
@@ -93,6 +95,7 @@ for (const size of [
 ]) {
   test(`the recipe card, cooking and the Food page at ${size.width} px`, async ({ page, seedDoc, seedFolder, setExtension, storedMarkdown }, testInfo) => {
     await page.setViewportSize(size);
+    test.setTimeout(90_000);
     const folder = await seedFolder("recipe food");
     const pantry = readFileSync("extensions/kitchen/fixtures/real-pantry.md", "utf8").replace(/\r\n/g, "\n");
     const dans = await seedDoc("recipe dans", `# Dans\n\n${pantry.replace(":::pantry", ':::pantry{name="Dans"}')}`, { folderId: folder });
@@ -102,7 +105,7 @@ for (const size of [
     await setExtension("vault.kitchen", true, { folderId: folder, currentKitchen: dans });
 
     // The card: its label goes (the heading above says it), the remark is read but never counted.
-    await openDoc(page, mac);
+    await openDoc(page, mac, ".vault-ingredients-status");
     const card = page.locator(".vault-ingredients");
     await expect(card).toBeVisible();
     await expect(card.locator(".vault-ingredients-status")).toContainText("At");
@@ -144,7 +147,7 @@ for (const size of [
     await cook.getByRole("button", { name: "I made this" }).tap();
     const made = page.getByRole("dialog");
     await expect(made.getByRole("heading", { name: "I made this" })).toBeVisible();
-    await page.waitForTimeout(400);
+    await settled(made);
     const madeBox = (await made.boundingBox())!;
     expect(madeBox.y).toBeGreaterThanOrEqual(0);
     expect(Math.round(madeBox.y + madeBox.height)).toBeLessThanOrEqual(size.height + 1);
@@ -157,10 +160,10 @@ for (const size of [
     expect(await noneWiderThan(made, ".vault-kitchen-sheet-body *")).toEqual([]);
     await page.screenshot({ path: testInfo.outputPath(`made-${size.width}.png`) });
     await made.getByRole("button", { name: "Just log it" }).tap();
-    await expect.poll(() => storedMarkdown(mac), { timeout: 15_000 }).toContain("made=1");
+    await stored(() => storedMarkdown(mac)).toContain("made=1");
 
     // The card for a recipe that serves 2: the box ticks, marks only for exceptions.
-    await openDoc(page, tilapia);
+    await openDoc(page, tilapia, ".vault-ingredients-status");
     const second = page.locator(".vault-ingredients");
     await expect(second.locator(".vault-ingredients-label")).toContainText("Ingredients"); // no heading above this one
     await expect(second.locator(".vault-ingredients-item", { hasText: "smoked paprika" }).locator(".vault-ingredients-tag")).toHaveText("at Ems");

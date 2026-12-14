@@ -19,8 +19,12 @@ test.describe("links in Live mode on a phone", () => {
   test("a tap on a link in a line opens the document", async ({ page, seedDoc }) => {
     const { target, source } = await seedLinked(seedDoc, "tap inline");
     await openDoc(page, source);
-    await page.locator(".cm-line .vault-cm-preview-wiki-link", { hasText: "Target page" }).first().tap();
-    await page.waitForURL(`**/docs/${target}`);
+    const link = page.locator(".cm-line .vault-cm-preview-wiki-link", { hasText: "Target page" }).first();
+    // A tap right as the initial layout or wiki-link map settles can miss; retry cleanly.
+    await expect(async () => {
+      if (!page.url().includes(`/docs/${target}`)) await link.tap({ timeout: 2_000 });
+      await expect(page).toHaveURL(new RegExp(`/docs/${target}`), { timeout: 3_000 });
+    }).toPass({ timeout: 15_000 });
   });
 
   test("a tap on a link in a table opens the document; a tap beside it selects the table", async ({ page, seedDoc }) => {

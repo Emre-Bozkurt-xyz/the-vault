@@ -12,13 +12,31 @@ npm test           vitest unit tests (+ real-Postgres suites behind TEST_DATABAS
 npm run test:e2e   Playwright browser suite (e2e/), against the running local stack
 ```
 
+The unit suite (`vitest.config.ts`) splits tests into two projects: `isolated`
+(`pool: "forks"`, `isolate: true`, capped at 4 forks) for Postgres integration
+tests and any file that uses module/global mocks, fake timers, `process.env`/
+`process.chdir`, `globalThis`/`global`, or a custom `@vitest-environment`, and
+`shared` (`pool: "threads"`, `isolate: false`, capped at 6 threads) for pure
+unit tests.
+
 The browser suite (`playwright.config.ts`, `e2e/`, added 2026-11-30) needs
-`npm run dev`, `npm run collab` and the Postgres container, with dev login on
-(the default outside production). `e2e/support/global-setup.ts` signs in as
-the dev owner once (session in `e2e/.auth/`, gitignored); the `seedDoc`
-fixture writes documents titled "E2E …" straight into the local database and
-deletes them after each test. One worker; a `desktop` project (1440×900) and
-a `phone` project (`*.phone.spec.ts`, Pixel 7, touch). Specs: Live-mode links
+`npm run dev`, `npm run collab` and the Postgres container (and local SeaweedFS
+storage for media/asset specs). It runs `fullyParallel: true` across 4 workers
+by default (`E2E_WORKERS` overrides; `E2E_WARMUP=0` skips the route warm-up in
+`e2e/support/global-setup.ts`; `E2E_TRACE=1` opts into `retain-on-failure`
+traces while failure screenshots stay enabled). Rather than signing in as the
+dev owner, each worker inserts its own isolated `owner` and `collaborator`
+users (`e2e-<run>-…@e2e.vault.local`) and Auth.js database sessions directly
+into local Postgres (`e2e/support/users.ts`), guarded by a 2-key Postgres
+advisory lock so `globalSetup` sweeps crashed runs without touching active
+ones, and cleans up local storage objects for any worker user with assets
+(`e2e/support/storage.ts`). The `seedDoc` fixture writes documents titled
+"E2E …" straight into the local database and deletes them after each test.
+`openDoc` waits for the editor's `data-collab="synced"` readiness attribute
+instead of a fixed sleep, `gotoLive` waits for `/api/events` (which waits up to
+3 s for `liveEventsListening()` before opening SSE), and pure Live-editor tests
+share a worker-scoped `openLive(markdown)` page. A `desktop` project (1440×900)
+and a `phone` project (`*.phone.spec.ts`, Pixel 7, touch). Specs: Live-mode links
 (caret, Backspace/Delete, Shift-select; following them, 2026-12-07: a click
 opens a link in a line, heading, list, task, quote, table, callout, embed and
 HTML preview, web links and Ctrl/middle-click open a new tab, the caret stays
@@ -45,13 +63,14 @@ keys, Enter/End and Escape; an extension's item in the Insert menu). Not
 in CI: it needs the stack. The collab reconnect after token expiry is checked
 by hand (shorten `defaultTtlSeconds`, restart `npm run collab`).
 
-**Several agents, one dev stack (2026-12-11).** The suite signs in as the dev
-owner, and a dev login deletes that user's other sessions (`AGENTS.md` §5), so
-two Playwright runs against the same stack log each other out. Agents sharing
-one stack take turns through a lock file, `C:/Things/vault/.e2e-lock`
-(gitignored): create it before `npx playwright test` (wait while it exists),
-delete it after. A checkout with its own copy of the database (`DATABASE_URL`)
-and its own port (`E2E_BASE_URL`, `PORT`) needs no lock.
+**Several agents, one dev stack (updated 2026-12-13).** Because Playwright now
+mints per-worker database users and sessions instead of calling dev login,
+concurrent Playwright runs (and manual dev logins in a browser) no longer log
+each other out on the same database. Dev sign-in itself still deletes the dev
+user's other sessions (`AGENTS.md` §5), and running multiple heavy Playwright
+suites simultaneously against one `next dev` process can still saturate Next's
+single-process server, so keep one full run per dev server (or give extra
+agents their own port and database copy).
 
 Manual checks:
 
@@ -147,4 +166,5 @@ Manual checks:
 | Lists: task shorthand and shortcut, Tab with children, Live nesting, blocks in list items | `lib/markdown/lists.test.ts` (34): list item parsing, the `[] ` shorthand, task conversion, Backspace after a box, indent-unit detection, subtrees, Tab/Shift-Tab with children, renumbering (all-alike lists kept), multi-line selections, indenting a block for an item. `components/markdown/live-lists.test.ts` (18, real `EditorState` with the Markdown parser): the task shortcut (conversion, toggling with and without `:done` stamping, selections, code left alone), Backspace and Enter on tasks (ordered ones continue as tasks), Tab through the editor command (caret kept, code and paragraphs fall through), the Live layout per line (depth from the parser for 2-space, 4-space and tab indentation, content lines, quotes ignored), and inserting a fence or image in a list item. Playwright (desktop, local stack with collab): `e2e/lists.spec.ts` (6 tests) types `[] milk` into a task, Enter and Backspace on it, `1. [] ` and one undo back to what was typed; Mod-Enter converts and toggles; Tab/Shift-Tab with children and Tab on a first item; the left edge of every wrapped line of a long bullet, task, ordered and deep item matches its first line within 1px, levels are one step apart whatever the source indentation, and bullets cycle • ◦ •; an indented image and code block sit at the item's text in Live mode and stay in the `<li>` in Read mode; Mod-Alt-C in an item inserts an indented fence. `live-blocks`, `live-links` (desktop and phone) and `workspace` specs pass (58). An image in a list item is still selected (ring and toolbar) by a click. Screenshots at 1440 and 390 px compared by eye. Not covered: a real phone keyboard typing the shorthand (the composition path), Tab in a collaborative session with a second user, drop and paste of an image into a list item (same insertion path as the unit-tested one) | Passed | 2026-12-11 |
 | Kitchen second pass (`docs/33_KITCHEN_POLISH_PLAN.md`) | Unit: `ui/words.test.ts` (dates and words), `lib/item-ops.test.ts` (sheet edits, batches, groups; adding to stock: top-up, a line that gets the amount, why a line is kept apart; amounts in names; things that go off), `lib/shopping.test.ts` (the To buy section, `:got`, put away: where it lived, by kind, else the shelf with `known: false`, never left ticked; migration), `server.test.ts` (`shoppingList`, `addToShoppingList` with amounts, `adjustStock` buy/unbuy/add and its put-away message, `shopTick` refusing a reader, `editPantry` put away, `dismissUndated`, `foodPageStatus`/`setUpFoodPage`: creating the hub when the folder has none, adding under existing text, nothing without a food folder), `cook.test.ts` (pluralised amounts everywhere, a group line never offered), `model.test.ts` (kitchen fractions when scaling; a product word or a sauce is never the thing itself), `lib/extension-host/dock.test.ts`, and `components/markdown/live-objects.test.ts` (a block at a document's start is not selected by the untouched caret, and a block's own write never reveals it). Playwright: `e2e/kitchen.phone.spec.ts` (the real-pantry fixture; the dock and toast at the thumb in Live and Read; one dock for two pantries; the list, the dock, the item sheet and shopping; **the phone matrix**, 360 × 640 and 412 × 915 in Live and Read: nothing in the block wider than the block, no sideways scroll, the dock on screen, the toast on screen after an action and above the dock, every sheet (item, group, shopping, paste, triage) inside the screen with its footer; **a document that starts with a pantry or a card** keeps it rendered and unselected after a sheet closes, after an edit and its Undo, after the stepper, in Read mode), `e2e/kitchen-recipe.phone.spec.ts` (the card, cook mode, "I made this" and the Food page at 360 and 412 px, Live and Read, the setup offer creating the hub), `e2e/kitchen.spec.ts` (desktop). Reviewed by screenshots of every screen and state at 360 × 640, 412 × 915 and 1440 × 900, Live and Read, light and dark. Not verifiable without a phone: the dock and a sheet's text field with a real on-screen keyboard, the screen staying awake in cook mode, the timer alarm | Passed | 2026-12-11 |
 | Kitchen second pass merged with the overnight editor work (toolbar, lists, palette) | Whole Playwright suite, desktop and phone, on the merge after the two Kitchen fixes below: 182 passed, 1 skipped, 2 failed by timing (the `[[` tests, then fixed). Seven Kitchen phone tests had failed: an extension block's own edit drew the block afresh, so the toast's Undo did nothing (the React root is now kept by the block's DOM, `extensionBlockMounts` in `live-blocks.ts`), and the real-pantry fixture checked out with CRLF on Windows, which no pantry parses (`.gitattributes` keeps it LF; the specs normalise it too). The two `[[` completion tests were flaky (2 of 6 failed): CodeMirror ignores Enter for 75 ms after the list updates, so they wait 150 ms first (10 of 10 passed). tsc, lint (22), vitest (2,057) | Passed | 2026-12-11 |
+| Test suite speed pass (Vitest + Playwright) | Vitest (`vitest.config.ts` two-project `isolated`/`shared` split, `live-settle.ts` extraction, `contract.test.ts` concurrent module checks, right-sized Sharp canvases, `setImmediate` in `tree.test.ts`): 39 s baseline → 9.5–11.1 s Vitest duration (11.4–13.8 s wall), 2,092 passed / 165 skipped across normal and `--sequence.shuffle` runs. Playwright (`fullyParallel: true`, 4 workers, per-worker DB users/sessions in `e2e/support/users.ts`, `data-collab` readiness in `MarkdownEditor.tsx`, `liveEventsListening()` in `server/live-events.ts`, `openLive` reusable editor, fixed-sleep removal, opt-in `E2E_TRACE=1`): 24m 53s single-worker baseline → 4m 25s (202 passed, 1 skipped, 0 failed; `image-sizes.spec.ts` verified 12/12 on 6× repeat). `npx tsc --noEmit`, scoped `eslint` (0 new problems across 46 files), and `npm run build` all pass | Passed | 2026-12-13 |
 | **Gotcha: verify on `localhost`, not `127.0.0.1`** | Under Next 16 `next dev`, loading a page from `127.0.0.1:3000` returns server HTML but the client never hydrates — the HMR socket fails with `ERR_INVALID_HTTP_RESPONSE` and client components such as CodeMirror never mount, with no page error to explain it. The same page on `localhost:3000` mounts in under a second. Cookies must be set on `localhost` to match | Known | 2026-09-25 |

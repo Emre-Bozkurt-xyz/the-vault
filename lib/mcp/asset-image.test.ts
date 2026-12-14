@@ -1,4 +1,4 @@
-import { randomBytes } from "node:crypto";
+import { createHash } from "node:crypto";
 
 import sharp from "sharp";
 import { describe, expect, it } from "vitest";
@@ -12,9 +12,12 @@ import {
   renderImageForAgent,
 } from "@/lib/mcp/asset-image";
 
-/** Random pixels, which compress about as badly as an image can. */
+/** Repeatable noise that compresses about as badly as an image can. */
 function noise(width: number, height: number, channels: 3 | 4 = 3) {
-  return sharp(randomBytes(width * height * channels), { raw: { width, height, channels } });
+  const pixels = createHash("shake256", { outputLength: width * height * channels })
+    .update("agent image fixture")
+    .digest();
+  return sharp(pixels, { raw: { width, height, channels } });
 }
 
 function flat(width: number, height: number, background = "#336699") {
@@ -35,15 +38,15 @@ describe("clampAgentImageDimension", () => {
 
 describe("renderImageForAgent", () => {
   it("scales a photo to fit the longest side and reports both sizes", async () => {
-    const photo = await flat(4000, 3000).jpeg().toBuffer();
+    const photo = await flat(1600, 1200).jpeg().toBuffer();
     const result = await renderImageForAgent(photo);
 
     expect(result).toMatchObject({
       mimeType: "image/jpeg",
       width: AGENT_IMAGE_DEFAULT_DIMENSION,
       height: 1176,
-      originalWidth: 4000,
-      originalHeight: 3000,
+      originalWidth: 1600,
+      originalHeight: 1200,
       frames: 1,
     });
     expect(await decode(result.data).metadata()).toMatchObject({
@@ -62,21 +65,24 @@ describe("renderImageForAgent", () => {
   });
 
   it("keeps the base64 under the cap, lowering quality and then size", async () => {
-    const photo = await noise(2000, 2000).jpeg({ quality: 95 }).toBuffer();
+    // This noise needs a lower JPEG quality to fit the default cap at full size.
+    const side = 1152;
+    const photo = await noise(side, side).jpeg({ quality: 95 }).toBuffer();
     const result = await renderImageForAgent(photo);
     expect(result.data.length).toBeLessThanOrEqual(AGENT_IMAGE_MAX_BASE64_CHARS);
+    expect(result.width).toBe(side);
 
-    const tiny = await renderImageForAgent(photo, { maxBase64Chars: 40_000 });
-    expect(tiny.data.length).toBeLessThanOrEqual(40_000);
-    expect(tiny.width).toBeLessThan(result.width);
-    expect(tiny.originalWidth).toBe(2000);
+    const tiny = await renderImageForAgent(photo, { maxDimension: 256, maxBase64Chars: 4_000 });
+    expect(tiny.data.length).toBeLessThanOrEqual(4_000);
+    expect(tiny.width).toBeLessThan(256);
+    expect(tiny.originalWidth).toBe(side);
   });
 
   it("keeps a PNG lossless when it fits and makes it lossy when it does not", async () => {
     const screenshot = await flat(800, 600).png().toBuffer();
     expect((await renderImageForAgent(screenshot)).mimeType).toBe("image/png");
 
-    const heavy = await noise(1200, 1200).png().toBuffer();
+    const heavy = await noise(520, 520).png().toBuffer();
     const result = await renderImageForAgent(heavy);
     expect(result.mimeType).toBe("image/jpeg");
     expect(result.data.length).toBeLessThanOrEqual(AGENT_IMAGE_MAX_BASE64_CHARS);
@@ -92,7 +98,7 @@ describe("renderImageForAgent", () => {
     expect(fromWebp.mimeType).toBe("image/webp");
     expect((await decode(fromWebp.data).metadata()).hasAlpha).toBe(true);
 
-    const heavy = await noise(900, 900, 4).png().toBuffer();
+    const heavy = await noise(450, 450, 4).png().toBuffer();
     const fromPng = await renderImageForAgent(heavy);
     expect(fromPng.mimeType).toBe("image/webp");
     expect((await decode(fromPng.data).metadata()).hasAlpha).toBe(true);

@@ -2,7 +2,7 @@
 
 A snapshot of where the project is. Overwrite lines as they change; never
 append history here (history is `git log`). Keep it under 120 lines.
-Last updated: 2026-12-11.
+Last updated: 2026-12-13.
 
 ## What exists
 
@@ -107,8 +107,8 @@ Open items only, one line each; older write-ups: `docs/archive/known-issues-befo
   private asset images do not load for cross-origin viewers, and calendar
   state and sticker overlays are omitted (deliberate).
 - Calc: a drag selection across an inline `:calc[…]` reveals its source mid-drag.
-- Dev sign-in deletes the dev user's other sessions: one e2e suite at a time
-  per database (parallel agents: a database copy each, `AGENTS.md` §5).
+- Dev sign-in deletes the dev user's other sessions (affects manual dev logins;
+  Playwright now uses per-worker DB users, `docs/reference/testing.md`).
 - HTML paste: a block pasted inside a list item or quote loses the indent or
   `> ` prefix; adjacent lists merge; footnotes and image sizes are not kept.
 - Code highlighting's 128 KiB budget is per rendered segment, not per document.

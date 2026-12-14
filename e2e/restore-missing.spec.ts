@@ -1,12 +1,10 @@
 import { randomUUID } from "node:crypto";
-import { readFileSync } from "node:fs";
 
-import { DeleteObjectCommand, ListObjectsV2Command, S3Client } from "@aws-sdk/client-s3";
 import type { Page } from "@playwright/test";
-import postgres from "postgres";
 import sharp from "sharp";
 
-import { expect, test } from "./support/fixtures";
+import { expect, sql, test as base } from "./support/fixtures";
+import { deleteKeys, listKeys, localBucket } from "./support/storage";
 
 /**
  * "Restore missing files" end to end, against the running dev stack and the
@@ -16,59 +14,40 @@ import { expect, test } from "./support/fixtures";
  * banner and check the bytes, the thumbnail and a document embed come back.
  * Refuses to run against anything but a localhost bucket.
  *
+ * The files belong to the worker's user, and each test removes its own when
+ * it ends: the banner and the dialog count every missing file the user has.
+ *
  * Screenshots go to E2E_SCREENSHOT_DIR when set.
  */
 
-function readEnv() {
-  const file = readFileSync(".env.local", "utf8");
-  const env: Record<string, string> = {};
-  for (const line of file.split(/\r?\n/)) {
-    const match = /^([A-Z0-9_]+)=(.*)$/.exec(line);
-    if (match) env[match[1]] = match[2].trim().replace(/^"|"$/g, "");
-  }
-  return { ...env, ...process.env } as Record<string, string | undefined>;
-}
-
-const env = readEnv();
-const endpoint = env.R2_ENDPOINT ?? "";
-const bucketName = env.R2_BUCKET ?? "";
-const localBucket = (() => {
-  try {
-    return ["localhost", "127.0.0.1", "::1"].includes(new URL(endpoint).hostname) && bucketName !== "";
-  } catch {
-    return false;
-  }
-})();
-
-const s3 = localBucket
-  ? new S3Client({
-      region: "auto",
-      endpoint,
-      forcePathStyle: true,
-      credentials: { accessKeyId: env.R2_ACCESS_KEY_ID ?? "", secretAccessKey: env.R2_SECRET_ACCESS_KEY ?? "" },
-    })
-  : null;
-const sql = postgres(env.DATABASE_URL ?? "postgres://vault:vault@localhost:5432/vault", { max: 1, onnotice: () => {} });
-
-async function listKeys(prefix: string) {
-  const keys: string[] = [];
-  let token: string | undefined;
-  do {
-    const page = await s3!.send(new ListObjectsV2Command({ Bucket: bucketName, Prefix: prefix, ContinuationToken: token }));
-    for (const object of page.Contents ?? []) if (object.Key) keys.push(object.Key);
-    token = page.IsTruncated ? page.NextContinuationToken : undefined;
-  } while (token);
-  return keys;
-}
-
 /** The incident, for one asset: its original and renditions vanish from the bucket. */
 async function deleteStoredObjects(asset: { id: string; ownerId: string; storageKey: string }) {
-  const keys = [asset.storageKey, ...(await listKeys(`users/${asset.ownerId}/renditions/${asset.id}/`))];
-  for (const key of keys) await s3!.send(new DeleteObjectCommand({ Bucket: bucketName, Key: key }));
+  await deleteKeys([asset.storageKey, ...(await listKeys(`users/${asset.ownerId}/renditions/${asset.id}/`))]);
 }
 
 type Upload = { name: string; mimeType: string; buffer: Buffer };
 type Created = { id: string; ownerId: string; storageKey: string; upload: Upload };
+
+const test = base.extend<{
+  /** The assets this test uploaded; push to it, and they are deleted afterwards. */
+  created: Created[];
+}>({
+  created: async ({ page }, provide) => {
+    const created: Created[] = [];
+    await provide(created);
+    for (const asset of created) {
+      // Through the app: Bin, then delete forever (objects, renditions, quota).
+      await page.request.delete(`/api/assets/${asset.id}`).catch(() => undefined);
+      await page.request.delete(`/api/assets/${asset.id}?permanent=1`).catch(() => undefined);
+      // Anything left in the local bucket (a late rendition), then the row.
+      await deleteKeys([
+        ...(await listKeys(asset.storageKey)),
+        ...(await listKeys(`users/${asset.ownerId}/renditions/${asset.id}/`)),
+      ]);
+      await sql`delete from assets where id = ${asset.id}`;
+    }
+  },
+});
 
 async function uploadThroughApp(page: Page, upload: Upload): Promise<Created> {
   const response = await page.request.post("/api/assets", { multipart: { file: upload } });
@@ -83,6 +62,7 @@ async function waitForRenditions(id: string) {
   await expect
     .poll(async () => (await sql<{ s: string }[]>`select rendition_status as s from assets where id = ${id}`)[0]?.s, {
       timeout: 60_000,
+      intervals: [100, 100, 200, 250],
     })
     .toBe("ready");
 }
@@ -110,30 +90,10 @@ async function shot(page: Page, name: string) {
 test.describe("restore missing files", () => {
   test.skip(!localBucket, "Needs a localhost bucket in .env.local (never production).");
 
-  const created: Created[] = [];
+  // Uploads of up to 34 MB, renditions and a restore of them.
+  test.describe.configure({ timeout: 180_000 });
 
-  test.afterAll(async ({ browser }) => {
-    // Through the app: Bin, then delete forever (objects, renditions, quota).
-    const context = await browser.newContext({
-      storageState: "e2e/.auth/owner.json",
-      baseURL: process.env.E2E_BASE_URL ?? "http://localhost:3000",
-    });
-    for (const asset of created) {
-      await context.request.delete(`/api/assets/${asset.id}`).catch(() => undefined);
-      await context.request.delete(`/api/assets/${asset.id}?permanent=1`).catch(() => undefined);
-      // Anything left in the local bucket (a late rendition), then the row.
-      const leftovers = [
-        ...(await listKeys(asset.storageKey)),
-        ...(await listKeys(`users/${asset.ownerId}/renditions/${asset.id}/`)),
-      ];
-      for (const key of leftovers) await s3!.send(new DeleteObjectCommand({ Bucket: bucketName, Key: key }));
-      await sql`delete from assets where id = ${asset.id}`;
-    }
-    await context.close();
-    await sql.end();
-  });
-
-  test("puts deleted files back under their records from the library", async ({ page, seedDoc }) => {
+  test("puts deleted files back under their records from the library", async ({ page, seedDoc, created }) => {
     const tag = randomUUID().slice(0, 8);
     const image: Upload = {
       name: `e2e-restore-${tag}.png`,
@@ -169,7 +129,7 @@ test.describe("restore missing files", () => {
 
     await page.goto("/assets", { waitUntil: "domcontentloaded" });
     const banner = page.getByTestId("missing-files-banner");
-    await expect(banner).toBeVisible();
+    await expect(banner).toBeVisible({ timeout: 30_000 });
     await expect(banner).toContainText(/missing (its|their) contents\. Restore them from your copies\./);
     // Broken tiles say so instead of showing an empty box.
     await expect(page.locator(`[data-asset-id="${thirdAsset.id}"]`).first()).toContainText("File missing");
@@ -239,7 +199,7 @@ test.describe("restore missing files", () => {
     await expect.poll(() => embedded.evaluate((img: HTMLImageElement) => img.complete && img.naturalWidth), { timeout: 60_000 }).toBeGreaterThan(0);
   });
 
-  test("a restore that fails verification removes only what it wrote", async ({ page }) => {
+  test("a restore that fails verification removes only what it wrote", async ({ page, created }) => {
     const tag = randomUUID().slice(0, 8);
     const original: Upload = {
       name: `e2e-restore-check-${tag}.png`,
@@ -307,7 +267,7 @@ test.describe("restore missing files", () => {
     expect(Buffer.from(await content.body()).equals(original.buffer)).toBe(true);
   });
 
-  test("a large video restores in several parts", async ({ page }) => {
+  test("a large video restores in several parts", async ({ page, created }) => {
     const tag = randomUUID().slice(0, 8);
     // ~34 MB: over the direct-upload threshold, three 16 MiB parts.
     const body = Buffer.alloc(34 * 1024 * 1024 + 12_345, 0x11);

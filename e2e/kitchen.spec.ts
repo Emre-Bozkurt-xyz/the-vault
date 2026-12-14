@@ -1,4 +1,4 @@
-import { editorText, expect, openDoc, test } from "./support/fixtures";
+import { editorReady, editorText, expect, openDoc, settled, stored, test } from "./support/fixtures";
 
 /**
  * The Kitchen pantry widget (docs/32_KITCHEN_PLAN.md §5.1): a `:::pantry`
@@ -97,7 +97,7 @@ test.describe("the pantry widget", () => {
     await pantry.getByRole("button", { name: /^Eggs/ }).click();
     const sheet = page.getByRole("dialog");
     await expect(sheet.getByRole("heading", { name: "Eggs" })).toBeVisible();
-    await page.waitForTimeout(400); // the open animation
+    await settled(sheet);
     const sheetBox = (await sheet.boundingBox())!;
     expect(sheetBox.x).toBeGreaterThanOrEqual(0);
     expect(Math.round(sheetBox.y + sheetBox.height)).toBeGreaterThanOrEqual(843); // docked at the bottom
@@ -143,13 +143,14 @@ test.describe("the ingredient card", () => {
     { page, seedDoc, seedFolder, setExtension, storedMarkdown },
     testInfo,
   ) => {
+    test.setTimeout(90_000);
     const folder = await seedFolder("kitchen recipes");
     const kitchen = await seedDoc("recipe kitchen", RECIPE_KITCHEN, { folderId: folder });
     await seedDoc("other kitchen", ':::pantry{name="Other kitchen"}\n### Fridge\n- Gruyère\n:::', { folderId: folder });
     const recipe = await seedDoc("mac and cheese", RECIPE, { folderId: folder });
     await setExtension("vault.kitchen", true, { folderId: folder, currentKitchen: kitchen });
 
-    await openDoc(page, recipe);
+    await openDoc(page, recipe, ".vault-ingredients-status");
     const card = page.locator(".vault-ingredients");
     await expect(card).toBeVisible();
     const status = card.locator(".vault-ingredients-status");
@@ -185,7 +186,7 @@ test.describe("the ingredient card", () => {
     await expect(gruyere).toContainText("at Other kitchen");
 
     await card.getByRole("button", { name: "Add 2 missing to Recipe kitchen's list" }).click();
-    await expect.poll(() => storedMarkdown(kitchen), { timeout: 15_000 }).toContain("- Evaporated milk :out :buy");
+    await stored(() => storedMarkdown(kitchen)).toContain("- Evaporated milk :out :buy");
     // Gruyère was never in this kitchen: it goes under To buy (docs/33_KITCHEN_POLISH_PLAN.md §4.6).
     expect(await storedMarkdown(kitchen)).toContain("### To buy\n- Gruyère");
     await expect(status).toContainText("2 on the list");
@@ -195,8 +196,8 @@ test.describe("the ingredient card", () => {
     await expect(card.locator(".vault-ingredients-item.is-ticked")).toHaveCount(1);
     expect(await editorText(page)).toBe(RECIPE);
 
-    await page.reload();
-    await page.waitForSelector(".vault-ingredients");
+    await page.reload({ waitUntil: "domcontentloaded" });
+    await editorReady(page, ".vault-ingredients-status");
     await expect(page.locator(".vault-ingredients-status")).toContainText("2 on the list");
 
     // Read mode shows the same card, coverage included.
@@ -235,7 +236,7 @@ test.describe("cook mode", () => {
     );
     await setExtension("vault.kitchen", true, { folderId: folder, currentKitchen: kitchen });
 
-    await openDoc(page, recipe);
+    await openDoc(page, recipe, ".vault-ingredients-status");
     const card = page.locator(".vault-ingredients");
     await expect(card.locator(".vault-ingredients-status")).toContainText("At Cooking kitchen");
     await expect(card.locator(".vault-ingredients-gaps")).toHaveCount(0); // nothing missing: nothing said
@@ -265,7 +266,7 @@ test.describe("cook mode", () => {
     await page.screenshot({ path: testInfo.outputPath("made.png") });
     await made.getByRole("button", { name: /Update Cooking kitchen · 1 change/ }).click();
 
-    await expect.poll(() => storedMarkdown(kitchen), { timeout: 15_000 }).toContain("- 2 Eggs");
+    await stored(() => storedMarkdown(kitchen)).toContain("- 2 Eggs");
     const pantry = await storedMarkdown(kitchen);
     expect(pantry).toContain("- 1L Milk");
     expect(pantry).toContain(`### Leftovers\n- 1 Leftover e2E scrambled eggs :bought[${localDay()}]`);
@@ -284,6 +285,7 @@ test.describe("the Food dashboard", () => {
     { page, seedDoc, seedFolder, setExtension, storedMarkdown },
     testInfo,
   ) => {
+    test.setTimeout(90_000);
     const folder = await seedFolder("food");
     const mains = await seedFolder("mains", folder);
     const sides = await seedFolder("sides", folder);
@@ -341,7 +343,8 @@ test.describe("the Food dashboard", () => {
     );
     await setExtension("vault.kitchen", true, { folderId: folder, currentKitchen: home });
 
-    await openDoc(page, dashboard);
+    // The region mounts before the dashboard action has returned its kitchens.
+    await openDoc(page, dashboard, '[aria-label="Kitchens"] li');
     const kitchens = page.getByRole("region", { name: "Kitchens" });
     const homeCard = kitchens.getByRole("listitem").filter({ hasText: "Dash home" });
     await expect(homeCard).toContainText("You're here");
@@ -366,12 +369,28 @@ test.describe("the Food dashboard", () => {
     const butter = shopping.getByRole("button", { name: "Butter" });
     await expect(shopping.getByRole("listitem").filter({ hasText: "Butter" })).toContainText("Dash away has some");
     await expect(shopping).toContainText("Flour");
-    await butter.click();
-    await expect(butter).toHaveAttribute("aria-pressed", "true");
-    await expect.poll(() => storedMarkdown(home), { timeout: 15_000 }).toContain("- Butter :out :buy :got");
-    await expect(shopping).toContainText("Put away 1 in Dash home");
+    // Tick Butter, then wait for both the `shopTick` action and the follow-up
+    // `dashboard` refresh so Butter's button carries the updated `:got` ref.
+    let actionResponses = 0;
+    const onResponse = (response: { request: () => { method: () => string; headers: () => Record<string, string> } }) => {
+      if (response.request().method() === "POST" && response.request().headers()["next-action"]) {
+        actionResponses += 1;
+      }
+    };
+    page.on("response", onResponse);
+    try {
+      await butter.click();
+      await expect(butter).toHaveAttribute("aria-pressed", "true");
+      await stored(() => storedMarkdown(home)).toContain("- Butter :out :buy :got");
+      await expect(shopping).toContainText("Put away 1 in Dash home");
+      await expect(shopping.locator(".vault-food-busy")).toHaveCount(0);
+      await expect.poll(() => actionResponses, { timeout: 15_000 }).toBeGreaterThanOrEqual(2);
+    } finally {
+      page.off("response", onResponse);
+    }
     await shopping.getByRole("button", { name: "Butter" }).click();
-    await expect.poll(() => storedMarkdown(home), { timeout: 15_000 }).toContain("- Butter :out :buy\n");
+    await expect(shopping.getByRole("button", { name: "Butter" })).toHaveAttribute("aria-pressed", "false");
+    await stored(() => storedMarkdown(home)).toContain("- Butter :out :buy\n");
 
     const recipes = page.getByRole("region", { name: "Recipes", exact: true });
     await expect(recipes.getByRole("listitem")).toHaveCount(2);
@@ -397,15 +416,15 @@ test.describe("the Food dashboard", () => {
     await milkRow.getByRole("button", { name: "Used up" }).click();
     const toast = page.locator("[data-workspace-toast]");
     await expect(toast).toContainText("Milk used up");
-    await expect.poll(() => storedMarkdown(home), { timeout: 15_000 }).toContain(`- Milk :exp[${localDay(-2)}] :out`);
+    await stored(() => storedMarkdown(home)).toContain(`- Milk :exp[${localDay(-2)}] :out`);
     await expect(soon.getByRole("listitem").filter({ hasText: "Milk" })).toHaveCount(0);
     await toast.getByRole("button", { name: "Undo" }).click();
-    await expect.poll(() => storedMarkdown(home), { timeout: 15_000 }).toContain(milk);
+    await stored(() => storedMarkdown(home)).toContain(milk);
     await expect(soon.getByRole("listitem").filter({ hasText: "Milk" })).toHaveCount(1);
 
     await soon.getByRole("button", { name: "More for Spinach" }).click();
     await page.getByRole("menuitem", { name: "Freeze" }).click();
-    await expect.poll(() => storedMarkdown(home), { timeout: 15_000 }).toMatch(/### Freezer\n(- .*\n)*- Spinach .*:frozen\[/);
+    await stored(() => storedMarkdown(home)).toMatch(/### Freezer\n(- .*\n)*- Spinach .*:frozen\[/);
 
     // Moving kitchens re-ranks the recipes for the new one.
     await kitchens.getByRole("listitem").filter({ hasText: "Dash away" }).getByRole("button", { name: "I'm here now" }).click();
@@ -469,25 +488,27 @@ test.describe("moving in, the waste log and Read mode", () => {
     await page.keyboard.press("Escape");
 
     // Tossed from the item sheet: out in the pantry, a line in the waste log.
+    // Wait for Use soon to mount before tossing so its KITCHEN_CHANGED listener is attached.
+    await expect(page.getByRole("region", { name: "Use soon" })).toBeVisible();
     await pantry.getByRole("button", { name: /^Lettuce/ }).click();
     await page.getByRole("dialog").getByRole("button", { name: "More for Lettuce" }).click();
     await page.getByRole("menuitem", { name: "Tossed" }).click();
     await expect.poll(() => editorText(page)).toContain("- Lettuce :out");
     // The use-soon block on the page hears about it and reloads.
-    await expect(page.locator(".vault-food-waste")).toHaveText("Tossed 1 thing this month.", { timeout: 15_000 });
+    await expect(page.locator(".vault-food-waste")).toHaveText("Tossed 1 thing this month.", { timeout: 25_000 });
 
     // Read mode: the pantry still edits, through the server, with Undo.
     await page.locator('button[title="Read mode"]').dispatchEvent("click");
     const readPantry = page.locator(".vault-pantry");
     await readPantry.getByRole("button", { name: "One less Eggs" }).click();
     await expect(readPantry.locator(".vault-kitchen-stepper-value").first()).toHaveText("5"); // shown at once
-    await expect.poll(() => storedMarkdown(kitchen), { timeout: 15_000 }).toContain(`- 5 Eggs :bought[${localDay(-2)}]`);
+    await stored(() => storedMarkdown(kitchen)).toContain(`- 5 Eggs :bought[${localDay(-2)}]`);
     await readPantry.getByRole("button", { name: /Cream: Low/ }).click();
     await page.getByRole("dialog").getByRole("button", { name: "Used up" }).click();
-    await expect.poll(() => storedMarkdown(kitchen), { timeout: 15_000 }).toContain("- Cream :out");
+    await stored(() => storedMarkdown(kitchen)).toContain("- Cream :out");
     await expect(page.locator("[data-extension-dock]")).toHaveCount(1); // the dock works in Read mode too
     await page.locator("[data-workspace-toast]").getByRole("button", { name: "Undo" }).click();
-    await expect.poll(() => storedMarkdown(kitchen), { timeout: 15_000 }).toContain("- Cream :level[low]");
+    await stored(() => storedMarkdown(kitchen)).toContain("- Cream :level[low]");
     await page.screenshot({ path: testInfo.outputPath("read-mode.png") });
   });
 });

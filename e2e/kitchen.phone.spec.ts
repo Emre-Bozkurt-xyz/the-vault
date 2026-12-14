@@ -1,6 +1,8 @@
 import { readFileSync } from "node:fs";
 
-import { editorText, expect, openDoc, test } from "./support/fixtures";
+import { editorReady, editorText, expect, openDoc, settled, stored, test } from "./support/fixtures";
+
+test.use({ contextOptions: { reducedMotion: "reduce" } });
 
 /**
  * Kitchen on a phone (touch, 412 px), where it is used most: the pantry and
@@ -56,7 +58,7 @@ test.describe("Kitchen on a phone", () => {
     await pantry.getByRole("button", { name: /^Pasta/ }).tap();
     const sheet = page.getByRole("dialog");
     await expect(sheet.getByRole("heading", { name: "Pasta" })).toBeVisible();
-    await page.waitForTimeout(400); // the open animation
+    await settled(sheet);
     const sheetBox = (await sheet.boundingBox())!;
     expect(Math.round(sheetBox.y + sheetBox.height)).toBeGreaterThanOrEqual(page.viewportSize()!.height - 1);
     await page.screenshot({ path: testInfo.outputPath("pantry-sheet.png") });
@@ -75,7 +77,7 @@ test.describe("Kitchen on a phone", () => {
     await paste.getByRole("button", { name: "Add 2 items" }).tap();
     await expect.poll(() => editorText(page)).toContain(`- 2 Lemons :bought[${localDay()}]`);
     // Saved before leaving the page, so the next one loads cleanly.
-    await expect.poll(() => storedMarkdown(kitchen), { timeout: 15_000 }).toContain("- 2 Lemons");
+    await stored(() => storedMarkdown(kitchen)).toContain("- 2 Lemons");
 
     // The dashboard: kitchens, use soon with its buttons, a two-column gallery.
     await openDoc(page, food);
@@ -212,7 +214,6 @@ ${markdown}`, { folderId: folder });
     const field = dock.getByPlaceholder("Add or find…");
     await field.fill("Zucchini");
     await expect(dock.locator(".vault-pantry-preview")).toContainText("Zucchini");
-    await page.waitForTimeout(300);
     expect(await editorText(page)).toBe(before);
     await field.press("Enter");
     await expect.poll(() => editorText(page)).toContain("- Zucchini");
@@ -234,7 +235,7 @@ ${markdown}`, { folderId: folder });
     const sheetFits = async (primary: RegExp | string, shot: string) => {
       const sheet = page.getByRole("dialog");
       await expect(sheet).toBeVisible();
-      await page.waitForTimeout(400); // the open animation
+      await settled(sheet);
       const box = (await sheet.boundingBox())!;
       expect(box.y).toBeGreaterThanOrEqual(-1);
       expect(box.y + box.height).toBeLessThanOrEqual(viewport.height + 1);
@@ -270,11 +271,11 @@ ${markdown}`, { folderId: folder });
     await readMustard.evaluate((el) => el.scrollIntoView({ block: "center" }));
     await readMustard.getByRole("button", { name: /^Mustard/ }).tap();
     await page.getByRole("dialog").getByRole("button", { name: "Used up" }).tap();
-    await expect.poll(() => storedMarkdown(kitchen), { timeout: 15_000 }).toContain("- Mustard :out");
+    await stored(() => storedMarkdown(kitchen)).toContain("- Mustard :out");
     await toastShows("Mustard used up");
     await page.screenshot({ path: testInfo.outputPath("toast-read.png") });
     await toast.getByRole("button", { name: "Undo" }).tap();
-    await expect.poll(() => storedMarkdown(kitchen), { timeout: 15_000 }).toMatch(/- Mustard\n/);
+    await stored(() => storedMarkdown(kitchen)).toMatch(/- Mustard\n/);
   });
 
   /**
@@ -288,20 +289,21 @@ ${markdown}`, { folderId: folder });
     { width: 360, height: 640 },
     { width: 412, height: 915 },
   ]) {
-    for (const mode of ["Live", "Read"] as const) {
-      test(`the phone matrix at ${size.width} × ${size.height} in ${mode} mode`, async ({ page, seedDoc, seedFolder, setExtension }, testInfo) => {
-        await page.setViewportSize(size);
-        const folder = await seedFolder(`phone matrix ${size.width} ${mode}`);
-        const markdown = readFileSync("extensions/kitchen/fixtures/real-pantry.md", "utf8").replace(/\r\n/g, "\n");
-        const kitchen = await seedDoc(`phone matrix ${size.width} ${mode}`, `# Matrix\n\n${markdown}`, { folderId: folder });
-        await setExtension("vault.kitchen", true, { folderId: folder, currentKitchen: kitchen });
-        await openDoc(page, kitchen);
-        const pantry = page.locator(".vault-pantry");
-        const dock = page.locator("[data-extension-dock]");
-        const toast = page.locator("[data-workspace-toast]");
-        await expect(pantry.locator(".vault-pantry-row").first()).toBeVisible();
+    test(`the phone matrix at ${size.width} × ${size.height} in Live and Read`, async ({ page, seedDoc, seedFolder, setExtension }, testInfo) => {
+      await page.setViewportSize(size);
+      const folder = await seedFolder(`phone matrix ${size.width}`);
+      const markdown = readFileSync("extensions/kitchen/fixtures/real-pantry.md", "utf8").replace(/\r\n/g, "\n");
+      const kitchen = await seedDoc(`phone matrix ${size.width}`, `# Matrix\n\n${markdown}`, { folderId: folder });
+      await setExtension("vault.kitchen", true, { folderId: folder, currentKitchen: kitchen });
+      await openDoc(page, kitchen);
+      const pantry = page.locator(".vault-pantry");
+      const dock = page.locator("[data-extension-dock]");
+      const toast = page.locator("[data-workspace-toast]");
+      await expect(pantry.locator(".vault-pantry-row").first()).toBeVisible();
+      for (const mode of ["Live", "Read"] as const) {
         if (mode === "Read") {
           await page.locator('button[title="Read mode"]').dispatchEvent("click");
+          await expect(page.locator(".cm-content")).toHaveCount(0);
           await expect(pantry.locator(".vault-pantry-row").first()).toBeVisible();
         }
         const navTop = (await page.getByRole("navigation", { name: "Workspace actions" }).boundingBox())!.y;
@@ -347,7 +349,7 @@ ${markdown}`, { folderId: folder });
         const sheet = page.getByRole("dialog");
         const sheetFits = async (shot: string) => {
           await expect(sheet).toBeVisible();
-          await page.waitForTimeout(400); // the open animation
+          await settled(sheet);
           const box = (await sheet.boundingBox())!;
           expect(box.x).toBeGreaterThanOrEqual(-1);
           expect(box.y).toBeGreaterThanOrEqual(-1);
@@ -357,7 +359,7 @@ ${markdown}`, { folderId: folder });
           expect(foot).not.toBeNull();
           expect(foot!.y).toBeGreaterThanOrEqual(box.y);
           expect(foot!.y + foot!.height).toBeLessThanOrEqual(size.height + 1);
-          await page.screenshot({ path: testInfo.outputPath(shot) });
+          await page.screenshot({ path: testInfo.outputPath(`${mode}-${shot}`) });
           await sheet.getByRole("button", { name: "Close" }).tap();
           await expect(sheet).toHaveCount(0);
         };
@@ -378,8 +380,8 @@ ${markdown}`, { folderId: folder });
         await undated.evaluate((el) => el.scrollIntoView({ block: "center" }));
         await undated.tap();
         await sheetFits("sheet-triage.png");
-      });
-    }
+      }
+    });
   }
 
   test("a document that starts with a pantry or a card keeps it rendered after a sheet and an edit", async (
@@ -436,7 +438,7 @@ ${markdown}`, { folderId: folder });
     await page.locator('button[title="Read mode"]').dispatchEvent("click");
 
     // A recipe card first: ticking, scaling and "I made this" keep it rendered.
-    await expect.poll(() => storedMarkdown(kitchen), { timeout: 15_000 }).toContain("- 5 Eggs");
+    await stored(() => storedMarkdown(kitchen)).toContain("- 5 Eggs");
     await openDoc(page, recipe);
     const card = page.locator(".vault-ingredients");
     await expect(card).toBeVisible();
@@ -470,7 +472,8 @@ ${markdown}`, { folderId: folder });
     await expect(dock).toHaveCount(1);
     await expect(dock).toHaveAttribute("aria-label", "Add to Upstairs");
     await pantries.nth(1).evaluate((el) => el.scrollIntoView({ block: "start" }));
-    await expect(dock).toHaveAttribute("aria-label", "Add to Downstairs");
+    // The new dock can mount a frame before the old one unmounts (separate roots).
+    await expect(page.locator('[data-extension-dock][aria-label="Add to Downstairs"]')).toHaveCount(1);
     await expect(dock).toHaveCount(1);
 
     await openDoc(page, plain);
@@ -562,10 +565,19 @@ ${markdown}`, { folderId: folder });
 
       // "Not sure" puts the link away, and it stays away after a reload.
       await link.tap();
+      const saved = page.waitForResponse((response) => {
+        const request = response.request();
+        return (
+          request.method() === "POST" &&
+          !!request.headers()["next-action"] &&
+          !!request.postData()?.includes("vault.kitchen.dismissUndated")
+        );
+      });
       await page.getByRole("dialog").getByRole("button", { name: "Not sure" }).tap();
       await expect(link).toHaveCount(0);
-      await page.waitForTimeout(800); // the settings write
-      await page.reload();
+      expect((await saved).ok()).toBe(true);
+      await page.reload({ waitUntil: "domcontentloaded" });
+      await editorReady(page, ".vault-pantry");
       await expect(pantry.locator(".vault-pantry-row").first()).toBeVisible();
       await expect(pantry.getByRole("button", { name: /have no date|has no date/ })).toHaveCount(0);
 
@@ -639,7 +651,10 @@ ${markdown}`, { folderId: folder });
       await field.tap();
       await field.fill("milk, eggs, 2 lemons");
       await page.setViewportSize({ width: viewport.width, height: 430 });
-      await page.waitForTimeout(300);
+      await expect.poll(async () => {
+        const box = await panel.boundingBox();
+        return box ? box.y + box.height : Infinity;
+      }).toBeLessThanOrEqual(431);
       for (const box of [await field.boundingBox(), await panel.boundingBox()]) {
         expect(box).not.toBeNull();
         expect(box!.y).toBeGreaterThanOrEqual(0);
@@ -698,7 +713,7 @@ ${markdown}`, { folderId: folder });
         await target.evaluate((el) => el.scrollIntoView({ block: "center" }));
         await target.tap();
         await expect(sheet).toBeVisible();
-        await page.waitForTimeout(350);
+        await settled(sheet);
       };
       const close = async () => {
         await sheet.getByRole("button", { name: "Close" }).tap();
@@ -789,7 +804,7 @@ ${markdown}`, { folderId: folder });
       await sheet.getByRole("button", { name: /^Note/ }).tap();
       await sheet.getByRole("textbox", { name: "Note" }).fill("the big bag");
       await sheet.getByRole("textbox", { name: "Note" }).press("Enter");
-      await expect.poll(() => storedMarkdown(kitchen), { timeout: 15_000 }).toContain("- 900g Fusilli — the big bag");
+      await stored(() => storedMarkdown(kitchen)).toContain("- 900g Fusilli — the big bag");
       await page.screenshot({ path: testInfo.outputPath("item-read.png") });
     });
 
@@ -818,17 +833,18 @@ ${markdown}`, { folderId: folder });
       const text = await editorText(page);
       expect(text).toContain("### To buy\n- Ground beef (1 lb)\n- Ground beef (extra 1 lb for meat sauce)\n- Cucumber :got");
       expect(text).not.toContain("Cucumber :out :buy");
-      await expect.poll(() => storedMarkdown(kitchen), { timeout: 15_000 }).toContain("- Cucumber :got");
+      await stored(() => storedMarkdown(kitchen)).toContain("- Cucumber :got");
 
       // A tick survives a reload.
-      await page.reload();
+      await page.reload({ waitUntil: "domcontentloaded" });
+      await editorReady(page, ".vault-pantry");
       await expect(pantry.locator(".vault-pantry-row").first()).toBeVisible();
       await pantry.evaluate((el) => el.scrollIntoView({ block: "start" }));
       await dock.getByRole("button", { name: /Shopping list/ }).tap();
       await expect(sheet.getByRole("button", { name: "Cucumber", exact: true })).toHaveAttribute("aria-pressed", "true");
 
       // The list is full screen, with the add field pinned at the bottom and Put away above it.
-      await page.waitForTimeout(350);
+      await settled(sheet);
       const box = (await sheet.boundingBox())!;
       expect(box.height).toBeGreaterThanOrEqual(640 - 2);
       const add = sheet.getByPlaceholder(/Add to the list/);
@@ -862,14 +878,14 @@ ${markdown}`, { folderId: folder });
       expect(after).toMatch(/### Fridge\n(- .*\n)*- 2lb Chicken thighs :bought\[/);
       expect(after).not.toContain(":got");
       await expect(page.locator("[data-workspace-toast]")).toContainText("3 items put away · bought today");
-      await expect.poll(() => storedMarkdown(kitchen), { timeout: 15_000 }).toContain("- 2lb Chicken thighs :bought");
+      await stored(() => storedMarkdown(kitchen)).toContain("- 2lb Chicken thighs :bought");
 
       // The dashboard's :::shopping: the same list, tickable.
       await openDoc(page, food);
       const shopping = page.getByRole("region", { name: "Shopping" });
       await expect(shopping.getByRole("button", { name: "Pasta", exact: true })).toBeVisible();
       await shopping.getByRole("button", { name: "Pasta", exact: true }).tap();
-      await expect.poll(() => storedMarkdown(kitchen), { timeout: 15_000 }).toContain("- Pasta :got");
+      await stored(() => storedMarkdown(kitchen)).toContain("- Pasta :got");
       await expect(shopping).toContainText("Put away 1 in");
       const wide = await shopping.evaluate((root) => {
         const limit = root.getBoundingClientRect().right + 1;

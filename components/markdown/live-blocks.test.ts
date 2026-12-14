@@ -37,12 +37,14 @@ function parsed(state: EditorState) {
   return state.update({}).state;
 }
 
+const editorExtensions = [markdown(), liveBlockEditField, liveRevealField];
+
 function editor(doc: string, cursor = 0) {
   return parsed(
     EditorState.create({
       doc,
       selection: EditorSelection.cursor(cursor),
-      extensions: [markdown(), liveBlockEditField, liveRevealField],
+      extensions: editorExtensions,
     }),
   );
 }
@@ -277,9 +279,10 @@ describe("getMarkdownLiveBlocks", () => {
                   : { selection: EditorSelection.cursor(at) };
           const previous = state;
           state = apply(state, spec);
-          expectFresh(state);
+          const freshState = editor(state.doc.toString());
+          expect(getMarkdownLiveBlocks(state)).toEqual(getMarkdownLiveBlocks(freshState));
           expect([...getLiveBlockLineNumbers(state)]).toEqual([
-            ...getLiveBlockLineNumbers(editor(state.doc.toString())),
+            ...getLiveBlockLineNumbers(freshState),
           ]);
 
           // The inline Live pass reuses the container lines for moved blocks.

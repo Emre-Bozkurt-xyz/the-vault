@@ -1,6 +1,6 @@
 import type { Page } from "@playwright/test";
 
-import { editorText, expect, openDoc, setCaret, test } from "./support/fixtures";
+import { editorText, expect, openDoc, setCaret, stored, test } from "./support/fixtures";
 
 /**
  * Pasting rich text (2026-12-04): a clipboard with `text/html` inserts the
@@ -44,7 +44,7 @@ test("pasting HTML into Live mode inserts Markdown", async ({ page, seedDoc, sto
   ].join("\n");
   await expect.poll(() => editorText(page)).toBe(`# Paste\n\nIntro line.\n\n${expected}`);
   // It reaches the collaborative document (and so the stored Markdown).
-  await expect.poll(() => storedMarkdown(id), { timeout: 20_000 }).toContain(expected);
+  await stored(() => storedMarkdown(id)).toContain(expected);
   // One undo step removes the whole paste.
   await page.keyboard.press("Control+z");
   await expect.poll(() => editorText(page)).toBe("# Paste\n\nIntro line.\n\n");
@@ -53,8 +53,8 @@ test("pasting HTML into Live mode inserts Markdown", async ({ page, seedDoc, sto
   await expect.poll(() => editorText(page)).toBe(`# Paste\n\nIntro line.\n\n${expected}`);
 });
 
-test("pasting HTML inside a code fence stays plain text", async ({ page, seedDoc }) => {
-  await openDoc(page, await seedDoc("paste html fence", "# Fence\n\n```js\nconst a = 1;\n\n```\n\nAfter.\n"));
+test("pasting HTML inside a code fence stays plain text", async ({ openLive }) => {
+  const page = await openLive("# Fence\n\n```js\nconst a = 1;\n\n```\n\nAfter.\n");
   const text = await editorText(page);
   const caret = text.indexOf("const a = 1;\n") + "const a = 1;\n".length;
   await setCaret(page, caret);
@@ -63,8 +63,8 @@ test("pasting HTML inside a code fence stays plain text", async ({ page, seedDoc
   expect(await editorText(page)).not.toContain("**");
 });
 
-test("pasting plain-text-equivalent HTML pastes the plain text", async ({ page, seedDoc }) => {
-  await openDoc(page, await seedDoc("paste html plain", "# Plain\n\nStart \n"));
+test("pasting plain-text-equivalent HTML pastes the plain text", async ({ openLive }) => {
+  const page = await openLive("# Plain\n\nStart \n");
   const text = await editorText(page);
   await setCaret(page, text.indexOf("Start ") + "Start ".length);
   await paste(page, {

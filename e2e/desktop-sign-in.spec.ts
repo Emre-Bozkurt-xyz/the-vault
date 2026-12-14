@@ -1,35 +1,33 @@
-import { createHash, randomBytes, randomUUID } from "node:crypto";
-import { readFileSync } from "node:fs";
+import { createHash, randomBytes } from "node:crypto";
 
-import { expect, test, type APIRequestContext, type APIResponse, type Page } from "@playwright/test";
-import postgres from "postgres";
+import type { APIRequestContext, APIResponse, Page } from "@playwright/test";
+
+import { expect, sessionState, test } from "./support/fixtures";
+import { createUser, deleteUsers } from "./support/users";
 
 /**
  * Desktop app sign-in (docs/04 "Desktop app sign-in", docs/27 §5): the browser
  * consent page, the code exchange the shell performs, and the login page's
- * desktop variant. The default project is signed in as the dev owner; the
- * exchange runs in a fresh, cookie-less request context like the shell's
- * webview, with the `Sec-Fetch-*` headers a native navigation sends. Sessions
- * the exchange creates, and the throwaway "other user", are deleted afterwards.
+ * desktop variant. The page is signed in as the worker's user; the exchange
+ * runs in a fresh, cookie-less request context like the shell's webview, with
+ * the `Sec-Fetch-*` headers a native navigation sends. The sessions the
+ * exchange creates go with the worker's user when the worker ends; the
+ * throwaway "other user" is deleted by its test.
  */
 
-function databaseUrl() {
-  if (process.env.DATABASE_URL) return process.env.DATABASE_URL;
-  const env = readFileSync(".env.local", "utf8");
-  const line = env.split(/\r?\n/).find((entry) => entry.startsWith("DATABASE_URL="));
-  if (!line) throw new Error("DATABASE_URL is not set and not in .env.local");
-  return line.slice("DATABASE_URL=".length).trim().replace(/^"|"$/g, "");
-}
-
 const signedOut = { cookies: [], origins: [] };
-const createdSessions: string[] = [];
 
-test.afterAll(async () => {
-  if (createdSessions.length === 0) return;
-  const sql = postgres(databaseUrl(), { max: 1, onnotice: () => {} });
-  await sql`delete from sessions where session_token in ${sql(createdSessions)}`;
-  await sql.end();
-});
+/**
+ * `/api/desktop/session` allows 30 requests per 10 minutes per client address
+ * (the first `X-Forwarded-For` entry; without one, Next fills in the socket's
+ * address, so everything on this machine would share one bucket and a second
+ * run within ten minutes would be refused). Each "shell" here says it is a
+ * different client, as each real one is.
+ */
+function clientAddress() {
+  const [a, b, c] = randomBytes(3);
+  return { "x-forwarded-for": `10.${a}.${b}.${c}` };
+}
 
 function pkce() {
   const verifier = randomBytes(32).toString("base64url");
@@ -45,9 +43,13 @@ function connectUrl(challenge: string, state: string, scheme = "vault-dev") {
 async function approve(page: Page, challenge: string, state: string) {
   await page.goto(connectUrl(challenge, state), { waitUntil: "domcontentloaded" });
   await expect(page.getByRole("heading", { name: /Sign in to the Vault desktop app as/ })).toBeVisible();
-  await page.getByRole("button", { name: "Continue" }).click();
   const open = page.getByRole("link", { name: "Open Vault" });
-  await expect(open).toBeVisible();
+  // The consent page is server-rendered, so a click before hydration is lost.
+  await expect(async () => {
+    const button = page.getByRole("button", { name: "Continue" });
+    if (await button.isVisible()) await button.click();
+    await expect(open).toBeVisible({ timeout: 3000 });
+  }).toPass({ timeout: 20_000 });
   const deepLink = new URL((await open.getAttribute("href")) ?? "");
   expect(deepLink.protocol).toBe("vault-dev:");
   expect(deepLink.host).toBe("auth");
@@ -77,7 +79,6 @@ function expectSuccess(response: APIResponse) {
   expect(response.headers()["location"]).toBe("/workspace");
   const [cookie] = setCookies(response);
   expect(cookie).toMatch(/^authjs\.session-token=[0-9a-f-]{36};/);
-  createdSessions.push(cookie!.split(";")[0]!.split("=")[1]!);
   return cookie!;
 }
 
@@ -103,12 +104,12 @@ function exchange(
   );
 }
 
-test("the shell exchanges an approved code for a session, once", async ({ page, playwright, baseURL }) => {
+test("the shell exchanges an approved code for a session, once", async ({ page, playwright, baseURL, owner }) => {
   const { verifier, challenge } = pkce();
   const state = randomBytes(24).toString("base64url");
   const code = await approve(page, challenge, state);
 
-  const shell = await playwright.request.newContext({ baseURL, storageState: signedOut });
+  const shell = await playwright.request.newContext({ baseURL, storageState: signedOut, extraHTTPHeaders: clientAddress() });
   const before = await (await shell.get("/api/auth/session")).json();
   expect(before?.user ?? null).toBeNull();
 
@@ -123,9 +124,9 @@ test("the shell exchanges an approved code for a session, once", async ({ page, 
 
   // The cookie authenticates the follow-up request as the approving user.
   const after = await (await shell.get("/api/auth/session")).json();
-  expect(after?.user?.email).toBe("dev.owner@vault.local");
+  expect(after?.user?.email).toBe(owner.email);
 
-  const replayer = await playwright.request.newContext({ baseURL, storageState: signedOut });
+  const replayer = await playwright.request.newContext({ baseURL, storageState: signedOut, extraHTTPHeaders: clientAddress() });
   expectFailure(await exchange(replayer, code, verifier));
 
   await shell.dispose();
@@ -136,7 +137,7 @@ test("a wrong verifier fails without spending the code", async ({ page, playwrig
   const { verifier, challenge } = pkce();
   const code = await approve(page, challenge, randomBytes(24).toString("base64url"));
 
-  const shell = await playwright.request.newContext({ baseURL, storageState: signedOut });
+  const shell = await playwright.request.newContext({ baseURL, storageState: signedOut, extraHTTPHeaders: clientAddress() });
   expectFailure(await exchange(shell, code, pkce().verifier));
   expectFailure(await exchange(shell, code, "not-a-verifier"));
   expectSuccess(await exchange(shell, code, verifier));
@@ -147,7 +148,7 @@ test("only a browser-initiated navigation may redeem, and refusals don't spend t
   const { verifier, challenge } = pkce();
   const code = await approve(page, challenge, randomBytes(24).toString("base64url"));
 
-  const shell = await playwright.request.newContext({ baseURL, storageState: signedOut });
+  const shell = await playwright.request.newContext({ baseURL, storageState: signedOut, extraHTTPHeaders: clientAddress() });
   // No Sec-Fetch-* at all (a non-browser client), or one of them missing.
   expectFailure(await exchange(shell, code, verifier, {}));
   expectFailure(await exchange(shell, code, verifier, { "sec-fetch-mode": "navigate", "sec-fetch-dest": "document" }));
@@ -162,14 +163,7 @@ test("only a browser-initiated navigation may redeem, and refusals don't spend t
 });
 
 test("a request signed in as another user is refused, and the code survives", async ({ page, playwright, baseURL }) => {
-  const sql = postgres(databaseUrl(), { max: 1, onnotice: () => {} });
-  const email = `e2e-desktop-${randomBytes(6).toString("hex")}@vault.local`;
-  const [other] = await sql<{ id: string }[]>`
-    insert into users (name, email) values ('E2E desktop other user', ${email}) returning id`;
-  const otherToken = randomUUID();
-  await sql`
-    insert into sessions (session_token, user_id, expires)
-    values (${otherToken}, ${other!.id}, now() + interval '1 hour')`;
+  const other = await createUser("desktop-other", "E2E desktop other user");
 
   try {
     const { verifier, challenge } = pkce();
@@ -177,34 +171,20 @@ test("a request signed in as another user is refused, and the code survives", as
 
     const victim = await playwright.request.newContext({
       baseURL,
-      storageState: {
-        cookies: [
-          {
-            name: "authjs.session-token",
-            value: otherToken,
-            domain: new URL(baseURL!).hostname,
-            path: "/",
-            expires: -1,
-            httpOnly: true,
-            secure: false,
-            sameSite: "Lax",
-          },
-        ],
-        origins: [],
-      },
+      storageState: sessionState(other, baseURL),
+      extraHTTPHeaders: clientAddress(),
     });
-    expect((await (await victim.get("/api/auth/session")).json())?.user?.email).toBe(email);
+    expect((await (await victim.get("/api/auth/session")).json())?.user?.email).toBe(other.email);
     expectFailure(await exchange(victim, code, verifier));
     // Still signed in as before: no account swap.
-    expect((await (await victim.get("/api/auth/session")).json())?.user?.email).toBe(email);
+    expect((await (await victim.get("/api/auth/session")).json())?.user?.email).toBe(other.email);
     await victim.dispose();
 
-    const shell = await playwright.request.newContext({ baseURL, storageState: signedOut });
+    const shell = await playwright.request.newContext({ baseURL, storageState: signedOut, extraHTTPHeaders: clientAddress() });
     expectSuccess(await exchange(shell, code, verifier));
     await shell.dispose();
   } finally {
-    await sql`delete from users where id = ${other!.id}`;
-    await sql.end();
+    await deleteUsers([other.id]);
   }
 });
 
@@ -213,7 +193,7 @@ test("a real browser-initiated navigation redeems (Chromium's own Sec-Fetch-* va
   const code = await approve(page, challenge, randomBytes(24).toString("base64url"));
 
   // Like the shell's native navigate: a fresh, cookie-less browser context.
-  const webview = await browser.newContext({ storageState: signedOut });
+  const webview = await browser.newContext({ storageState: signedOut, extraHTTPHeaders: clientAddress() });
   const webviewPage = await webview.newPage();
   await webviewPage.goto(
     `/api/desktop/session?code=${encodeURIComponent(code)}&verifier=${encodeURIComponent(verifier)}`,
@@ -222,12 +202,11 @@ test("a real browser-initiated navigation redeems (Chromium's own Sec-Fetch-* va
   await webviewPage.waitForURL("**/workspace**");
   const session = (await webview.cookies()).find((cookie) => cookie.name === "authjs.session-token");
   expect(session?.value).toMatch(/^[0-9a-f-]{36}$/);
-  createdSessions.push(session!.value);
   await webview.close();
 });
 
 test("garbage never mints a session", async ({ playwright, baseURL }) => {
-  const shell = await playwright.request.newContext({ baseURL, storageState: signedOut });
+  const shell = await playwright.request.newContext({ baseURL, storageState: signedOut, extraHTTPHeaders: clientAddress() });
   expectFailure(await shell.get("/api/desktop/session", { maxRedirects: 0, headers: shellNavigation }));
   expectFailure(await exchange(shell, `v1.e30.${"A".repeat(43)}`, pkce().verifier));
   await shell.dispose();

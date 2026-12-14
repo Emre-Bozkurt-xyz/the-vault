@@ -1,6 +1,6 @@
 import type { Page } from "@playwright/test";
 
-import { editorText, expect, lineWith, openDoc, selection, setCaret, test } from "./support/fixtures";
+import { acceptCompletion, editorText, expect, lineWith, openDoc, selection, setCaret, stableBox, test } from "./support/fixtures";
 
 /**
  * Live mode's block tools (2026-11-30 fixes): the block handle's `+`, the
@@ -13,11 +13,13 @@ const TABLE_DOC =
 
 async function pressPlusBeside(page: Page, lineText: string) {
   const line = page.locator(".cm-line", { hasText: lineText }).first();
-  const box = (await line.boundingBox())!;
-  await page.mouse.move(box.x + 60, box.y + box.height / 2, { steps: 4 });
   const plus = page.locator(".vault-block-handle-add");
-  await expect(plus).toBeVisible();
-  const plusBox = (await plus.boundingBox())!;
+  await expect(async () => {
+    const box = await stableBox(line);
+    await page.mouse.move(box.x + 60, box.y + box.height / 2, { steps: 4 });
+    await expect(plus).toBeVisible({ timeout: 1_000 });
+  }).toPass();
+  const plusBox = await stableBox(plus);
   await page.mouse.move(plusBox.x + plusBox.width / 2, plusBox.y + plusBox.height / 2, { steps: 6 });
   await page.mouse.down();
   await page.mouse.up();
@@ -31,16 +33,16 @@ async function around(page: Page, needle: string) {
 }
 
 test.describe("the block handle", () => {
-  test("+ works while the editor has focus, and opens the slash menu", async ({ page, seedDoc }) => {
-    await openDoc(page, await seedDoc("handle focused", HANDLE_DOC));
+  test("+ works while the editor has focus, and opens the slash menu", async ({ openLive }) => {
+    const page = await openLive(HANDLE_DOC);
     await page.locator(".cm-line", { hasText: "First paragraph" }).first().click();
     await pressPlusBeside(page, "First paragraph");
     await expect(page.locator(".cm-tooltip-autocomplete")).toBeVisible();
     expect(await editorText(page)).toContain("First paragraph here.\n\n/");
   });
 
-  test("Escape after + leaves no stray slash", async ({ page, seedDoc }) => {
-    await openDoc(page, await seedDoc("handle escape", HANDLE_DOC));
+  test("Escape after + leaves no stray slash", async ({ openLive }) => {
+    const page = await openLive(HANDLE_DOC);
     await page.locator(".cm-line", { hasText: "First paragraph" }).first().click();
     await pressPlusBeside(page, "First paragraph");
     await expect(page.locator(".cm-tooltip-autocomplete")).toBeVisible();
@@ -48,31 +50,27 @@ test.describe("the block handle", () => {
     await expect.poll(async () => (await editorText(page)).includes("\n/\n")).toBe(false);
   });
 
-  test("picking from the menu after + inserts the block (not an HTML tag)", async ({ page, seedDoc }) => {
-    await openDoc(page, await seedDoc("handle pick", HANDLE_DOC));
+  test("picking from the menu after + inserts the block (not an HTML tag)", async ({ openLive }) => {
+    const page = await openLive(HANDLE_DOC);
     await page.locator(".cm-line", { hasText: "First paragraph" }).first().click();
     await pressPlusBeside(page, "First paragraph");
     await page.keyboard.type("head");
-    await expect(page.locator(".cm-tooltip-autocomplete li").first()).toContainText("Heading 1");
-    // CodeMirror ignores Enter for a moment after the list changes (its
-    // guard against accidental picks).
-    await page.waitForTimeout(200);
-    await page.keyboard.press("Enter");
+    await acceptCompletion(page, "Heading 1");
     const text = await editorText(page);
     expect(text).toContain("First paragraph here.\n\n# ");
     expect(text).not.toContain("<");
   });
 
-  test("+ on a list continues the list", async ({ page, seedDoc }) => {
-    await openDoc(page, await seedDoc("handle list", HANDLE_DOC));
+  test("+ on a list continues the list", async ({ openLive }) => {
+    const page = await openLive(HANDLE_DOC);
     await pressPlusBeside(page, "item two");
     await page.keyboard.type("item three");
     expect(await lineWith(page, "item three")).toBe("- item three");
   });
 });
 
-test("the slash menu ranks Heading 1 first for /head", async ({ page, seedDoc }) => {
-  await openDoc(page, await seedDoc("slash rank", "# Slash\n\nText.\n\n\n"));
+test("the slash menu ranks Heading 1 first for /head", async ({ openLive }) => {
+  const page = await openLive("# Slash\n\nText.\n\n\n");
   const text = await editorText(page);
   await setCaret(page, text.length - 1);
   await page.keyboard.type("/head");
@@ -80,8 +78,8 @@ test("the slash menu ranks Heading 1 first for /head", async ({ page, seedDoc })
 });
 
 test.describe("rendered tables and callouts", () => {
-  test("a click selects the table; typing starts its own paragraph", async ({ page, seedDoc }) => {
-    await openDoc(page, await seedDoc("table click type", TABLE_DOC));
+  test("a click selects the table; typing starts its own paragraph", async ({ openLive }) => {
+    const page = await openLive(TABLE_DOC);
     const table = page.locator(".cm-content [data-live-block=table]").first();
     const box = (await table.boundingBox())!;
     await page.mouse.click(box.x + 100, box.y + box.height / 2);
@@ -93,8 +91,8 @@ test.describe("rendered tables and callouts", () => {
     expect(lines[at + 1]).toBe("");
   });
 
-  test("Enter on a selected table opens a separate paragraph", async ({ page, seedDoc }) => {
-    await openDoc(page, await seedDoc("table enter", TABLE_DOC));
+  test("Enter on a selected table opens a separate paragraph", async ({ openLive }) => {
+    const page = await openLive(TABLE_DOC);
     const box = (await page.locator(".cm-content [data-live-block=table]").first().boundingBox())!;
     await page.mouse.click(box.x + 100, box.y + box.height / 2);
     await page.keyboard.press("Enter");
@@ -104,8 +102,8 @@ test.describe("rendered tables and callouts", () => {
     expect(lines[at + 1]).toBe("");
   });
 
-  test("arriving from above selects the top edge; typing goes above", async ({ page, seedDoc }) => {
-    await openDoc(page, await seedDoc("table from above", TABLE_DOC));
+  test("arriving from above selects the top edge; typing goes above", async ({ openLive }) => {
+    const page = await openLive(TABLE_DOC);
     const text = await editorText(page);
     await setCaret(page, text.indexOf("Intro.") + 6);
     // One press: the blank line in between is closed (`live-gaps.ts`).
@@ -118,8 +116,8 @@ test.describe("rendered tables and callouts", () => {
     expect(lines[at - 1]).toBe("");
   });
 
-  test("double-click shows the source with nothing selected", async ({ page, seedDoc }) => {
-    await openDoc(page, await seedDoc("table dblclick", TABLE_DOC));
+  test("double-click shows the source with nothing selected", async ({ openLive }) => {
+    const page = await openLive(TABLE_DOC);
     const box = (await page.locator(".cm-content [data-live-block=table]").first().boundingBox())!;
     await page.mouse.dblclick(box.x + 100, box.y + box.height / 2);
     await expect(page.locator(".cm-content [data-live-block=table]")).toHaveCount(0);
@@ -127,8 +125,8 @@ test.describe("rendered tables and callouts", () => {
     expect(range.from).toBe(range.to);
   });
 
-  test("text composed by a phone keyboard beside a selected table stands alone", async ({ page, seedDoc }) => {
-    await openDoc(page, await seedDoc("table compose", TABLE_DOC));
+  test("text composed by a phone keyboard beside a selected table stands alone", async ({ openLive }) => {
+    const page = await openLive(TABLE_DOC);
     const box = (await page.locator(".cm-content [data-live-block=table]").first().boundingBox())!;
     await page.mouse.click(box.x + 100, box.y + box.height / 2);
     const cdp = await page.context().newCDPSession(page);
@@ -157,8 +155,8 @@ test.describe("editing next to rendered blocks keeps them whole", () => {
     await setCaret(page, anchor, head);
   }
 
-  test("typing over a selection that ends at a callout keeps the callout", async ({ page, seedDoc }) => {
-    await openDoc(page, await seedDoc("type to callout", TABLE_DOC));
+  test("typing over a selection that ends at a callout keeps the callout", async ({ openLive }) => {
+    const page = await openLive(TABLE_DOC);
     await selectUpToLine(page, "Intro.", 3, "> [!note]");
     await page.keyboard.type("X");
     const text = await editorText(page);
@@ -168,8 +166,8 @@ test.describe("editing next to rendered blocks keeps them whole", () => {
     expect(await lineWith(page, "[!note]")).toBe("> [!note] Callout");
   });
 
-  test("typing over a selection that ends at a table keeps the table", async ({ page, seedDoc }) => {
-    await openDoc(page, await seedDoc("type to table", TABLE_DOC));
+  test("typing over a selection that ends at a table keeps the table", async ({ openLive }) => {
+    const page = await openLive(TABLE_DOC);
     await selectUpToLine(page, "Intro.", 3, "| Name");
     await page.keyboard.type("X");
     const { lines, at } = await around(page, "IntX");
@@ -177,16 +175,16 @@ test.describe("editing next to rendered blocks keeps them whole", () => {
     expect(lines[at + 2]).toBe("| Name | Value |");
   });
 
-  test("Backspace over a selection that ends at a callout leaves it a callout", async ({ page, seedDoc }) => {
-    await openDoc(page, await seedDoc("backspace to callout", TABLE_DOC));
+  test("Backspace over a selection that ends at a callout leaves it a callout", async ({ openLive }) => {
+    const page = await openLive(TABLE_DOC);
     await selectUpToLine(page, "| a ", 0, "> [!note]");
     await page.keyboard.press("Backspace");
     expect(await lineWith(page, "[!note]")).toBe("> [!note] Callout");
     await expect(page.locator(".cm-content [data-live-block]").first()).toBeVisible();
   });
 
-  test("copy and cut of a clicked table take the whole table", async ({ page, seedDoc }) => {
-    await openDoc(page, await seedDoc("copy table", TABLE_DOC));
+  test("copy and cut of a clicked table take the whole table", async ({ openLive }) => {
+    const page = await openLive(TABLE_DOC);
     const table = page.locator(".cm-content [data-live-block=table]").first();
     const box = (await table.boundingBox())!;
     await page.mouse.click(box.x + 100, box.y + box.height / 2);
@@ -211,23 +209,19 @@ test("picking a [[ link suggestion leaves the caret after the link", async ({ pa
   await page.locator(".cm-line", { hasText: "Start" }).click();
   await page.keyboard.press("End");
   await page.keyboard.type(" See [[E2E Link Targ");
-  await expect(page.locator(".cm-tooltip-autocomplete")).toContainText("Link Target Doc");
-  // CodeMirror ignores keys for 75 ms after the list updates (`interactionDelay`).
-  await page.waitForTimeout(150);
-  await page.keyboard.press("Enter");
+  await acceptCompletion(page, "Link Target Doc");
   await page.keyboard.type(" more");
   const line = (await lineWith(page, "See [["))!;
   expect(line).toMatch(/\]\] more$/);
 })
 
-test("the code toolbar stays out of a rendered callout that ends in a fence", async ({ page, seedDoc }) => {
+test("the code toolbar stays out of a rendered callout that ends in a fence", async ({ openLive }) => {
   const doc = "# Fences\n\nIntro.\n\n> [!note] Code inside\n> ```js\n> const a = 1;\n> ```\n\n```js\nconst b = 2;\n```\n\nOutro.\n";
-  await openDoc(page, await seedDoc("callout fence toolbar", doc));
+  const page = await openLive(doc);
   const callout = page.locator(".cm-content [data-live-block]").first();
   const box = (await callout.boundingBox())!;
   await page.mouse.click(box.x + 120, box.y + 12);
   await expect(page.locator(".vault-cm-live-object-selected")).toHaveCount(1);
-  await page.waitForTimeout(300);
   await expect(page.locator(".vault-code-tooltip")).toHaveCount(0);
 
   // An ordinary fence still gets its tools.
@@ -235,8 +229,8 @@ test("the code toolbar stays out of a rendered callout that ends in a fence", as
   await expect(page.locator(".vault-code-tooltip")).toHaveCount(1);
 });
 
-test("Enter on an empty list item ends the list, keeping it tight", async ({ page, seedDoc }) => {
-  await openDoc(page, await seedDoc("list exit", "# List\n\n- one\n- two\n\nAfter.\n"));
+test("Enter on an empty list item ends the list, keeping it tight", async ({ openLive }) => {
+  const page = await openLive("# List\n\n- one\n- two\n\nAfter.\n");
   await page.locator(".cm-line", { hasText: "two" }).click();
   await page.keyboard.press("End");
   await page.keyboard.press("Enter");
@@ -250,8 +244,8 @@ test("Enter on an empty list item ends the list, keeping it tight", async ({ pag
 });
 
 test.describe("double-click reveals the source where it was clicked", () => {
-  test("in a table cell, the caret lands in that cell", async ({ page, seedDoc }) => {
-    await openDoc(page, await seedDoc("table dblclick cell", TABLE_DOC));
+  test("in a table cell, the caret lands in that cell", async ({ openLive }) => {
+    const page = await openLive(TABLE_DOC);
     const cell = page.locator(".cm-content [data-live-block=table] td", { hasText: "1" }).first();
     const box = (await cell.boundingBox())!;
     // The digit sits at the cell's left padding; aim just right of it.
@@ -266,8 +260,8 @@ test.describe("double-click reveals the source where it was clicked", () => {
     expect(range.from).toBeLessThanOrEqual(digit + 1);
   });
 
-  test("in a callout, the caret lands in the clicked text", async ({ page, seedDoc }) => {
-    await openDoc(page, await seedDoc("callout dblclick text", TABLE_DOC));
+  test("in a callout, the caret lands in the clicked text", async ({ openLive }) => {
+    const page = await openLive(TABLE_DOC);
     const body = page.locator(".cm-content [data-live-block=callout] .callout-content");
     const box = (await body.boundingBox())!;
     await page.mouse.dblclick(box.x + 30, box.y + box.height / 2);
@@ -280,9 +274,9 @@ test.describe("double-click reveals the source where it was clicked", () => {
   });
 });
 
-test("a folded callout's title folds and unfolds it in Live mode", async ({ page, seedDoc }) => {
+test("a folded callout's title folds and unfolds it in Live mode", async ({ openLive }) => {
   const markdown = "# Fold\n\nIntro.\n\n> [!tip]- Hidden title\n> Secret body.\n\nOutro.\n";
-  await openDoc(page, await seedDoc("callout fold", markdown));
+  const page = await openLive(markdown);
   const details = page.locator(".cm-content [data-live-block=callout] details");
   await expect(details).not.toHaveAttribute("open", /.*/);
   await expect(page.getByText("Secret body.")).toBeHidden();
@@ -299,14 +293,12 @@ test("a folded callout's title folds and unfolds it in Live mode", async ({ page
   await expect(details).not.toHaveAttribute("open", /.*/);
 });
 
-test("/table selects the first header, so typing names the column", async ({ page, seedDoc }) => {
-  await openDoc(page, await seedDoc("slash table", "# Table\n\nText.\n\n\n"));
+test("/table selects the first header, so typing names the column", async ({ openLive }) => {
+  const page = await openLive("# Table\n\nText.\n\n\n");
   const text = await editorText(page);
   await setCaret(page, text.length - 1);
   await page.keyboard.type("/table");
-  await expect(page.locator(".cm-tooltip-autocomplete li").first()).toContainText(/table/i);
-  await page.waitForTimeout(200);
-  await page.keyboard.press("Enter");
+  await acceptCompletion(page, /table/i);
   await page.keyboard.type("Name");
   expect(await editorText(page)).toContain("| Name | Column |\n| --- | --- |");
 });

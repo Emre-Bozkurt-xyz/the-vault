@@ -6,14 +6,15 @@ import path from "node:path";
 import type { Page } from "@playwright/test";
 import sharp from "sharp";
 
-import { expect, test } from "./support/fixtures";
-import { deleteKeys, listKeys, localBucket, objectSize, sql } from "./support/storage";
+import { expect, gotoLive, sql, test } from "./support/fixtures";
+import { deleteKeys, listKeys, localBucket, objectSize } from "./support/storage";
 
 /**
  * The media library (`/assets`) end to end, against the running dev stack and
  * the LOCAL bucket (SeaweedFS): upload, Details, folders, the Bin, and a
- * multipart upload. Everything is named "E2E media ..." and removed afterwards
- * (rows, folders and bucket objects), also when a test fails.
+ * multipart upload. Everything is named "E2E media ..." and belongs to the
+ * worker's user; it is removed afterwards (rows, folders and bucket objects),
+ * also when a test fails.
  */
 
 const PREFIX = "E2E media ";
@@ -57,27 +58,20 @@ const pageFileInput = (page: Page) => page.locator(fileInput).last();
 test.describe("media library", () => {
   test.skip(!localBucket, "Needs a localhost bucket in .env.local (never production).");
 
-  test.afterAll(async ({ browser }) => {
-    const context = await browser.newContext({
-      storageState: "e2e/.auth/owner.json",
-      baseURL: process.env.E2E_BASE_URL ?? "http://localhost:3000",
-    });
+  // Runs once per worker that ran any of these tests, so it only ever removes
+  // that worker's own files. (The user itself, and anything missed here, goes
+  // when the worker ends.)
+  test.afterAll(async ({ owner }) => {
     const rows = await sql<Row[]>`
       select id, owner_id, storage_key, status, display_name, size_bytes, folder_id, rendition_status
-      from assets where original_filename like ${`${PREFIX}%`} or display_name like ${`${PREFIX}%`}`;
+      from assets
+      where owner_id = ${owner.id}
+        and (original_filename like ${`${PREFIX}%`} or display_name like ${`${PREFIX}%`})`;
     for (const row of rows) {
-      // Through the app first (frees quota), then whatever is left.
-      if (row.status !== "deleted") {
-        await context.request.delete(`/api/assets/${row.id}`).catch(() => undefined);
-        await context.request.delete(`/api/assets/${row.id}?permanent=1`).catch(() => undefined);
-      }
       await deleteKeys([...(await listKeys(row.storage_key)), ...(await renditionKeys(row))]);
       await sql`delete from assets where id = ${row.id}`;
     }
-    await sql`delete from asset_folders where name like ${`${PREFIX}%`}`;
-    await sql`delete from tags where slug like ${"e2etag%"}`;
-    await context.close();
-    await sql.end();
+    await sql`delete from asset_folders where owner_id = ${owner.id} and name like ${`${PREFIX}%`}`;
   });
 
   test.describe("one file's life", () => {
@@ -90,8 +84,13 @@ test.describe("media library", () => {
     const tagName = `e2etag${tag}`;
     let row: Row;
 
+    // Tags are global rows, not the user's: remove exactly this run's.
+    test.afterAll(async () => {
+      await sql`delete from tags where slug = ${tagName}`;
+    });
+
     async function open(page: Page, query = "") {
-      await page.goto(`/assets${query}`, { waitUntil: "domcontentloaded" });
+      await gotoLive(page, `/assets${query}`);
       await expect(page.getByRole("heading", { level: 1 }).first()).toBeVisible();
     }
 
@@ -108,6 +107,18 @@ test.describe("media library", () => {
         if ((await toggle.getAttribute("aria-pressed", { timeout: 2000 })) !== "true") await toggle.click({ timeout: 2000 });
         await expect(page.getByRole("textbox", { name: "Name", exact: true })).toHaveValue(name, { timeout: 2000 });
       }).toPass({ timeout: 30_000 });
+    }
+
+    // Open a menu and click one item. Retried as a whole so a click/right-click
+    // that lands before hydration (lost) is retried without toggling an already
+    // open menu shut.
+    async function openMenuItem(page: Page, openMenu: () => Promise<void>, menuItemName: string | RegExp) {
+      const menuItem = page.getByRole("menuitem", { name: menuItemName });
+      await expect(async () => {
+        if (!(await menuItem.isVisible())) await openMenu();
+        await expect(menuItem).toBeVisible({ timeout: 2000 });
+      }).toPass({ timeout: 30_000 });
+      await menuItem.click();
     }
 
     test("uploads a picture and shows its thumbnail", async ({ page }) => {
@@ -159,8 +170,7 @@ test.describe("media library", () => {
 
     test("creates a folder and moves the file into it", async ({ page }) => {
       await open(page);
-      await page.getByRole("button", { name: "New", exact: true }).click();
-      await page.getByRole("menuitem", { name: "New folder" }).click();
+      await openMenuItem(page, () => page.getByRole("button", { name: "New", exact: true }).click({ timeout: 2000 }), "New folder");
       const create = page.getByRole("dialog");
       await create.getByRole("textbox", { name: "Folder name" }).fill(folderName);
       await create.getByRole("button", { name: "Create" }).click();
@@ -168,8 +178,7 @@ test.describe("media library", () => {
       const folderTile = page.getByRole("button", { name: new RegExp(`^Folder ${folderName},`) });
       await expect(folderTile).toBeVisible();
 
-      await item(page, renamed).click({ button: "right" });
-      await page.getByRole("menuitem", { name: /^Move to…/ }).click();
+      await openMenuItem(page, () => item(page, renamed).click({ button: "right", timeout: 2000 }), /^Move to…/);
       const move = page.getByRole("dialog");
       await expect(move.getByRole("heading", { name: "Move 1 item" })).toBeVisible();
       await move.getByRole("treeitem", { name: folderName, exact: true }).click();
@@ -190,8 +199,7 @@ test.describe("media library", () => {
       const [folder] = await sql<{ id: string }[]>`
         select id from asset_folders where name = ${folderName} and status = 'active'`;
       await open(page, `?folder=${folder.id}`);
-      await item(page, renamed).click({ button: "right" });
-      await page.getByRole("menuitem", { name: /^Move to Bin/ }).click();
+      await openMenuItem(page, () => item(page, renamed).click({ button: "right", timeout: 2000 }), /^Move to Bin/);
       await expect(item(page, renamed)).toBeHidden();
       await expect.poll(() => statusOf(row.id)).toBe("trashed");
       // Binning keeps the bytes until it is deleted for good.
@@ -201,21 +209,22 @@ test.describe("media library", () => {
       // The Bin tile's own name also carries its picture's alt text; the ⋯ button is unambiguous.
       const binned = page.getByRole("button", { name: `Actions for ${renamed}` });
       await expect(binned).toBeVisible();
-      await binned.click();
-      await page.getByRole("menuitem", { name: "Restore" }).click();
+      await openMenuItem(page, () => binned.click({ timeout: 2000 }), "Restore");
       await expect(binned).toBeHidden();
       await expect.poll(() => statusOf(row.id)).toBe("ready");
 
       // Back in its folder, then bin it again and delete it forever.
       await open(page, `?folder=${folder.id}`);
       await expect(item(page, renamed)).toBeVisible();
-      await item(page, renamed).click({ button: "right" });
-      await page.getByRole("menuitem", { name: /^Move to Bin/ }).click();
+      await openMenuItem(page, () => item(page, renamed).click({ button: "right", timeout: 2000 }), /^Move to Bin/);
       await expect.poll(() => statusOf(row.id)).toBe("trashed");
 
       await open(page, "?view=bin");
-      await page.getByRole("button", { name: `Actions for ${renamed}` }).click();
-      await page.getByRole("menuitem", { name: "Delete forever" }).click();
+      await openMenuItem(
+        page,
+        () => page.getByRole("button", { name: `Actions for ${renamed}` }).click({ timeout: 2000 }),
+        "Delete forever",
+      );
       const confirm = page.getByRole("alertdialog").or(page.getByRole("dialog"));
       await expect(confirm.getByText("Delete forever?")).toBeVisible();
       await confirm.getByRole("button", { name: "Delete forever" }).click();
@@ -228,7 +237,8 @@ test.describe("media library", () => {
   });
 
   test("uploads a file over 32 MiB in parts through the progress queue", async ({ page }) => {
-    test.slow();
+    // 33 MiB through the browser: the queue alone may take four minutes.
+    test.setTimeout(360_000);
     const tag = randomUUID().slice(0, 8);
     const filename = `${PREFIX}big ${tag}.mp4`;
     const dir = mkdtempSync(path.join(tmpdir(), "vault-e2e-media-"));
@@ -239,7 +249,7 @@ test.describe("media library", () => {
       const file = path.join(dir, filename);
       writeFileSync(file, body);
 
-      await page.goto("/assets", { waitUntil: "domcontentloaded" });
+      await gotoLive(page, "/assets");
       await pageFileInput(page).setInputFiles(file);
 
       // The queue lists it while it goes up, and offers Dismiss once it is done.

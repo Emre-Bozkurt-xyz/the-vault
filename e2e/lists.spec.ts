@@ -79,8 +79,8 @@ test.describe("lists", () => {
     expect(await lineWith(page, "bullet")).toBe("- [ ] bullet");
   });
 
-  test("Tab and Shift-Tab move an item with its children", async ({ page, seedDoc }) => {
-    await openDoc(page, await seedDoc("lists tab", "# Tab\n\n- a\n- b\n  - c\n- d\n"));
+  test("Tab and Shift-Tab move an item with its children", async ({ openLive }) => {
+    const page = await openLive("# Tab\n\n- a\n- b\n  - c\n- d\n");
     await setCaret(page, (await editorText(page)).indexOf("- b") + 3);
     await page.keyboard.press("Tab");
     expect(await editorText(page)).toContain("- a\n  - b\n    - c\n- d");
@@ -93,7 +93,7 @@ test.describe("lists", () => {
     await expect(page.locator(".cm-content")).toBeFocused();
   });
 
-  test("nested items sit a level apart, and wrapped lines align with the text", async ({ page, seedDoc }) => {
+  test("nested items sit a level apart, and wrapped lines align with the text", async ({ openLive }) => {
     const doc = [
       "# Nesting",
       "",
@@ -107,7 +107,7 @@ test.describe("lists", () => {
       `    - [ ] four-space task ${LONG} E5`,
       "",
     ].join("\n");
-    await openDoc(page, await seedDoc("lists nesting", doc));
+    const page = await openLive(doc);
 
     const left = async (needle: string) => {
       const starts = await wrappedLineStarts(page, needle);
@@ -173,8 +173,8 @@ test.describe("lists", () => {
     await expect(page.locator(".vault-md-ul")).toHaveCount(1);
   });
 
-  test("a code fence inserted in a list item continues the item", async ({ page, seedDoc }) => {
-    await openDoc(page, await seedDoc("lists insert", "# Insert\n\n- first\n- second\n"));
+  test("a code fence inserted in a list item continues the item", async ({ openLive }) => {
+    const page = await openLive("# Insert\n\n- first\n- second\n");
     await setCaret(page, (await editorText(page)).indexOf("first") + "first".length);
     await page.keyboard.press("Escape");
     await page.keyboard.press("ControlOrMeta+Alt+c");
@@ -225,8 +225,8 @@ test.describe("lists", () => {
     });
   });
 
-  test("a new item shows its bullet at once, and its source only with the caret in it", async ({ page, seedDoc }) => {
-    await openDoc(page, await seedDoc("lists marker", "# Marker\n\nIntro.\n\n- first"));
+  test("a new item shows its bullet at once, and its source only with the caret in it", async ({ openLive }) => {
+    const page = await openLive("# Marker\n\nIntro.\n\n- first");
     await setCaret(page, (await editorText(page)).length);
     await page.keyboard.press("Enter");
     const items = page.locator(".cm-content .vault-md-li");

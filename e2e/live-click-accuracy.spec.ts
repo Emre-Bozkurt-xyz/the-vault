@@ -1,5 +1,5 @@
 import { expect, test } from "./support/snippets";
-import { editorText, openDoc } from "./support/fixtures";
+import { editorText, openDoc, stableBox } from "./support/fixtures";
 
 /**
  * Where a click lands in Live mode (docs/35_LIVE_BLOCK_ARCHITECTURE_PLAN.md).
@@ -74,8 +74,7 @@ for (const width of [1280, 390]) {
       const line = page.locator(".cm-line", { hasText: needle });
       await expect(line).toBeVisible();
       await line.evaluate((element) => element.scrollIntoView({ block: "center" }));
-      await page.waitForTimeout(150);
-      const box = (await line.boundingBox())!;
+      const box = await stableBox(line);
       await page.mouse.click(box.x + Math.min(box.width - 4, 40), box.y + box.height / 2);
       await page.keyboard.type("@");
       const landed = (await editorText(page)).split("\n").find((entry) => entry.includes("@")) ?? "(nowhere)";

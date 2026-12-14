@@ -16,7 +16,7 @@ import {
   type LinkPanelRequest,
   type LinkPanelTarget,
 } from "@/components/markdown/link-panel-model";
-import { settleLiveObjects } from "@/components/markdown/live-blocks";
+import { settleLiveObjects } from "@/components/markdown/live-settle";
 
 /**
  * The link panel (2026-12-08): the toolbar's Link button and its shortcut open

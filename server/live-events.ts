@@ -74,19 +74,42 @@ async function dispatch(raw: string) {
   for (const userId of recipients) deliver(userId, notice);
 }
 
+/** Starts this process's LISTEN if nothing has yet; a failed attempt is retried by the next call. */
+function startListening(): Promise<unknown> {
+  return (bus.listening ??= client
+    .listen(LIVE_EVENTS_CHANNEL, (raw) => void dispatch(raw))
+    .catch((error: unknown) => {
+      console.error("[live-events] could not LISTEN", error);
+      bus.listening = null;
+    }));
+}
+
+/** How long a stream waits for the LISTEN before it opens anyway. */
+const LISTEN_WAIT_MS = 3000;
+
+/**
+ * Resolves once this process is LISTENing, so a stream opened after it misses
+ * no notice (only the first stream after a start ever waits). Never rejects
+ * and never waits long: a LISTEN that fails or stalls leaves the stream to
+ * open as it always did, and the next subscriber tries again.
+ */
+export async function liveEventsListening(): Promise<void> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  await Promise.race([
+    startListening(),
+    new Promise<void>((resolve) => {
+      timer = setTimeout(resolve, LISTEN_WAIT_MS);
+    }),
+  ]);
+  clearTimeout(timer);
+}
+
 /**
  * Calls `listener` for every live notice meant for `userId`. One Postgres
  * LISTEN connection serves every subscriber in this process.
  */
 export function subscribeToLiveEvents(userId: string, listener: Listener): () => void {
-  if (!bus.listening) {
-    bus.listening = client
-      .listen(LIVE_EVENTS_CHANNEL, (raw) => void dispatch(raw))
-      .catch((error: unknown) => {
-        console.error("[live-events] could not LISTEN", error);
-        bus.listening = null;
-      });
-  }
+  void startListening();
 
   let set = bus.listeners.get(userId);
   if (!set) bus.listeners.set(userId, (set = new Set()));

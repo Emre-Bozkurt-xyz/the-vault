@@ -1,6 +1,6 @@
 import type { Page } from "@playwright/test";
 
-import { expect, test } from "./support/fixtures";
+import { expect, frames, test } from "./support/fixtures";
 import {
   clearRecordedCalls,
   desktopUserAgent,
@@ -24,6 +24,20 @@ async function openDesktopSettings(page: Page) {
 }
 
 const toggle = (page: Page, name: string) => page.getByRole("switch", { name });
+
+async function openCapture(page: Page) {
+  await page.goto("/desktop/capture", { waitUntil: "domcontentloaded" });
+  // The server-rendered field can autofocus before the capture effects run.
+  await page.waitForFunction(() => {
+    const shell = (window as Window & {
+      __desktopStub?: { listenerCount(name: string): number };
+    }).__desktopStub;
+    return shell?.listenerCount("capture-shown");
+  });
+  const field = page.getByRole("combobox", { name: "Add a task" });
+  await expect(field).toBeFocused();
+  return field;
+}
 
 test.describe("in a normal browser", () => {
   test("there is no Desktop app settings page", async ({ page }) => {
@@ -169,10 +183,7 @@ test.describe("quick capture popup", () => {
     await setTasks(true);
     const target = await seedDoc("capture target", "# Target\n");
     await installDesktopShell(context);
-    await page.goto("/desktop/capture", { waitUntil: "domcontentloaded" });
-
-    const field = page.getByRole("combobox", { name: "Add a task" });
-    await expect(field).toBeFocused();
+    const field = await openCapture(page);
     await expect(page.locator(".vault-fallback-titlebar")).toBeHidden();
     await expect(page.locator("[data-window-controls]")).toBeHidden();
     expect(await page.evaluate(() => document.documentElement.scrollHeight <= window.innerHeight)).toBe(true);
@@ -194,9 +205,7 @@ test.describe("quick capture popup", () => {
   }) => {
     await setTasks(true);
     await installDesktopShell(context);
-    await page.goto("/desktop/capture", { waitUntil: "domcontentloaded" });
-    const field = page.getByRole("combobox", { name: "Add a task" });
-    await expect(field).toBeFocused();
+    const field = await openCapture(page);
 
     await field.fill("half a thought");
     await field.press("Escape");
@@ -211,11 +220,10 @@ test.describe("quick capture popup", () => {
   test("a failed save shows inline and keeps the window open", async ({ page, context, setTasks }) => {
     await setTasks(true);
     await installDesktopShell(context);
-    await page.goto("/desktop/capture", { waitUntil: "domcontentloaded" });
+    const field = await openCapture(page);
     await page.route("**/desktop/capture", (route) =>
       route.request().method() === "POST" ? route.abort() : route.continue(),
     );
-    const field = page.getByRole("combobox", { name: "Add a task" });
     await field.fill("will not save");
     await clearRecordedCalls(page);
     await field.press("Enter");
@@ -229,8 +237,12 @@ test.describe("quick capture popup", () => {
     await installDesktopShell(context);
     await page.goto("/desktop/capture", { waitUntil: "domcontentloaded" });
     await expect(page.getByText("Turn on Tasks in Settings to use quick capture")).toBeVisible();
-    await page.getByRole("button", { name: "Open Vault" }).click();
-    await expect.poll(() => recordedCommands(page, "capture_open_main")).toHaveLength(1);
+    // The notice is server-rendered too. A click reaches the stub once its handler is ready.
+    const openVault = page.getByRole("button", { name: "Open Vault" });
+    await expect.poll(async () => {
+      await openVault.click();
+      return recordedCommands(page, "capture_open_main");
+    }).toHaveLength(1);
   });
 
   test.describe("signed out", () => {
@@ -320,7 +332,7 @@ test.describe("update prompt", () => {
 
     // At most once per run.
     await emitShellEvent(page, "update-available", { version: "0.2.0" });
-    await page.waitForTimeout(300);
+    await frames(page, 2);
     await expect(toast).toHaveCount(0);
 
     await page.evaluate(() => sessionStorage.clear());
