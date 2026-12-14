@@ -20,6 +20,7 @@ Editing:
 - Read before editing. edit_document takes exact, unique old_string anchors and never needs the whole document; append_to_document and insert_at_heading need no anchors. Edits merge live with anyone else editing.
 - update_document changes the title and frontmatter properties (tags, summary, status, project, aliases), not the body.
 - Agent edits create restore points; list_versions / restore_version undo them. delete_document moves a document to the Bin (list_deleted_documents, restore_document).
+- Visuals: a \`\`\`svg fence, or a \`\`\`html render fence, is drawn in place (charts, diagrams, small layouts); prefer Markdown where it does the job. Call get_visual_guide before the first one: use the theme variables, give every svg a viewBox, no scripts and nothing loaded from elsewhere. You cannot see the result, so fix any \`visualWarnings\` a write returns.
 - Styling: CSS snippets restyle the documents they are attached to, for everyone who reads them; read_document lists a document's snippets. Call get_snippet_guide before writing CSS, and put document-wide font, colour and line height on \`:scope\`. create_snippet and update_snippet return the compiler's diagnostics: fix warnings (dropped rules) and heed info notes (rules that will not show in Live mode); set_document_snippets attaches, detaches and orders them (owner only). Snippets are never deleted by agents: detach instead.
 
 Extensions:

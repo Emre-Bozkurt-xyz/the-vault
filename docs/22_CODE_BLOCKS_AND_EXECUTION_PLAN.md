@@ -41,7 +41,8 @@ print("Hello from Vault")
 
 The opening fence's first word selects the language. Highlight automatically;
 rewrite source only when the author clicks **Format**; execute only when they
-click **Run**. An HTML fence displays HTML source, not a rendered web page.
+click **Run**. An HTML fence displays HTML source, not a rendered web page
+(since 2026-12-14 one marked `html render` is drawn: `36_RENDERED_VISUALS_PLAN.md`).
 
 User-confirmed scope: syntax highlighting **and an explicit Format button**,
 then robust server-side execution for Python, JavaScript, Java, Haskell, C,

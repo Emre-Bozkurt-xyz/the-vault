@@ -106,6 +106,9 @@ const message = "Hello";
 ```
 ````
 
+A block marked `svg` or `html render` is drawn instead of shown as code. See
+the guide "Drawings, charts and HTML".
+
 ## Tables
 
 ```md

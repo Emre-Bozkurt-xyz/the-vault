@@ -124,6 +124,27 @@ describe("getMarkdownLiveBlocks", () => {
     expect([...codeFenceLineNumbers(edited).all]).toEqual([15, 16, 17, 18]);
   });
 
+  it("draws svg fences and html marked render, whole fence at once", () => {
+    const state = editor('Text.\n\n```svg\n<svg></svg>\n```\n\n~~~html render\n<b>a</b>\n\n<i>b</i>\n~~~\n');
+    const blocks = getMarkdownLiveBlocks(state);
+    expect(shape(blocks)).toEqual(["visual 3-5", "visual 7-11"]);
+    expect(blocks[1]).toMatchObject({ visual: "html", body: "<b>a</b>\n\n<i>b</i>" });
+    expect(state.doc.sliceString(blocks[0].from, blocks[0].to)).toBe("```svg\n<svg></svg>\n```");
+  });
+
+  it("leaves code samples, open, empty and nested fences as source", () => {
+    for (const markdown of [
+      "```html\n<b>a</b>\n```\n",
+      "```svg\n<svg></svg>\n",
+      "```svg\n\n```\n",
+      "- item\n\n  ```svg\n  <svg></svg>\n  ```\n",
+      "> ```svg\n> <svg></svg>\n> ```\n",
+      "````md\n```svg\n<svg></svg>\n```\n````\n",
+    ]) {
+      expect(shape(getMarkdownLiveBlocks(editor(markdown)))).toEqual([]);
+    }
+  });
+
   describe("edits", () => {
     const lineEnd = (state: EditorState, line: number) => state.doc.line(line).to;
 

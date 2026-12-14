@@ -111,3 +111,19 @@ describe("disabled links", () => {
     expect(html).not.toContain("javascript:");
   });
 });
+
+describe("drawn fences in a static render (Den's snapshot, no JavaScript)", () => {
+  it("are readable source, never markup of their own", () => {
+    const html = renderToStaticMarkup(<MarkdownDocument markdown={'```svg\n<svg viewBox="0 0 2 1" onload="x()"></svg>\n```\n\n```html render\n<b>hi</b>\n```'} />);
+    expect(html.match(/data-visual-state="pending"/g)).toHaveLength(2);
+    expect(html).toContain("&lt;svg viewBox=&quot;0 0 2 1&quot; onload=&quot;x()&quot;&gt;");
+    expect(html).toContain("&lt;b&gt;hi&lt;/b&gt;");
+    expect(html).not.toMatch(/<iframe|<svg|<b>/);
+  });
+
+  it("leave a plain html fence a code block", () => {
+    const html = renderToStaticMarkup(<MarkdownDocument markdown={"```html\n<b>hi</b>\n```"} />);
+    expect(html).toContain("vault-md-code-block");
+    expect(html).not.toContain("data-visual");
+  });
+});

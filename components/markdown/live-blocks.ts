@@ -23,6 +23,7 @@ import { createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 
 import { MarkdownDocument } from "@/components/markdown/MarkdownDocument";
+import { VisualBlock } from "@/components/markdown/visuals/VisualBlock";
 import { ExtensionBlockHost } from "@/components/extensions/ExtensionBlockHost";
 import {
   getAssetEmbedClassName,
@@ -54,6 +55,7 @@ import {
 } from "@/lib/extension-host/blocks";
 import { scanContainerBlocks } from "@/lib/markdown/directive-blocks";
 import { imageFrameHeight } from "@/lib/image-size-cache";
+import { visualFenceKind, type VisualKind } from "@/lib/visuals/fence";
 import type {
   LiveBlockScanContext,
   LiveBlockSpec,
@@ -73,7 +75,7 @@ import {
   type InlineObject,
   type StandaloneImage,
 } from "@/components/markdown/live-objects";
-import { codeFenceLineNumbers, isMarkdownLeafBlock } from "@/components/markdown/code-fences";
+import { codeFenceAt, codeFenceLineNumbers, isMarkdownLeafBlock } from "@/components/markdown/code-fences";
 import { lineListContext } from "@/components/markdown/list-syntax";
 import { firstVisibleLine, isClosedLine, nextShownLine } from "@/components/markdown/live-gaps";
 import { settleLiveObjects } from "@/components/markdown/live-settle";
@@ -173,7 +175,22 @@ export type LiveImageBlock = {
   listLevel: number;
 };
 
+/** A code fence that is drawn (`lib/visuals/fence.ts`): SVG, or HTML marked `render`. */
+export type LiveVisualBlock = {
+  kind: "visual";
+  from: number;
+  to: number;
+  startLine: number;
+  endLine: number;
+  /** The whole fence. */
+  source: string;
+  visual: VisualKind;
+  /** What is between the fences. */
+  body: string;
+};
+
 export type LiveBlock =
+  | LiveVisualBlock
   | LiveAssetGroupBlock
   | LiveCalloutBlock
   | LiveDocumentEmbedBlock
@@ -229,6 +246,21 @@ const assetGroupSingleLine = Decoration.line({
 });
 
 const coreMarkdownLiveBlockSpecs = [
+  {
+    // Fences are excluded from every other scan, so nothing competes with it.
+    id: "visual",
+    priority: 5,
+    scan: (state, context) => getLiveVisualBlocks(state, context.syntaxExclusions),
+    widget: (block) => new VisualBlockWidget(block as LiveVisualBlock),
+    activeDecorations: (_state, block) => [
+      // Beside its open source the drawing stays, and follows the typing.
+      Decoration.widget({
+        block: true,
+        side: 1,
+        widget: new VisualBlockWidget(block as LiveVisualBlock, true),
+      }).range(block.to),
+    ],
+  },
   {
     id: "assetGroup",
     priority: 10,
@@ -1446,7 +1478,7 @@ const liveCompositionGuard = ViewPlugin.fromClass(
 let lastPointerType = "mouse";
 
 /** Blocks a click selects as a whole (apart from the links drawn in them). */
-const clickSelectableKinds = new Set<LiveBlock["kind"]>(["table", "callout", "mathBlock", "image", "documentEmbed"]);
+const clickSelectableKinds = new Set<LiveBlock["kind"]>(["table", "callout", "mathBlock", "image", "documentEmbed", "visual"]);
 
 /**
  * What a press inside a rendered block belongs to instead of the block:
@@ -2309,6 +2341,77 @@ class MathBlockWidget extends WidgetType {
     if (root) {
       window.setTimeout(() => root.unmount(), 0);
     }
+  }
+
+  ignoreEvent() {
+    return false;
+  }
+}
+
+/** Each drawn visual's React root and height hold, by its DOM (see `extensionBlockMounts`). */
+const visualBlockMounts = new WeakMap<HTMLElement, { root: Root; releaseHeight: () => void }>();
+
+/**
+ * A drawn SVG or HTML fence. It takes no pointer events: WebKit gives the page
+ * none from inside a script-free frame, so clicks go to the editor, which
+ * finds the block by its place on screen.
+ */
+class VisualBlockWidget extends WidgetType {
+  constructor(
+    private readonly block: LiveVisualBlock,
+    /** Drawn under the fence's open source. */
+    private readonly preview = false,
+  ) {
+    super();
+  }
+
+  get estimatedHeight() {
+    return knownBlockHeight(liveBlockHeightKey(this.block));
+  }
+
+  eq(widget: VisualBlockWidget) {
+    return (
+      widget.preview === this.preview &&
+      widget.block.visual === this.block.visual &&
+      widget.block.body === this.block.body
+    );
+  }
+
+  toDOM(view: EditorView) {
+    const container = document.createElement("div");
+    container.className = this.preview ? "vault-cm-visual-rendered vault-cm-visual-preview" : "vault-cm-visual-rendered";
+    container.contentEditable = "false";
+    applyStableBlockWidgetSpacing(container, this.preview ? "0.5rem" : "0");
+    // The preview belongs to its source; only the drawn block is an object.
+    if (!this.preview) container.dataset.liveBlock = "visual";
+    visualBlockMounts.set(container, {
+      root: createRoot(container),
+      releaseHeight: holdWidgetHeight(container, liveBlockHeightKey(this.block), view),
+    });
+    this.render(container);
+    return container;
+  }
+
+  /** Typing in the open source redraws in the same frame instead of a new one. */
+  updateDOM(dom: HTMLElement, _view: EditorView, from?: WidgetType) {
+    if (!(from instanceof VisualBlockWidget) || !visualBlockMounts.has(dom)) return false;
+    if (!this.preview || !from.preview || from.block.visual !== this.block.visual) return false;
+    this.render(dom);
+    return true;
+  }
+
+  private render(container: HTMLElement) {
+    visualBlockMounts.get(container)?.root.render(
+      createElement(VisualBlock, { kind: this.block.visual, source: this.block.body, showSource: !this.preview }),
+    );
+  }
+
+  destroy(dom: HTMLElement) {
+    const mount = visualBlockMounts.get(dom);
+    if (!mount) return;
+    visualBlockMounts.delete(dom);
+    mount.releaseHeight();
+    window.setTimeout(() => mount.root.unmount(), 0);
   }
 
   ignoreEvent() {
@@ -3576,6 +3679,42 @@ function getLiveTableBlocks(
       source: doc.sliceString(headerLine.from, endLine.to),
     });
     lineNumber = endLineNumber + 1;
+  }
+
+  return blocks;
+}
+
+/**
+ * Top-level fences to draw. One inside a list item or a quote stays source
+ * here (Read mode draws it), and so does one not closed or still empty.
+ */
+function getLiveVisualBlocks(state: EditorState, codeRanges: SyntaxRange[]): LiveVisualBlock[] {
+  const blocks: LiveVisualBlock[] = [];
+
+  for (const range of codeRanges) {
+    const opening = state.doc.lineAt(range.from);
+    const info = /^ {0,3}(?:`{3,}|~{3,})(.*)$/.exec(opening.text)?.[1];
+    const visual = info ? visualFenceKind(info) : null;
+    if (!visual) continue;
+
+    let node: ReturnType<Tree["resolveInner"]> | null = syntaxTree(state).resolveInner(range.from, 1);
+    while (node && node.name !== "FencedCode") node = node.parent;
+    if (node?.parent?.name !== "Document") continue;
+
+    const fence = codeFenceAt(state, range.from + 1);
+    if (!fence?.closed || fence.from !== range.from || !fence.source.trim()) continue;
+
+    const closing = state.doc.lineAt(fence.to);
+    blocks.push({
+      kind: "visual",
+      from: opening.from,
+      to: closing.to,
+      startLine: opening.number,
+      endLine: closing.number,
+      source: state.doc.sliceString(opening.from, closing.to),
+      visual,
+      body: fence.source,
+    });
   }
 
   return blocks;

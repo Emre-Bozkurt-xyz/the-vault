@@ -1460,6 +1460,53 @@
      clips what overflows. `clip` (not `hidden`) makes no scroll container, so
      sticky descendants and portals keep working. */
   .vault-cm-extension-block,
+  /* A drawn `svg` or `html render` fence (docs/36). */
+  .vault-md-visual {
+    position: relative;
+    width: 100%;
+  }
+
+  /* The editor takes every click in Live mode; see `VisualBlockWidget`. */
+  .vault-markdown-editor-live .vault-md-visual {
+    pointer-events: none;
+  }
+
+  .vault-md-visual-frame {
+    display: block;
+    width: 100%;
+    height: 7rem;
+    border: 0;
+    background: transparent;
+  }
+
+  .vault-md-visual-note {
+    margin: 0.4rem 0 0;
+    color: var(--muted-foreground);
+    font-family: var(--font-sans);
+    font-size: 0.8rem;
+    line-height: 1.4;
+  }
+
+  /*
+   * The server sends the source. With JavaScript the drawing replaces it in a
+   * moment, so it only keeps the room; without, it is what there is to read.
+   */
+  @media (scripting: enabled) {
+    .vault-md-visual[data-visual-state="pending"] > .vault-md-pre {
+      visibility: hidden;
+      width: 100%;
+      max-height: 100vh;
+      margin: 0 auto;
+      overflow: hidden;
+      border: 0;
+      padding: 0;
+    }
+
+    .vault-md-visual[data-visual="html"][data-visual-state="pending"] > .vault-md-pre {
+      height: 7rem;
+    }
+  }
+
   .vault-extension-block-read {
     box-sizing: border-box;
     max-width: 100%;
@@ -3069,6 +3116,15 @@
   }
 
   .vault-markdown-editor-live .vault-cm-math-rendered {
+    display: block;
+    width: 100%;
+    line-height: normal;
+    white-space: normal;
+    pointer-events: none;
+    user-select: none;
+  }
+
+  .vault-markdown-editor-live .vault-cm-visual-rendered {
     display: block;
     width: 100%;
     line-height: normal;

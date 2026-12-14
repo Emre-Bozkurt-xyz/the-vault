@@ -229,6 +229,7 @@ const blockLabels: Record<LiveBlock["kind"], string> = {
   mathBlock: "Math",
   extensionBlock: "Block",
   image: "Image",
+  visual: "Visual",
 };
 
 function BlockTools({

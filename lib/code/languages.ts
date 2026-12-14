@@ -20,6 +20,7 @@ export const codeLanguages: readonly CodeLanguage[] = [
   { id: "csharp", label: "C#", aliases: ["cs", "c#"], highlight: "csharp" },
   { id: "json", label: "JSON", aliases: [], highlight: "json", formatter: "json" },
   { id: "html", label: "HTML", aliases: ["htm"], highlight: "xml", formatter: "html" },
+  { id: "svg", label: "SVG", aliases: [], highlight: "xml" },
   { id: "css", label: "CSS", aliases: [], highlight: "css", formatter: "css" },
   { id: "yaml", label: "YAML", aliases: ["yml"], highlight: "yaml", formatter: "yaml" },
   { id: "sql", label: "SQL", aliases: [], highlight: "sql" },

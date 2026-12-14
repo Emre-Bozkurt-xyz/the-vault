@@ -43,6 +43,7 @@ import {
 import { CalloutIcon } from "@/components/markdown/CalloutIcon";
 import { MarkdownImage } from "@/components/markdown/MarkdownImage";
 import { CodeBlock, InlineCode } from "@/components/markdown/CodeBlock";
+import { VisualBlock } from "@/components/markdown/visuals/VisualBlock";
 import { codeInfoFromClassName, codeNodeText, rehypeCodeHighlight } from "@/lib/markdown/code-highlight";
 import { ExtensionLinkHost } from "@/components/extensions/ExtensionLinkHost";
 import { WebLinkHoverCard } from "@/components/markdown/WebLinkPreview";
@@ -71,6 +72,7 @@ import {
   safeHtmlSchema,
 } from "@/lib/markdown/sanitize";
 import { cn } from "@/lib/utils";
+import { remarkVisualFences } from "@/lib/visuals/remark-visual-fences";
 import {
   buildWikiLinkTargetsByHref,
   extractMarkdownTarget,
@@ -650,6 +652,10 @@ function createMarkdownComponents(
   pre({ children, className, style, node }) {
     const code = node?.children.find((child) => child.type === "element" && child.tagName === "code");
     if (!code || code.type !== "element") return <pre {...styledProps("vault-md-pre", className, style)}>{children}</pre>;
+    const visual = code.properties.dataVisual;
+    if (visual === "svg" || visual === "html") {
+      return <VisualBlock kind={visual} source={codeNodeText(code).replace(/\n$/, "")} />;
+    }
     // Mark the block's own <code> so the `code` renderer below can tell it from
     // inline code. Context would be the usual tool, but this tree also renders
     // as a server component and through `renderToStaticMarkup`, where there is
@@ -1499,6 +1505,7 @@ function MarkdownSegment({
       remarkPlugins={[
         ...directiveRemarkPlugins,
         remarkTasks,
+        remarkVisualFences,
         [
           remarkInlineDirectives,
           { names: inlineDirectiveNames, keyPrefix },

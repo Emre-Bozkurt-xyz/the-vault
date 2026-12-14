@@ -60,6 +60,7 @@ describe("classifyMcpToolCall", () => {
       "list_snippets",
       "read_snippet",
       "get_snippet_guide",
+      "get_visual_guide",
     ]) {
       expect(classifyMcpToolCall(tool, {})).toBe("read");
     }

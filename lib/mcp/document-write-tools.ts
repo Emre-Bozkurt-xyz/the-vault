@@ -35,6 +35,7 @@ import {
 } from "@/lib/mcp/document-edits";
 import { failure, json, runTool } from "@/lib/mcp/tool-result";
 import { documentPath } from "@/lib/mcp/workspace-index";
+import { visualWarnings } from "@/lib/visuals/check";
 import {
   createFolderForUser,
   listAccessibleFoldersForUser,
@@ -54,6 +55,12 @@ async function resolveFolderForUser(
   }
 
   return resolved.folder;
+}
+
+/** Warnings about drawn fences this call wrote, when there are any. */
+function visualFields(markdown: string, before?: string) {
+  const warnings = visualWarnings(markdown, before);
+  return warnings.length > 0 ? { visualWarnings: warnings } : {};
 }
 
 /**
@@ -129,6 +136,7 @@ export function registerVaultDocumentWriteTools(server: McpServer): void {
           id,
           path: documentPath(target?.path ?? null, createdTitle),
           ...templateResultFields(plan),
+          ...visualFields(plan.markdown ?? ""),
         });
       }),
   );
@@ -519,11 +527,13 @@ export function registerVaultDocumentWriteTools(server: McpServer): void {
       runTool(async () => {
         const userId = resolveMcpUserId(extra);
         let applied = 0;
+        let before = "";
 
         const { markdown } = await withLiveDocumentText(
           userId,
           documentId,
           (ytext) => {
+            before = ytext.toString();
             applied = applyAnchoredEdits(
               ytext,
               edits.map((edit) => ({
@@ -534,7 +544,7 @@ export function registerVaultDocumentWriteTools(server: McpServer): void {
           },
         );
 
-        return json({ ok: true, applied, length: markdown.length });
+        return json({ ok: true, applied, length: markdown.length, ...visualFields(markdown, before) });
       }),
   );
 
@@ -552,13 +562,17 @@ export function registerVaultDocumentWriteTools(server: McpServer): void {
     async ({ documentId, markdown }, extra) =>
       runTool(async () => {
         const userId = resolveMcpUserId(extra);
+        let before = "";
         const result = await withLiveDocumentText(
           userId,
           documentId,
-          (ytext) => appendMarkdown(ytext, markdown),
+          (ytext) => {
+            before = ytext.toString();
+            appendMarkdown(ytext, markdown);
+          },
         );
 
-        return json({ ok: true, length: result.markdown.length });
+        return json({ ok: true, length: result.markdown.length, ...visualFields(result.markdown, before) });
       }),
   );
 
@@ -590,10 +604,12 @@ export function registerVaultDocumentWriteTools(server: McpServer): void {
         }
 
         let inserted = false;
+        let before = "";
         const result = await withLiveDocumentText(
           userId,
           documentId,
           (ytext) => {
+            before = ytext.toString();
             inserted = insertAtHeading(ytext, heading, markdown, position);
           },
         );
@@ -602,7 +618,7 @@ export function registerVaultDocumentWriteTools(server: McpServer): void {
           return failure(`No heading matching "${heading}" was found.`);
         }
 
-        return json({ ok: true, length: result.markdown.length });
+        return json({ ok: true, length: result.markdown.length, ...visualFields(result.markdown, before) });
       }),
   );
 }

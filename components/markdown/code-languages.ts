@@ -14,7 +14,7 @@ const descriptions = new Map(codeLanguages.map((language) => [language.id, Langu
       case "csharp": return new LanguageSupport(StreamLanguage.define((await import("@codemirror/legacy-modes/mode/clike")).csharp));
       case "haskell": return new LanguageSupport(StreamLanguage.define((await import("@codemirror/legacy-modes/mode/haskell")).haskell));
       case "json": return (await import("@codemirror/lang-json")).json();
-      case "html": return (await import("@codemirror/lang-html")).html();
+      case "html": case "svg": return (await import("@codemirror/lang-html")).html();
       case "css": return (await import("@codemirror/lang-css")).css();
       case "yaml": return (await import("@codemirror/lang-yaml")).yaml();
       case "sql": return (await import("@codemirror/lang-sql")).sql();

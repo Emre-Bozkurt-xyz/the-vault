@@ -105,6 +105,7 @@ Feature-area plans:
 | Kitchen second pass (phone layout, item sheet, shopping, adding) | `33_KITCHEN_POLISH_PLAN.md` |
 | Snippet authoring (`:scope`, themes, Live parity, notes, seeing the result) | `34_SNIPPET_AUTHORING_PLAN.md` |
 | Live mode structure (block wrappers, one stylesheet for Live and Read) | `35_LIVE_BLOCK_ARCHITECTURE_PLAN.md` |
+| Rendered visuals (SVG, Mermaid and HTML fences) | `36_RENDERED_VISUALS_PLAN.md` |
 
 Standing contracts: `CSS_CONTRACT.md` (styling document content),
 `DEN_EMBED_BRIDGE.md` (the Den embed bridge).

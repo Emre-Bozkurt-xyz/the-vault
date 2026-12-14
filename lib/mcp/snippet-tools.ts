@@ -3,12 +3,11 @@ import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 
 import { SNIPPET_LIMITS } from "@/lib/config/snippet-limits";
 import { applyAnchoredEditsToString } from "@/lib/mcp/document-edits";
-import { sliceMarkdownByHeading } from "@/lib/mcp/markdown-slice";
-import { failure, json, runTool, text } from "@/lib/mcp/tool-result";
+import { guideResult } from "@/lib/mcp/guide";
+import { failure, json, runTool } from "@/lib/mcp/tool-result";
 import { resolveMcpUserId } from "@/lib/mcp/user";
 import { loadWorkspaceSnapshot } from "@/lib/mcp/workspace-context";
 import { compileSnippetCached } from "@/lib/snippets/cache";
-import { getRepoDocBySlug } from "@/lib/repo-docs";
 import { getDocumentForUser } from "@/server/documents-data";
 import { announceDocumentStylesChanged, announceSnippetsChanged } from "@/server/snippet-events";
 import {
@@ -113,16 +112,7 @@ export function registerVaultSnippetTools(server: McpServer): void {
       },
     },
     async ({ section }) =>
-      runTool(async () => {
-        const guide = await getRepoDocBySlug(GUIDE_SLUG);
-        if (!guide) return failure("The snippet guide is not available.");
-        if (!section) return text(guide.markdown);
-
-        const slice = sliceMarkdownByHeading(guide.markdown, section);
-        return slice
-          ? text(slice.markdown)
-          : failure(`No section "${section}" in the guide. Call get_snippet_guide without a section to read it whole.`);
-      }),
+      runTool(() => guideResult(GUIDE_SLUG, "get_snippet_guide", section)),
   );
 
   server.registerTool(
