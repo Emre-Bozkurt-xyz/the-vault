@@ -246,7 +246,7 @@ describe("refuseOverBudgetToolCalls", () => {
   };
 
   function post(body: unknown) {
-    return new Request("http://localhost/api/mcp/mcp", {
+    return new Request("http://localhost/api/mcp", {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify(body),
@@ -305,11 +305,11 @@ describe("refuseOverBudgetToolCalls", () => {
     ).toBeNull();
     expect(await refuseOverBudgetToolCalls(post(call(1)), undefined)).toBeNull();
     expect(
-      await refuseOverBudgetToolCalls(new Request("http://localhost/api/mcp/mcp"), authInfo),
+      await refuseOverBudgetToolCalls(new Request("http://localhost/api/mcp"), authInfo),
     ).toBeNull();
     expect(
       await refuseOverBudgetToolCalls(
-        new Request("http://localhost/api/mcp/mcp", { method: "POST", body: "{not json" }),
+        new Request("http://localhost/api/mcp", { method: "POST", body: "{not json" }),
         authInfo,
       ),
     ).toBeNull();

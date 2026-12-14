@@ -19,7 +19,7 @@ describe("parseAuthorizationParams", () => {
         ...valid,
         state: "st",
         scope: "vault.documents",
-        resource: "https://vault.example/api/mcp/mcp",
+        resource: "https://vault.example/api/mcp",
       }),
     ).toEqual({
       ok: true,
@@ -30,7 +30,7 @@ describe("parseAuthorizationParams", () => {
         codeChallengeMethod: "S256",
         state: "st",
         scope: "vault.documents",
-        resource: "https://vault.example/api/mcp/mcp",
+        resource: "https://vault.example/api/mcp",
       },
     });
   });

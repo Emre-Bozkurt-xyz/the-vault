@@ -128,7 +128,7 @@ cowork UI all call through it):
   action's `output` schema (if any).
 
 `lib/mcp/extension-tools.ts` registers two dispatcher tools (wired in
-`app/api/mcp/[transport]/route.ts`):
+`app/api/mcp/route.ts`):
 
 - `list_extension_actions` — discovery (optional `documentId` to scope it); the
   model is told to call it first.

@@ -5,8 +5,8 @@ import { and, eq, isNull, or, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { mcpTokens, users } from "@/db/schema";
 
-// Path of the MCP streamable endpoint (basePath `/api/mcp` + transport segment).
-export const MCP_RESOURCE_PATH = "/api/mcp/mcp";
+// Path of the MCP streamable HTTP endpoint.
+export const MCP_RESOURCE_PATH = "/api/mcp";
 export const OAUTH_SCOPE = "vault.documents";
 
 const accessTokenTtlSeconds = 60 * 60; // 1 hour

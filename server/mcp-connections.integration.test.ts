@@ -328,7 +328,7 @@ describe.skipIf(!databaseUrl)("MCP connector hardening (database)", () => {
   });
 
   it("refuses an MCP tool call over the grant's write budget with a JSON-RPC error and records allowed calls", async () => {
-    const { POST } = await import("@/app/api/mcp/[transport]/route");
+    const { POST } = await import("@/app/api/mcp/route");
     const { checkMcpToolRateLimit, MCP_RATE_LIMITS, MCP_RATE_LIMIT_ERROR_CODE } =
       await import("@/lib/mcp/rate-limits");
     const tokens = await oauth.issueTokens(grantInput(clientY, userB));
@@ -336,7 +336,7 @@ describe.skipIf(!databaseUrl)("MCP connector hardening (database)", () => {
 
     const callTool = (id: number, name: string, args: Record<string, unknown>) =>
       POST(
-        new Request("http://localhost/api/mcp/mcp", {
+        new Request("http://localhost/api/mcp", {
           method: "POST",
           headers: {
             authorization: `Bearer ${tokens.accessToken}`,

@@ -39,7 +39,7 @@ Den (`den.ems-place.com`, a private chat app; separate owner-run codebase) wants
 ## 3. Work, phase-aligned with Den
 
 ### §A — Identity (Den Phase 2)
-1. **Userinfo endpoint:** `GET /api/me` (bearer, OAuth-protected like the MCP route) → `{ userId, name, image }`. Resolve the acting user from the bearer via `resolveAccessToken` (same as `app/api/mcp/[transport]/route.ts`'s `verifyToken`). This is the only thing Den needs post-authorize to record `vault_user_id`. **Implemented** at `app/api/me/route.ts` via a shared `lib/embed-auth.ts` bearer-parsing helper reused by every route below.
+1. **Userinfo endpoint:** `GET /api/me` (bearer, OAuth-protected like the MCP route) → `{ userId, name, image }`. Resolve the acting user from the bearer via `resolveAccessToken` (same as `app/api/mcp/route.ts`'s `verifyToken`). This is the only thing Den needs post-authorize to record `vault_user_id`. **Implemented** at `app/api/me/route.ts` via a shared `lib/embed-auth.ts` bearer-parsing helper reused by every route below.
 2. **OAuth client for Den:** either accept Den via existing **dynamic registration** (`/oauth/register`) or pre-seed a `client_id` row. Confirm the authorize page renders a clear consent ("Den wants access to your Vault documents") — this is a real user-facing grant. Scope stays `vault.documents`. `token_endpoint_auth_methods_supported: ["none"]` (public client + PKCE) already fits Den's server-side-with-PKCE flow; keep the `code_verifier` server-side on Den. **Verified, no change needed:** `app/oauth/authorize/page.tsx` already names the requesting client (`{appName} wants to read and edit your Vault documents on your behalf as {email}`) and lists what's granted; `/oauth/register` already accepts dynamic registration generically.
 
 ### §B — Read APIs (Den Phase 3)
@@ -188,7 +188,7 @@ Origins: Den `den.ems-place.com`, Vault `vault.ems-place.com`, collab `NEXT_PUBL
 >
 > **Why it exists.** Den's clone modal needs "documents this user could bring into the chat", and nothing served that — the embed API had no list or search endpoint at all.
 >
-> **Why not MCP.** Vault's MCP server already exposes `list_documents`/`search_documents`, but those are JSON-RPC tools over a streamable HTTP transport at `/api/mcp/mcp`, with responses wrapped in content blocks — Den would be parsing JSON out of a text block to fill a picker. There is also nothing to reuse *at* that layer: the MCP tools are themselves thin wrappers over `listDocumentsForUser`/`listSharedDocumentsForUser` in `server/documents.ts`. This route calls the same two functions, so both surfaces stay wrappers over one source of truth and neither duplicates permission logic.
+> **Why not MCP.** Vault's MCP server already exposes `list_documents`/`search_documents`, but those are JSON-RPC tools over a streamable HTTP transport at `/api/mcp`, with responses wrapped in content blocks — Den would be parsing JSON out of a text block to fill a picker. There is also nothing to reuse *at* that layer: the MCP tools are themselves thin wrappers over `listDocumentsForUser`/`listSharedDocumentsForUser` in `server/documents.ts`. This route calls the same two functions, so both surfaces stay wrappers over one source of truth and neither duplicates permission logic.
 >
 > ```http
 > GET /api/embed/documents?query=&scope=owned|shared|all&limit=50

@@ -10,9 +10,9 @@ import { resolveAccessToken } from "@/lib/mcp/oauth";
 import { instrumentMcpTools } from "@/lib/mcp/observability";
 import { refuseOverBudgetToolCalls } from "@/lib/mcp/rate-limits";
 
-// Streamable HTTP MCP endpoint. With this file at `app/api/mcp/[transport]/`
-// and basePath `/api/mcp`, the streamable transport is served at
-// `/api/mcp/mcp`. SSE is disabled (removed from the MCP spec as of 2025-03-26).
+// Streamable HTTP MCP endpoint at `/api/mcp`. `mcp-handler` appends `/mcp` to
+// `basePath`, so `basePath: "/api"` matches this route. SSE is disabled
+// (removed from the MCP spec as of 2025-03-26).
 const baseHandler = createMcpHandler(
   (server) => {
     // Logs and records every tool call (lib/mcp/observability.ts).
@@ -27,7 +27,7 @@ const baseHandler = createMcpHandler(
     instructions: vaultMcpInstructions,
   },
   {
-    basePath: "/api/mcp",
+    basePath: "/api",
     disableSse: true,
     verboseLogs: process.env.NODE_ENV !== "production",
   },
