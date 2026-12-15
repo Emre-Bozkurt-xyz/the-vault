@@ -226,6 +226,22 @@ const SLASH_ITEMS: SlashItem[] = [
     },
   },
   {
+    id: "svgDrawing",
+    label: "svg",
+    detail: "SVG drawing",
+    section: SECTION_BLOCKS,
+    keywords: "chart graph drawing vector picture visual plot",
+    run: (_view, actions) => actions.applyFormat("svgDrawing"),
+  },
+  {
+    id: "htmlDrawing",
+    label: "html",
+    detail: "HTML block",
+    section: SECTION_BLOCKS,
+    keywords: "render layout card interactive widget visual",
+    run: (_view, actions) => actions.applyFormat("htmlDrawing"),
+  },
+  {
     id: "region",
     label: "region",
     detail: "Foldable region",

@@ -1,6 +1,6 @@
 import type { FrameLocator, Page } from "@playwright/test";
 
-import { editorText, expect, openDoc, setCaret, sql, stableBox, test } from "./support/fixtures";
+import { acceptCompletion, editorText, expect, openDoc, selectedText, setCaret, sql, stableBox, test } from "./support/fixtures";
 
 /**
  * Drawn `svg` and `html render` fences (docs/36_RENDERED_VISUALS_PLAN.md): they
@@ -290,6 +290,64 @@ test.describe("in Live mode", () => {
 
     await page.locator(".cm-line", { hasText: "Last line." }).click();
     await expect(page.locator(".cm-content [data-live-block=visual]")).toHaveCount(2);
+  });
+
+  test("draws inside list items and quotes, which stay a list and a quote", async ({ openLive }) => {
+    const indent = (text: string, prefix: string) => text.split("\n").map((line) => prefix + line).join("\n");
+    const doc = [
+      "- First item",
+      "",
+      indent(fence("svg", CIRCLE), "  "),
+      "- Second item",
+      "",
+      "> Quoted",
+      indent(fence("svg", CIRCLE.replace('id="dot"', 'id="quoted"')), "> "),
+      "",
+      "After.",
+    ].join("\n");
+    const page = await openLive(doc);
+    const visuals = page.locator(".cm-content [data-live-block=visual]");
+    await expect(visuals).toHaveCount(2);
+    await expect(visuals.nth(0).frameLocator("iframe").locator("#dot")).toBeVisible();
+    await expect(visuals.nth(1).frameLocator("iframe").locator("#quoted")).toBeVisible();
+    await expect(page.locator(".cm-content")).not.toContainText("```svg");
+
+    // One list of two items, the drawing in the first at its text's column.
+    await expect(page.locator(".cm-content .vault-md-ul > .vault-md-li")).toHaveCount(2);
+    await expect(visuals.nth(0).locator("xpath=ancestor::*[contains(@class, 'vault-md-li')]")).toHaveCount(1);
+    const list = await stableBox(page.locator(".cm-content .vault-md-ul"));
+    const drawing = await stableBox(visuals.nth(0));
+    expect(drawing.x).toBeGreaterThan(list.x + 8);
+    await expect(visuals.nth(1).locator("xpath=ancestor::*[contains(@class, 'vault-md-blockquote')]")).toHaveCount(1);
+
+    // Clicking a drawing selects it, a double-click opens its source, as at the top level.
+    const quoted = visuals.nth(1);
+    await quoted.evaluate((element) => element.scrollIntoView({ block: "center" }));
+    const box = await stableBox(quoted);
+    await page.mouse.dblclick(box.x + box.width / 2, box.y + box.height / 2);
+    await expect(page.locator(".cm-content")).toContainText("> ```svg");
+    await expect(page.locator(".vault-cm-visual-preview").frameLocator("iframe").locator("#quoted")).toBeVisible();
+  });
+
+  test("the Insert menu, /svg and /html start a drawing with its title selected", async ({ openLive }) => {
+    const page = await openLive("# Drawings\n\nText.\n");
+    await setCaret(page, (await editorText(page)).length);
+    await page.getByTestId("toolbar-insert").click();
+    await page.getByRole("menu").getByRole("menuitem", { name: "SVG drawing" }).click();
+    await expect.poll(() => selectedText(page)).toBe("Title");
+    await page.keyboard.type("Sales");
+    expect(await editorText(page)).toContain("```svg\n<svg viewBox=\"0 0 600 270\">\n  <title>Sales</title>");
+    await expect(page.locator(".vault-cm-visual-preview").frameLocator("iframe").locator("rect").first()).toBeVisible();
+
+    await setCaret(page, (await editorText(page)).length);
+    await page.keyboard.press("Enter");
+    await page.keyboard.type("/html");
+    await acceptCompletion(page, /HTML block/);
+    await expect.poll(() => selectedText(page)).toBe("Title");
+    expect(await editorText(page)).toContain("```html render\n<style>");
+    const preview = page.locator(".vault-cm-visual-preview");
+    await preview.evaluate((element) => element.scrollIntoView({ block: "center" }));
+    await expect(preview.frameLocator("iframe").locator(".card").first()).toBeVisible();
   });
 
   test("clicks below visuals land on the clicked line", async ({ openLive }) => {

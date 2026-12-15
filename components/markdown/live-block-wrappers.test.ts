@@ -48,6 +48,11 @@ describe("Live block wrappers", () => {
     expect(wrappers("> Quoted\n> still quoted\n\nAfter.")).toEqual(["blockquote: 1..2", "p: 1..2", "p: 4..4"]);
   });
 
+  it("keeps a block drawn inside a quote in the quote", () => {
+    const doc = "> Look:\n> ```svg\n> <svg></svg>\n> ```\n> After.\n\nOut.";
+    expect(wrappers(doc, [{ startLine: 2, endLine: 4 }])).toEqual(["blockquote: 1..5", "p: 1..1", "p: 5..5", "p: 7..7"]);
+  });
+
   it("gives every other top-level block a plain wrapper", () => {
     expect(wrappers("```js\nx\n```\n\n***\n\nText.")).toEqual(["block: 1..3", "vault-live-hr: 5..5", "p: 7..7"]);
   });

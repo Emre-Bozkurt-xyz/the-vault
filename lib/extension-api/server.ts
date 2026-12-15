@@ -140,12 +140,22 @@ export type LoadWorkspaceAgendaEvents = (context: {
   documents: Pick<ExtensionAgentDocumentsApi, "listWithMarkdown">;
 }) => WorkspaceAgendaEvent[] | Promise<WorkspaceAgendaEvent[]>;
 
+/**
+ * Checks a fence of this extension's (`syntax.fences`) that an agent just
+ * wrote: agents can't see what they draw, so this is how they hear that it
+ * will fail. Return a short message for the agent, or null when it draws (or
+ * when you can't tell). Called on the server for each new fence a write adds;
+ * keep it quick, and never let it throw or hang.
+ */
+export type CheckFence = (fence: { name: string; source: string }) => Promise<string | null>;
+
 export type ExtensionServerModule = {
   manifestId: string;
   state: readonly ExtensionStateDeclaration[];
   actions: readonly VaultExtensionAgentAction[];
   loadRenderData: LoadRenderData | null;
   loadWorkspaceAgendaEvents: LoadWorkspaceAgendaEvents | null;
+  checkFence: CheckFence | null;
 };
 
 export function defineServer<const M extends ExtensionManifest>(
@@ -155,6 +165,7 @@ export function defineServer<const M extends ExtensionManifest>(
     actions?: ReadonlyArray<ExtensionAction<M>>;
     loadRenderData?: LoadRenderData;
     loadWorkspaceAgendaEvents?: LoadWorkspaceAgendaEvents;
+    checkFence?: CheckFence;
   },
 ): ExtensionServerModule {
   return {
@@ -165,6 +176,7 @@ export function defineServer<const M extends ExtensionManifest>(
     actions: (server.actions ?? []) as unknown as VaultExtensionAgentAction[],
     loadRenderData: server.loadRenderData ?? null,
     loadWorkspaceAgendaEvents: server.loadWorkspaceAgendaEvents ?? null,
+    checkFence: server.checkFence ?? null,
   };
 }
 

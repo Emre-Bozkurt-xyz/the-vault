@@ -10,6 +10,7 @@ import {
 import {
   Bold,
   Braces,
+  ChartColumn,
   ChevronDown,
   Code,
   Grid2x2,
@@ -26,6 +27,7 @@ import {
   ListChecks,
   ListOrdered,
   Minus,
+  PanelsTopLeft,
   Pilcrow,
   Plus,
   Quote,
@@ -81,7 +83,9 @@ export type MarkdownFormat =
   | "codeFence"
   | "table"
   | "region"
-  | "horizontalRule";
+  | "horizontalRule"
+  | "svgDrawing"
+  | "htmlDrawing";
 
 type MarkdownToolbarProps = {
   /** Applies a format to the editor; each format refocuses the editor itself. */
@@ -139,6 +143,8 @@ const insertMenu: ReadonlyArray<{ format: MarkdownFormat; label: string; icon: I
   { format: "assetGroup", label: "Asset group", icon: Grid2x2 },
   { format: "codeFence", label: "Code block", icon: SquareCode },
   { format: "table", label: "Table", icon: Table2 },
+  { format: "svgDrawing", label: "SVG drawing", icon: ChartColumn },
+  { format: "htmlDrawing", label: "HTML block", icon: PanelsTopLeft },
   { format: "region", label: "Region", icon: Braces },
   { format: "horizontalRule", label: "Divider", icon: Minus },
 ];

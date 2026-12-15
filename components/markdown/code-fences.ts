@@ -44,12 +44,14 @@ export function codeFenceAt(state: EditorState, position = state.selection.main.
   const lines = raw ? raw.replace(/\n$/, "").split("\n") : [];
   // Normalize list markers on an opening line to their continuation indentation.
   const continuation = openPrefix.replace(/(?:[-+*]|\d+[.)])\s/g, (match) => " ".repeat(match.length));
-  const consistent = continuation === prefix && !prefix.includes("\t") && lines.every((line) => line.startsWith(prefix) || !line.trim());
+  // An empty line in a quoted fence is a bare `>`.
+  const bare = prefix.trimEnd();
+  const consistent = continuation === prefix && !prefix.includes("\t") && lines.every((line) => line.startsWith(prefix) || !line.trim() || (bare !== "" && line.trimEnd() === bare));
   return {
     from: node.from, to: node.to, bodyFrom, bodyTo, info, prefix, delimiter,
     infoFrom: infoNode ? infoNode.from : open.to, infoTo: infoNode ? infoNode.to : open.to,
     closed: Boolean(close),
-    source: lines.map((line) => line.startsWith(prefix) ? line.slice(prefix.length) : line).join("\n"),
+    source: lines.map((line) => line.startsWith(prefix) ? line.slice(prefix.length) : bare !== "" && line.trimEnd() === bare ? "" : line).join("\n"),
     formatError: !close ? "Close this code fence before formatting." : !consistent ? "This block has mixed Markdown indentation. Use consistent fence and body indentation to format it." : undefined,
   };
 }

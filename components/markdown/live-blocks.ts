@@ -231,6 +231,7 @@ type SyntaxRange = {
   to: number;
 };
 type Tree = ReturnType<typeof syntaxTree>;
+type TreeNode = ReturnType<Tree["resolveInner"]>;
 
 const assetGroupFenceCapturePattern = /^:::assets(?:\s*\{([^}\n]*)\})?\s*$/i;
 const calloutStartPattern = /^>\s?\[!([^\]\s]+)\]([+-])?\s*/i;
@@ -3724,17 +3725,18 @@ function getLiveVisualBlocks(state: EditorState, codeRanges: SyntaxRange[]): Liv
   const blocks: LiveVisualBlock[] = [];
 
   for (const range of codeRanges) {
-    const opening = state.doc.lineAt(range.from);
-    const info = /^ {0,3}(?:`{3,}|~{3,})(.*)$/.exec(opening.text)?.[1];
-    const drawn = info ? drawnFence(info) : null;
-    if (!drawn) continue;
-
     let node: ReturnType<Tree["resolveInner"]> | null = syntaxTree(state).resolveInner(range.from, 1);
     while (node && node.name !== "FencedCode") node = node.parent;
-    if (node?.parent?.name !== "Document") continue;
+    if (!node || !drawableFencePlace(state, node)) continue;
 
     const fence = codeFenceAt(state, range.from + 1);
-    if (!fence?.closed || fence.from !== range.from || !fence.source.trim()) continue;
+    if (!fence?.closed || fence.from !== range.from || fence.formatError || !fence.source.trim()) continue;
+    const drawn = drawnFence(fence.info);
+    if (!drawn) continue;
+
+    const opening = state.doc.lineAt(range.from);
+    // On a list marker's own line (`- ```svg`) the drawing would hide the marker.
+    if (!/^[\s>]*$/.test(fence.prefix) || !/^[\s>]*$/.test(state.doc.sliceString(opening.from, range.from))) continue;
 
     const closing = state.doc.lineAt(fence.to);
     blocks.push({
@@ -3750,6 +3752,23 @@ function getLiveVisualBlocks(state: EditorState, codeRanges: SyntaxRange[]): Liv
   }
 
   return blocks;
+}
+
+/**
+ * A fence Live draws: at the top level, or inside list items and quotes
+ * (where Read draws it too). Not inside a callout, whose own widget draws its
+ * body.
+ */
+function drawableFencePlace(state: EditorState, fence: TreeNode): boolean {
+  let quote: TreeNode | null = null;
+  for (let node = fence.parent; node; node = node.parent) {
+    if (node.name === "Document") {
+      return !quote || !calloutStartPattern.test(state.doc.lineAt(quote.from).text.trimStart());
+    }
+    if (node.name === "Blockquote") quote = node;
+    else if (node.name !== "ListItem" && node.name !== "BulletList" && node.name !== "OrderedList") return false;
+  }
+  return false;
 }
 
 function getLiveMathBlocks(

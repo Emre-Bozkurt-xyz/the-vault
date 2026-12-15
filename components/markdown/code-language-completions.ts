@@ -3,8 +3,9 @@ import { EditorSelection, type ChangeSpec, type EditorState, type TransactionSpe
 import type { EditorView } from "@codemirror/view";
 
 import { codeLanguages } from "@/lib/code/languages";
-import { codeTemplate } from "@/lib/code/templates";
+import { codeTemplate, type CodeTemplate } from "@/lib/code/templates";
 import { extensionFences } from "@/lib/extension-host/fences";
+import { visualStarterBody, visualStarters } from "@/lib/visuals/starters";
 import { codeFenceAt, type CodeFence } from "./code-fences";
 
 /**
@@ -48,6 +49,12 @@ export function openingFenceWordAt(state: EditorState, pos: number): FenceWordTa
   return { from: pos - word.length, to: pos, word, fence };
 }
 
+/** What a new block of this language starts with: a program, or a drawing to edit. */
+function starter(languageId: string): CodeTemplate | null {
+  const drawing = languageId === "svg" ? visualStarters.svg : languageId === "html render" ? visualStarters.html : null;
+  return drawing ? { body: visualStarterBody(drawing), select: drawing.select } : codeTemplate(languageId);
+}
+
 /** A list marker on the opening line becomes plain indentation on the body. */
 function continuation(openPrefix: string): string {
   return openPrefix.replace(/(?:[-+*]|\d+[.)])\s/g, (marker) => " ".repeat(marker.length));
@@ -73,7 +80,7 @@ export function codeLanguageCompletionSpec(
   const { fence, from, to } = target;
   const opening = state.doc.lineAt(fence.from);
   const shift = languageId.length - (to - from);
-  const template = codeTemplate(languageId);
+  const template = starter(languageId);
   const changes: ChangeSpec[] = [{ from, to, insert: languageId }];
 
   // Where the new body text starts after all changes, and what it contains.
@@ -103,9 +110,10 @@ export function codeLanguageCompletionSpec(
   return { changes, selection, userEvent: "input.complete", scrollIntoView: true };
 }
 
-/** What the menu offers: the code languages, then the fences extensions draw. */
+/** What the menu offers: the code languages, then the fences that draw. */
 const offered: readonly { id: string; label: string; aliases: readonly string[]; draws?: boolean }[] = [
-  ...codeLanguages,
+  ...codeLanguages.map((language) => (language.id === "svg" ? { ...language, draws: true } : language)),
+  { id: "html render", label: "HTML, drawn", aliases: [], draws: true },
   ...[...extensionFences.keys()].map((name) => ({
     id: name,
     label: name[0].toUpperCase() + name.slice(1),
@@ -137,7 +145,7 @@ export function codeLanguageCompletionSource(context: CompletionContext): Comple
   const options: Completion[] = ranked.map(({ language }) => ({
     label: language.id,
     displayLabel: language.label,
-    detail: language.draws ? "drawn" : codeTemplate(language.id) ? "starter code" : undefined,
+    detail: language.draws ? "drawn" : starter(language.id) ? "starter code" : undefined,
     type: "text",
     apply(view: EditorView, _completion: Completion, _from: number, applyTo: number) {
       const current = openingFenceWordAt(view.state, applyTo);

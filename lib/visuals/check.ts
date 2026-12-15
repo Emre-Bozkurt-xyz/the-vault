@@ -3,35 +3,49 @@ import remarkParse from "remark-parse";
 import { unified } from "unified";
 
 import { visualVariableNames } from "@/lib/visuals/variables";
-import { MAX_VISUAL_SOURCE_LENGTH, svgSize, visualFenceKind, type VisualKind } from "@/lib/visuals/fence";
+import { drawnFence, extensionFences, type DrawnFence } from "@/lib/extension-host/fences";
+import { MAX_VISUAL_SOURCE_LENGTH, svgSize, type VisualKind } from "@/lib/visuals/fence";
 
 export type VisualWarning = { line: number; message: string };
+
+/** A drawn fence in a document: core's or an extension's (`lib/extension-host/fences.ts`). */
+export type WrittenFence = { line: number; fence: DrawnFence; source: string };
 
 /**
  * What an agent should know about the drawn fences it just wrote, since it
  * can't see them: what won't draw or load, and what a phone will cut off. Text
  * matching, not a parse: the browser decides what runs, this only advises.
- * Fences already in `before` are left out.
+ * Fences already in `before` are left out. An extension's fences are checked
+ * by the extension, on the server (`extensionFenceWarnings`).
  */
 export function visualWarnings(markdown: string, before = ""): VisualWarning[] {
-  const known = new Set(visualFences(before).map(fenceKey));
-  return visualFences(markdown)
-    .filter((fence) => !known.has(fenceKey(fence)))
-    .flatMap((fence) => messagesFor(fence).map((message) => ({ line: fence.line, message })));
+  return newDrawnFences(markdown, before).flatMap(({ line, fence, source }) =>
+    fence.owner === null ? messagesFor({ kind: fence.name, source }).map((message) => ({ line, message })) : [],
+  );
 }
 
-type VisualFence = { line: number; kind: VisualKind; source: string };
+/** The drawn fences in `markdown` that `before` does not already have. */
+export function newDrawnFences(markdown: string, before = ""): WrittenFence[] {
+  const known = new Set(drawnFences(before).map(fenceKey));
+  return drawnFences(markdown).filter((fence) => !known.has(fenceKey(fence)));
+}
 
-const fenceKey = (fence: VisualFence) => `${fence.kind}\n${fence.source}`;
+const fenceKey = ({ fence, source }: WrittenFence) => `${fence.owner ?? ""}\n${fence.name}\n${source}`;
 
-function visualFences(markdown: string): VisualFence[] {
+const extensionNames = [...extensionFences.keys()].map((name) => name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
+const mayHaveDrawnFence = new RegExp(
+  `(?:\`{3}|~{3})[^\\S\\n]*(?:svg|html?\\b.*\\brender${extensionNames.map((name) => `|${name}`).join("")})\\b`,
+  "i",
+);
+
+function drawnFences(markdown: string): WrittenFence[] {
   // Most documents have none: skip the parse.
-  if (!/(?:`{3}|~{3})[^\S\n]*(?:svg|html?\b.*\brender)\b/i.test(markdown)) return [];
-  const fences: VisualFence[] = [];
+  if (!mayHaveDrawnFence.test(markdown)) return [];
+  const fences: WrittenFence[] = [];
   const visit = (node: Root | RootContent) => {
     if (node.type === "code") {
-      const kind = visualFenceKind([node.lang, node.meta].filter(Boolean).join(" "));
-      if (kind) fences.push({ kind, source: node.value, line: node.position?.start.line ?? 1 });
+      const fence = drawnFence([node.lang, node.meta].filter(Boolean).join(" "));
+      if (fence) fences.push({ fence, source: node.value, line: node.position?.start.line ?? 1 });
     } else if ("children" in node) {
       for (const child of node.children) visit(child);
     }
@@ -40,7 +54,7 @@ function visualFences(markdown: string): VisualFence[] {
   return fences;
 }
 
-function messagesFor({ kind, source }: VisualFence): string[] {
+function messagesFor({ kind, source }: { kind: VisualKind; source: string }): string[] {
   if (source.length > MAX_VISUAL_SOURCE_LENGTH) {
     return [`This visual is over ${MAX_VISUAL_SOURCE_LENGTH / 1024} KB, so its source is shown instead of a drawing.`];
   }

@@ -6,6 +6,7 @@ import {
 } from "@/extensions/registry.server";
 import type { ExtensionManifest } from "@/lib/extension-api";
 import type { VaultExtensionAgentAction } from "@/lib/extensions/types";
+import type { VisualWarning, WrittenFence } from "@/lib/visuals/check";
 
 /**
  * Full view of the installed extensions: manifest plus server module, including
@@ -78,4 +79,26 @@ export function listAgentActions(): readonly AgentActionEntry[] {
 
 export function findAgentAction(actionId: string): AgentActionEntry | null {
   return agentActions.find((entry) => entry.action.id === actionId) ?? null;
+}
+
+/** At most this many fences are checked per write; the rest go unchecked. */
+const MAX_CHECKED_FENCES = 20;
+
+/**
+ * Warnings from the extensions that draw these fences (`checkFence`), for an
+ * agent's write. Core fences are left to `visualWarnings`. A check that fails
+ * says nothing: it only advises.
+ */
+export async function extensionFenceWarnings(fences: readonly WrittenFence[]): Promise<VisualWarning[]> {
+  const checks = fences
+    .flatMap(({ line, fence, source }) => {
+      const check = fence.owner === null ? null : serverExtensionEntries.find((entry) => entry.manifest.id === fence.owner)?.server?.checkFence;
+      return check ? [{ line, run: () => check({ name: fence.name, source }) }] : [];
+    })
+    .slice(0, MAX_CHECKED_FENCES);
+  const results = await Promise.all(checks.map(({ run }) => run().catch(() => null)));
+  return checks.flatMap(({ line }, index) => {
+    const message = results[index];
+    return message ? [{ line, message }] : [];
+  });
 }

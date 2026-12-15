@@ -74,6 +74,20 @@ describe("codeLanguageCompletionSpec", () => {
     expect(result.selected).toBe("Hello, world!");
   });
 
+  it("starts a drawing from a starter that follows the theme, its title selected", () => {
+    const svg = choose("```sv", 5, "svg");
+    expect(svg.doc).toMatch(/^```svg\n<svg viewBox="0 0 600 270">\n[\s\S]*var\(--chart-1\)[\s\S]*<\/svg>\n```$/);
+    expect(svg.selected).toBe("Title");
+    const html = choose("- item\n  ```htm", 15, "html render");
+    expect(html.doc.split("\n")[1]).toBe("  ```html render");
+    expect(html.doc.split("\n").slice(2).every((line) => line.startsWith("  "))).toBe(true);
+    expect(html.selected).toBe("Title");
+  });
+
+  it("offers drawn html after the code language", () => {
+    expect(optionsAt("```html")?.slice(0, 2)).toEqual(["html", "html render"]);
+  });
+
   it("leaves existing code alone and only changes the language", () => {
     expect(choose("```\nx = 1\n```", 3, "python").doc).toBe("```python\nx = 1\n```");
   });

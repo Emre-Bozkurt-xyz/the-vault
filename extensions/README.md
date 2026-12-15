@@ -328,8 +328,15 @@ export default defineServer(manifest, {
   state: [{ version: 1, schema: stopwatchStateSchema }],
   actions: [/* agent actions; `agent: false` for UI-only ones */],
   loadRenderData: async (context) => null, // data a page must fetch first
+  checkFence: async ({ name, source }) => null, // a fence you draw, written by an agent
 });
 ```
+
+`checkFence` is for extensions that claim `syntax.fences`: agents can't see
+what they draw, so when an MCP write adds one of your fences, return a short
+message if it will not draw (Mermaid returns its parse error), or null. It
+runs on the server for each new fence, so keep it quick, and never let it
+throw or hang (Mermaid parses in a worker thread with a time limit).
 
 Actions are what MCP agents call, and what your own UI calls through
 `useExtensionAction`: one permission-checked dispatcher for both.

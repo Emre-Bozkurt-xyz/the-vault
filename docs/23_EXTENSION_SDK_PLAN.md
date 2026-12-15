@@ -362,6 +362,7 @@ export default defineServer(manifest, {
                    assetIds?(state): string[]; noAssetIds?: true }>;  // files the state uses (2026-11-24)
   actions?: ExtensionAction[];
   loadRenderData?: (ctx: RenderDataContext) => Promise<JsonValue>;
+  checkFence?: (fence: { name; source }) => Promise<string | null>; // 2026-12-14: warn agents about a fence that won't draw
 });
 ```
 

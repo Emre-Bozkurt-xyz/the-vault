@@ -132,13 +132,25 @@ describe("getMarkdownLiveBlocks", () => {
     expect(state.doc.sliceString(blocks[0].from, blocks[0].to)).toBe("```svg\n<svg></svg>\n```");
   });
 
-  it("leaves code samples, open, empty and nested fences as source", () => {
+  it("draws fences inside list items and quotes, without their prefixes", () => {
+    const list = editor("- item\n\n  ```svg\n  <svg>\n    <g/>\n  </svg>\n  ```\n- next\n");
+    expect(shape(getMarkdownLiveBlocks(list))).toEqual(["visual 3-7"]);
+    expect(getMarkdownLiveBlocks(list)[0]).toMatchObject({ body: "<svg>\n  <g/>\n</svg>" });
+
+    const quote = editor("> Look:\n>\n> ```html render\n> <b>a</b>\n>\n> <i>b</i>\n> ```\n");
+    expect(shape(getMarkdownLiveBlocks(quote))).toEqual(["visual 3-7"]);
+    expect(getMarkdownLiveBlocks(quote)[0]).toMatchObject({ body: "<b>a</b>\n\n<i>b</i>" });
+
+    const both = editor("> - item\n>   ```svg\n>   <svg></svg>\n>   ```\n");
+    expect(shape(getMarkdownLiveBlocks(both))).toEqual(["visual 2-4"]);
+  });
+
+  it("leaves code samples, open, empty, marker-line, callout and nested fences as source", () => {
     for (const markdown of [
       "```html\n<b>a</b>\n```\n",
       "```svg\n<svg></svg>\n",
       "```svg\n\n```\n",
-      "- item\n\n  ```svg\n  <svg></svg>\n  ```\n",
-      "> ```svg\n> <svg></svg>\n> ```\n",
+      "- ```svg\n  <svg></svg>\n  ```\n",
       "````md\n```svg\n<svg></svg>\n```\n````\n",
     ]) {
       expect(shape(getMarkdownLiveBlocks(editor(markdown)))).toEqual([]);
@@ -324,6 +336,11 @@ describe("getMarkdownLiveBlocks", () => {
     // line is not excluded, its body is.
     const doc = ["- item", "  ```", "  | a | b |", "  | - | - |", "  ```", "", "| c | d |", "| - | - |"].join("\n");
     expect(shape(getMarkdownLiveBlocks(editor(doc)))).toEqual(["table 7-8"]);
+  });
+
+  it("leaves a fence inside a callout to the callout", () => {
+    const doc = ["> [!note] Drawing", "> ```svg", "> <svg></svg>", "> ```"].join("\n");
+    expect(shape(getMarkdownLiveBlocks(editor(doc)))).toEqual(["callout 1-4"]);
   });
 
   it("lets a callout run over a quoted fence (overlapping ranges)", () => {

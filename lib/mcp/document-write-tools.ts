@@ -35,7 +35,8 @@ import {
 } from "@/lib/mcp/document-edits";
 import { failure, json, runTool } from "@/lib/mcp/tool-result";
 import { documentPath } from "@/lib/mcp/workspace-index";
-import { visualWarnings } from "@/lib/visuals/check";
+import { extensionFenceWarnings } from "@/lib/extension-host/server";
+import { newDrawnFences, visualWarnings } from "@/lib/visuals/check";
 import {
   createFolderForUser,
   listAccessibleFoldersForUser,
@@ -57,9 +58,13 @@ async function resolveFolderForUser(
   return resolved.folder;
 }
 
-/** Warnings about drawn fences this call wrote, when there are any. */
-function visualFields(markdown: string, before?: string) {
-  const warnings = visualWarnings(markdown, before);
+/**
+ * Warnings about drawn fences this call wrote, when there are any: core's own
+ * checks, and the drawing extensions' (a Mermaid diagram that doesn't parse).
+ */
+async function visualFields(markdown: string, before?: string) {
+  const warnings = [...visualWarnings(markdown, before), ...(await extensionFenceWarnings(newDrawnFences(markdown, before)))]
+    .sort((a, b) => a.line - b.line);
   return warnings.length > 0 ? { visualWarnings: warnings } : {};
 }
 
@@ -136,7 +141,7 @@ export function registerVaultDocumentWriteTools(server: McpServer): void {
           id,
           path: documentPath(target?.path ?? null, createdTitle),
           ...templateResultFields(plan),
-          ...visualFields(plan.markdown ?? ""),
+          ...(await visualFields(plan.markdown ?? "")),
         });
       }),
   );
@@ -544,7 +549,7 @@ export function registerVaultDocumentWriteTools(server: McpServer): void {
           },
         );
 
-        return json({ ok: true, applied, length: markdown.length, ...visualFields(markdown, before) });
+        return json({ ok: true, applied, length: markdown.length, ...(await visualFields(markdown, before)) });
       }),
   );
 
@@ -572,7 +577,7 @@ export function registerVaultDocumentWriteTools(server: McpServer): void {
           },
         );
 
-        return json({ ok: true, length: result.markdown.length, ...visualFields(result.markdown, before) });
+        return json({ ok: true, length: result.markdown.length, ...(await visualFields(result.markdown, before)) });
       }),
   );
 
@@ -618,7 +623,7 @@ export function registerVaultDocumentWriteTools(server: McpServer): void {
           return failure(`No heading matching "${heading}" was found.`);
         }
 
-        return json({ ok: true, length: result.markdown.length, ...visualFields(result.markdown, before) });
+        return json({ ok: true, length: result.markdown.length, ...(await visualFields(result.markdown, before)) });
       }),
   );
 }

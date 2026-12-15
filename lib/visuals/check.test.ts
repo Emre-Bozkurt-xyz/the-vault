@@ -3,7 +3,9 @@ import { fileURLToPath } from "node:url";
 
 import { describe, expect, it } from "vitest";
 
-import { visualWarnings } from "./check";
+import { extensionFenceWarnings } from "@/lib/extension-host/server";
+
+import { newDrawnFences, visualWarnings } from "./check";
 
 const fence = (info: string, body: string) => `\`\`\`${info}\n${body}\n\`\`\``;
 const messages = (markdown: string, before?: string) => visualWarnings(markdown, before).map((warning) => warning.message);
@@ -42,6 +44,18 @@ describe("visualWarnings", () => {
     expect(messages(`New line\n\n${old}`, old)).toEqual([]);
     expect(messages(`${old}\n\n${fence("svg", "<svg></svg>")}`, old)).toHaveLength(1);
   });
+});
+
+describe("extension fences", () => {
+  it("finds new mermaid fences, in lists too, and leaves them to the extension", async () => {
+    const old = fence("mermaid", "flowchart LR\n  A --> B");
+    const markdown = `${old}\n\n- item\n\n  ${fence("mermaid", "flowchart LR\n  A -->").replace(/\n/g, "\n  ")}`;
+    const added = newDrawnFences(markdown, old);
+    expect(added).toEqual([{ line: 8, fence: { owner: "vault.mermaid", name: "mermaid" }, source: "flowchart LR\n  A -->" }]);
+    expect(visualWarnings(markdown, old)).toEqual([]);
+    const warnings = await extensionFenceWarnings(added);
+    expect(warnings).toEqual([{ line: 8, message: expect.stringMatching(/^This Mermaid diagram does not parse/) }]);
+  }, 30_000);
 });
 
 describe("the visuals guide", () => {

@@ -84,6 +84,8 @@ export function liveBlockWrapperRanges(state: EditorState, drawn: LiveDrawnLines
   const { doc } = state;
   /** Lists wrapped so far: a drawn block inside one is part of its item. */
   const lists: { first: number; last: number }[] = [];
+  /** Quotes wrapped so far, the same way. */
+  const quotes: { first: number; last: number }[] = [];
 
   const lineNumber = (pos: number) => doc.lineAt(pos).number;
   const firstLine = (node: SyntaxNode) => lineNumber(node.from);
@@ -114,13 +116,19 @@ export function liveBlockWrapperRanges(state: EditorState, drawn: LiveDrawnLines
     }
   };
 
+  /** Drawn blocks wholly inside a quote (a drawn fence) are part of it. */
+  const spills = (first: number, last: number) =>
+    drawn.groups.some((group) => group.startLine <= last && group.endLine >= first && (group.startLine < first || group.endLine > last)) ||
+    (touchesDrawn(first, last) && !drawn.groups.some((group) => group.startLine >= first && group.endLine <= last));
+
   const wrapQuote = (node: SyntaxNode, depth: number) => {
     const first = firstLine(node);
     const last = lastLine(node);
-    if (touchesDrawn(first, last) || /^\s*>\s*\[!/.test(doc.line(first).text)) {
+    if (spills(first, last) || /^\s*>\s*\[!/.test(doc.line(first).text)) {
       wrapRuns("", depth, first, last);
       return;
     }
+    if (depth === 0) quotes.push({ first, last });
     wrap("vault-md-blockquote", depth, first, last);
     for (let child = node.firstChild; child; child = child.nextSibling) {
       if (child.name === "Blockquote") wrapQuote(child, depth + 1);
@@ -197,7 +205,8 @@ export function liveBlockWrapperRanges(state: EditorState, drawn: LiveDrawnLines
   }
 
   for (const { startLine, endLine } of drawn.groups) {
-    if (endLine > doc.lines || lists.some((list) => startLine >= list.first && startLine <= list.last)) continue;
+    const inside = (block: { first: number; last: number }) => startLine >= block.first && startLine <= block.last;
+    if (endLine > doc.lines || lists.some(inside) || quotes.some(inside)) continue;
     wrap("", 0, startLine, endLine);
   }
 

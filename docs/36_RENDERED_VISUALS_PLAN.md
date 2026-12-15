@@ -1,9 +1,10 @@
 # Rendered visuals plan: SVG, Mermaid and HTML blocks
 
-> **State, 2026-12-14:** Steps 1-6 are built: SVG, Mermaid and HTML, with or
-> without a script, draw in Read, Live and on public pages. Small steps are
-> left in "Open steps" at the end; how it works today is in
-> `reference/editor.md`.
+> **State, 2026-12-14:** Steps 1-6 and the small steps 4b, 4c and 6b are
+> built: SVG, Mermaid and HTML, with or without a script, draw in Read, Live
+> (lists and quotes too) and on public pages, and agents hear when a diagram
+> won't parse. Left: a real phone and the desktop app (6c), and step 7 only
+> if needed. How it works today is in `reference/editor.md`.
 
 ## Goal
 
@@ -130,10 +131,10 @@ call `get_visual_guide` for facts, so the two cannot drift.
 | [x] | 2. SVG and script-free HTML, in Read and public pages | Done 2026-12-14. `frame-src` enforcement moved to step 6: a script-free frame cannot navigate itself |
 | [x] | 3. The same in Live mode | Done 2026-12-14, top-level fences; the drawing stays beside its open source |
 | [x] | 4. Guide, `get_visual_guide`, MCP instructions and warnings | Done 2026-12-14; not yet tried from a real chat |
-| [ ] | 4b. Live mode: fences inside list items and quotes | They draw in Read; Live shows their source |
-| [ ] | 4c. Insert menu and slash items for a drawing | Today you type the fence |
+| [x] | 4b. Live mode: fences inside list items and quotes | Done 2026-12-14. Callouts already drew through their own rendering; a fence on a list marker's own line stays source |
+| [x] | 4c. Insert menu and slash items for a drawing | Done 2026-12-14: Insert → SVG drawing / HTML block, `/svg`, `/html`, starters in the language menu; Mermaid already had `/diagram` |
 | [x] | 5. Fence rendering in the extension SDK, then the Mermaid extension | Done 2026-12-14. The ES-module build, so each diagram type loads its own chunks; colours mapped to the theme |
 | [x] | 6. HTML with script | Done 2026-12-14, with `frame-src` enforced. A script can still open a Vault page in its own frame (the policy must allow this site), but as a stranger: no cookies are sent |
-| [ ] | 6b. Check Mermaid source for agents | The server can't parse a diagram, so a write never warns about a broken one; the reader sees the error |
-| [ ] | 6c. Try it all in the desktop app and on a phone | Only Playwright's browsers so far |
+| [x] | 6b. Check Mermaid source for agents | Done 2026-12-14: Mermaid's parser in a worker thread, through the SDK's `checkFence`. Not yet tried from a real chat |
+| [ ] | 6c. Try it all in the desktop app and on a phone | A phone-sized browser passes (`e2e/visuals.phone.spec.ts`); a real phone and the desktop app wait on the user |
 | [ ] | 7. A ` ```chart ` fence (data plus a chart type) | Only if SVG charts prove not good enough |

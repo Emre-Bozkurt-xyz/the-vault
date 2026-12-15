@@ -229,6 +229,7 @@ import {
   toggleTaskCommand,
 } from "@/components/markdown/live-lists";
 import { planListStyleToggle, type ListStyleTarget } from "@/lib/markdown/lists";
+import { visualStarters, type VisualStarter } from "@/lib/visuals/starters";
 import { useKeybindings } from "@/components/shortcuts/KeybindingsProvider";
 import { shortcutsByScope } from "@/lib/shortcuts/registry";
 import type { ResolvedKeybindings } from "@/lib/shortcuts/resolve";
@@ -2122,6 +2123,11 @@ export function MarkdownEditor({
       return;
     }
 
+    if (format === "svgDrawing" || format === "htmlDrawing") {
+      insertVisualStarter(view, visualStarters[format === "svgDrawing" ? "svg" : "html"]);
+      return;
+    }
+
     const linePrefix: Record<MarkdownFormat, string | null> = {
       paragraph: null,
       heading1: "# ",
@@ -2141,6 +2147,8 @@ export function MarkdownEditor({
       table: null,
       region: null,
       horizontalRule: null,
+      svgDrawing: null,
+      htmlDrawing: null,
     };
     const prefix = linePrefix[format];
 
@@ -7185,6 +7193,22 @@ function toggleCodeFence(view: EditorView) {
   const fence = `\`\`\`\n${selectedText || ""}\n\`\`\``;
   if (!insertBlockInListItem(view, fence, 3)) insertBlock(view, fence, 3);
   startCompletion(view);
+}
+
+/**
+ * A starter drawing (`lib/visuals/starters.ts`), with its title selected so the
+ * first keystroke renames it; the source stays open beside the drawing. In a
+ * list item it continues the item, like a code block.
+ */
+function insertVisualStarter(view: EditorView, starter: VisualStarter) {
+  const offset = starter.fence.indexOf(starter.select);
+  if (insertBlockInListItem(view, starter.fence, offset)) {
+    // The list helper indents the lines, so find the title again.
+    const head = view.state.selection.main.head;
+    view.dispatch({ selection: EditorSelection.range(head, head + starter.select.length) });
+    return;
+  }
+  insertBlock(view, starter.fence, offset, starter.select.length);
 }
 
 /**

@@ -25,6 +25,10 @@ read the document sees the drawing, on public pages and share links too.
 For a table, a list, a callout or math, use Markdown: it stays easy to edit and
 to search.
 
+To start one, choose **Insert → SVG drawing** or **HTML block**, or type `/svg`
+or `/html`: you get a small example that already follows the theme, with its
+title selected so you can type over it.
+
 ## A diagram
 
 [Mermaid](https://mermaid.js.org/intro/) turns text into a diagram, which makes
@@ -218,5 +222,5 @@ is shrunk to fit there; in **Read** mode it scrolls sideways instead of getting
 too small to read. Double-click
 it, or choose **Edit source**, to open its code; the drawing stays below and
 follows your typing. A block with a script keeps its own clicks, so use the
-button in its corner to open the code. A drawing inside a list item or a quote shows its code in
-Live mode, and draws in **Read** mode.
+button in its corner to open the code. Drawings inside list items, quotes and
+callouts draw too.
