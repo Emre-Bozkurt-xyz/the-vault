@@ -107,6 +107,7 @@ Feature-area plans:
 | Live mode structure (block wrappers, one stylesheet for Live and Read) | `35_LIVE_BLOCK_ARCHITECTURE_PLAN.md` |
 | Rendered visuals (SVG, Mermaid and HTML fences) | `36_RENDERED_VISUALS_PLAN.md` |
 | Code completion in code blocks, variable index | `37_CODE_COMPLETION_PLAN.md` |
+| Agent plugin (separate repo: MCP, skills, hook for Claude, OpenAI, Antigravity) | `38_AGENT_PLUGIN_PLAN.md` |
 
 Standing contracts: `CSS_CONTRACT.md` (styling document content),
 `DEN_EMBED_BRIDGE.md` (the Den embed bridge).

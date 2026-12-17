@@ -4,6 +4,7 @@ import {
   KNOWLEDGE_BASE_MISSING_HINT,
   buildKnowledgeBaseContext,
   findKnowledgeBase,
+  renderKnowledgeBaseContext,
   type KnowledgeBaseDocument,
   type KnowledgeBaseFolder,
   type KnowledgeBaseSnapshot,
@@ -127,7 +128,7 @@ describe("buildKnowledgeBaseContext", () => {
     const context = buildKnowledgeBaseContext(snapshot());
 
     expect(context).toEqual({
-      knowledgeBase: { folderId: "f-kb", path: ".kb", noteCount: 5 },
+      knowledgeBase: { path: ".kb", noteCount: 5 },
       rules: { id: id(1), path: ".kb/README", markdown: readme.markdown },
       index: { id: id(2), path: ".kb/Index", markdown: index.markdown },
     });
@@ -157,37 +158,29 @@ describe("buildKnowledgeBaseContext", () => {
     expect(paths).not.toContain("Work/Ops");
     expect(paths[0]).toBe(".kb/projects/Deploy pipeline");
 
-    expect(context.relevant?.[0]).toMatchObject({
-      id: id(3),
-      summary: "How the app deploys",
-      type: "project",
-      status: "active",
-      updated: "2026-12-06",
-      matchedTerms: expect.arrayContaining(["deploy"]),
-      missedTerms: expect.arrayContaining(["readme"]),
-      markdown: deploy.markdown,
-      // Links reach outside the kb, within what the caller can read.
-      links: [
-        { id: id(4), path: ".kb/me/Profile", summary: "Who the user is" },
-        { id: id(9), path: "Work/Ops", summary: "Work ops" },
-      ],
-    });
-    expect(context.relevant?.[0]?.hits.length).toBeGreaterThan(0);
+    expect(context.relevant?.[0]).toMatchObject({ id: id(3), markdown: deploy.markdown });
+    // Its text already carries its links' ids, so they are not repeated.
+    expect(context.relevant?.[0]).not.toHaveProperty("links");
+    expect(context.relevant?.[0]).not.toHaveProperty("rest");
   });
 
-  it("orders the response relevant notes, then index, then rules", () => {
-    // Agents read top down, and a client may cut a long result at the end.
-    expect(Object.keys(buildKnowledgeBaseContext(snapshot(), { task: "deploy" }))).toEqual([
-      "knowledgeBase",
-      "relevant",
-      "index",
-      "rules",
-    ]);
-    expect(Object.keys(buildKnowledgeBaseContext(snapshot()))).toEqual([
-      "knowledgeBase",
-      "index",
-      "rules",
-    ]);
+  it("lists links the text names only by title", () => {
+    const titled = doc(id(7), "Release notes", projects.id, projects.path, "release steps: see [[Ops]]");
+    const context = buildKnowledgeBaseContext(snapshot([readme, index, titled, ops]), { task: "release" });
+    if (!context.knowledgeBase) throw new Error("expected a knowledge base");
+    // Links reach outside the kb, within what the caller can read.
+    expect(context.relevant?.[0]?.links).toEqual([{ id: id(9), path: "Work/Ops", summary: "Work ops" }]);
+  });
+
+  it("names the other notes, and the Index by its matching lines", () => {
+    const context = buildKnowledgeBaseContext(snapshot(), { task: "retired scripts" });
+    if (!context.knowledgeBase) throw new Error("expected a knowledge base");
+    expect(context.relevant?.map((note) => note.id)).toEqual([id(5)]);
+    expect(context.others).toEqual([".kb/me/Profile", ".kb/projects/Deploy pipeline"]);
+    expect(context.index).toEqual({ id: id(2), path: ".kb/Index", hits: [] });
+
+    const deployIndex = buildKnowledgeBaseContext(snapshot(), { task: "deploy" });
+    expect(deployIndex).toMatchObject({ index: { hits: [{ line: 2 }] } });
   });
 
   it("respects limit", () => {
@@ -196,34 +189,61 @@ describe("buildKnowledgeBaseContext", () => {
     expect(context.relevant).toHaveLength(1);
   });
 
-  it("packs whole bodies in rank order within maxChars and marks the rest", () => {
-    // Budget fits the top note only; the next does not; a later, smaller one does.
-    const big = doc(id(7), "Deploy deploy deploy", projects.id, projects.path, `deploy ${"x".repeat(200)}`);
+  it("shows the first part of a best match that is too long, never leaves it out", () => {
+    const line = `deploy ${"x".repeat(92)}`;
+    const big = doc(id(7), "Deploy deploy", projects.id, projects.path, Array(100).fill(line).join("\n"));
     const small = doc(id(8), "Deploy tip", projects.id, projects.path, "deploy");
-    const context = buildKnowledgeBaseContext(
-      snapshot([readme, index, big, small]),
-      { task: "deploy", maxChars: big.markdown.length - 1 },
-    );
+    const context = buildKnowledgeBaseContext(snapshot([readme, index, big, small]), {
+      task: "deploy",
+      maxChars: 2000,
+    });
     if (!context.knowledgeBase) throw new Error("expected a knowledge base");
 
     const [first, second] = context.relevant ?? [];
     expect(first?.id).toBe(id(7));
-    expect(first?.markdown).toBeUndefined();
-    expect(first?.omitted).toEqual({ chars: big.markdown.length });
-    expect(second?.markdown).toBe("deploy");
-    expect(context.note).toMatch(/1 note did not fit/);
+    // 60% of the budget, in whole lines, so the next note still fits.
+    expect(first?.markdown.split("\n")).toHaveLength(12);
+    expect(first?.rest).toEqual({ startLine: 13, chars: 88 * 100 - 1 });
+    expect(second).toEqual({ id: id(8), path: ".kb/projects/Deploy tip", markdown: "deploy" });
+  });
 
-    const roomy = buildKnowledgeBaseContext(
-      snapshot([readme, index, big, small]),
-      { task: "deploy", maxChars: big.markdown.length + small.markdown.length },
-    );
-    if (!roomy.knowledgeBase) throw new Error("expected a knowledge base");
-    expect(roomy.relevant?.every((note) => note.markdown !== undefined)).toBe(true);
-    expect(roomy.note).toBeUndefined();
+  it("lists what there is no room for, with its size", () => {
+    const big = doc(id(7), "Deploy deploy", projects.id, projects.path, `---\nsummary: Big one\n---\ndeploy ${"x".repeat(5000)}`);
+    const context = buildKnowledgeBaseContext(snapshot([readme, index, big]), { task: "deploy", maxChars: 1000 });
+    expect(context).toMatchObject({
+      relevant: [],
+      more: [{ id: id(7), summary: "Big one", chars: big.markdown.length }],
+    });
+  });
+
+  it("lists a weak match instead of spending the budget on it", () => {
+    const strong = doc(id(7), "Garden watering schedule", projects.id, projects.path, "garden watering schedule");
+    const weak = doc(id(8), "Car", projects.id, projects.path, `${"y ".repeat(50)} schedule`);
+    const context = buildKnowledgeBaseContext(snapshot([readme, index, strong, weak]), {
+      task: "garden watering schedule",
+    });
+    if (!context.knowledgeBase) throw new Error("expected a knowledge base");
+    expect(context.relevant?.map((note) => note.id)).toEqual([id(7)]);
+    expect(context.more?.map((note) => note.id)).toEqual([id(8)]);
   });
 
   it("says so when no note matches the task", () => {
     const context = buildKnowledgeBaseContext(snapshot(), { task: "zebra" });
-    expect(context).toMatchObject({ relevant: [], note: expect.stringMatching(/index/) });
+    // The Index is then the way in, so it comes whole.
+    expect(context).toMatchObject({ relevant: [], index: { markdown: index.markdown } });
+    expect(renderKnowledgeBaseContext(context)).toMatch(/No note matched/);
+  });
+
+  it("renders notes as written, what answers the task first and the rules last", () => {
+    // Agents read top down, and a client may cut a long result at the end.
+    const rendered = renderKnowledgeBaseContext(buildKnowledgeBaseContext(snapshot(), { task: "deploy" }));
+    const order = [`=== .kb/projects/Deploy pipeline [${id(3)}]`, `=== .kb/Index [${id(2)}]`, `=== .kb/README [${id(1)}]`];
+    const places = order.map((heading) => rendered.indexOf(heading));
+    expect(places.every((place) => place >= 0)).toBe(true);
+    expect([...places].sort((a, b) => a - b)).toEqual(places);
+    expect(rendered).toContain(deploy.markdown);
+    expect(renderKnowledgeBaseContext(buildKnowledgeBaseContext(snapshot([ops], [work])))).toBe(
+      KNOWLEDGE_BASE_MISSING_HINT,
+    );
   });
 });

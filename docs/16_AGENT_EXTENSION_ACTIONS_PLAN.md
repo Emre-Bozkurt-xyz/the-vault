@@ -130,8 +130,9 @@ cowork UI all call through it):
 `lib/mcp/extension-tools.ts` registers two dispatcher tools (wired in
 `app/api/mcp/route.ts`):
 
-- `list_extension_actions` — discovery (optional `documentId` to scope it); the
-  model is told to call it first.
+- `list_extension_actions` — discovery. Since 2026-12-17: without `extension`, a
+  line per action; with it, that extension's `agentGuide` and its actions with
+  their inputs as short types (optional `documentId` to scope it).
 - `run_extension_action` — `{ actionId, documentId?, input }`; `input` is a
   generic object on the MCP boundary because the real schema is per-action and
   discovered via `list_extension_actions`.

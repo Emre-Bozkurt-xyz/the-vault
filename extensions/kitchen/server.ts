@@ -130,17 +130,18 @@ function amountText(amount: PantryAmount): string | null {
   }
 }
 
+/** A stock row for an agent. A pantry has dozens, so only what is so is said. */
 function describeEntry({ item, freshness }: StockEntry) {
   return {
     name: item.name,
     members: item.members ?? undefined,
     location: item.location,
     amount: amountText(item.amount),
-    out: item.out,
-    onShoppingList: item.buy,
+    ...(item.out ? { out: true } : {}),
+    ...(item.buy ? { onShoppingList: true } : {}),
     ...(item.buy && item.got ? { ticked: true } : {}),
-    dates: item.dates,
-    freshness: describeFreshness(freshness),
+    ...(Object.keys(item.dates).length > 0 ? { dates: item.dates } : {}),
+    ...(freshness.state === "none" ? {} : { freshness: describeFreshness(freshness) }),
     note: item.note ?? undefined,
   };
 }
@@ -463,6 +464,13 @@ export default defineServer(manifest, {
     const list = await documents.listWithMarkdown(parsed.data.folderId ? { folder: parsed.data.folderId } : {});
     return expiryEvents(kitchensIn(list), from, to, rulesIn(list).shelfLife);
   },
+  agentGuide: `Each home's pantry is a document with a pantry block; recipes carry ingredient cards.
+- "What can I make with X?": cookWith. Pass \`kitchen\` when the user says or implies where they are; otherwise it returns every kitchen that has X, so pick from the conversation or ask. Invent dishes from that kitchen's stock, and offer a saved recipe only when it fits well.
+- "What should I make?": useSoon and matchRecipes.
+- Offer what is missing through addToShoppingList.
+- A recipe the user wants to keep (a link, a caption, a photo, pasted text): saveRecipe, not a plain document. If you cannot open a link, ask for the caption or a screenshot.
+- Stock changes: adjustStock, one call for a whole batch such as a receipt. A cooked meal: cookRecipe, showing its preview before \`apply\`. Do not edit pantry lines by hand.
+- Elsewhere an omitted \`kitchen\` means the current one. If the user is somewhere else, pass it; setCurrentKitchen changes the stored one.`,
   actions: [
     {
       id: "vault.kitchen.listKitchens",
@@ -501,7 +509,7 @@ export default defineServer(manifest, {
       id: "vault.kitchen.getStock",
       title: "Get a kitchen's stock",
       description:
-        "What a kitchen holds: each item's location, amount, dates and freshness (state fresh/soon/today/check/past/none, use-by day, days left, whether the date is an estimate). Out-of-stock items are included only when asked.",
+        "What a kitchen holds: each item's location, amount, dates and freshness (state fresh/soon/today/check/past, use-by day, days left, whether the date is an estimate; absent when unknown). Out-of-stock items are included only when asked.",
       scope: "workspace",
       mutates: false,
       permissions: ["document:read"],

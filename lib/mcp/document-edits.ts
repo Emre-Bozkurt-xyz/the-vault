@@ -9,6 +9,66 @@ function truncate(value: string, length = 60): string {
   return collapsed.length > length ? `${collapsed.slice(0, length)}…` : collapsed;
 }
 
+const SHOWN_TEXT_CHARS = 400;
+
+/** `text` with the differences an agent typically introduces removed, and where each kept character was. */
+function loosen(text: string): { loose: string; at: number[] } {
+  let loose = "";
+  const at: number[] = [];
+  for (let index = 0; index < text.length; index += 1) {
+    const character = text[index]!;
+    if (/\s/.test(character)) continue;
+    loose += /[\u2018\u2019]/.test(character)
+      ? "'"
+      : /[\u201c\u201d]/.test(character)
+        ? '"'
+        : /[\u2013\u2014]/.test(character)
+          ? "-"
+          : character.toLowerCase();
+    at.push(index);
+  }
+  return { loose, at };
+}
+
+const lineAt = (text: string, index: number) => text.slice(0, index).split("\n").length;
+
+/**
+ * What to say when an anchor is not in the text. Most misses differ only in
+ * spacing, quotes, dashes or case, so show the text that is really there: the
+ * agent can retry at once instead of reading the document again.
+ */
+function anchorNotFound(text: string, anchor: string): Error {
+  const wanted = loosen(anchor).loose;
+  if (wanted.length >= 4) {
+    const { loose, at } = loosen(text);
+    const found = loose.indexOf(wanted);
+    if (found !== -1 && loose.indexOf(wanted, found + 1) === -1) {
+      const start = at[found]!;
+      const actual = text.slice(start, at[found + wanted.length - 1]! + 1);
+      if (actual.length <= SHOWN_TEXT_CHARS) {
+        return new Error(
+          `Anchor not found exactly. Line ${lineAt(text, start)} has this instead; use it as written:\n${actual}`,
+        );
+      }
+      return new Error(
+        `Anchor not found exactly, but line ${lineAt(text, start)} on differs only in spacing, quotes or case. Read it from there and use it as written.`,
+      );
+    }
+  }
+  return new Error(`Anchor not found: the text may have changed, so read that part again. Looked for: "${truncate(anchor)}"`);
+}
+
+function anchorAmbiguous(text: string, anchor: string): Error {
+  const lines: number[] = [];
+  for (let index = text.indexOf(anchor); index !== -1 && lines.length < 6; index = text.indexOf(anchor, index + 1)) {
+    lines.push(lineAt(text, index));
+  }
+  const shown = lines.slice(0, 5).join(", ");
+  return new Error(
+    `Anchor is ambiguous: it is on lines ${shown}${lines.length > 5 ? " and more" : ""}. Include more of the text around the one you mean. Looked for: "${truncate(anchor)}"`,
+  );
+}
+
 type ResolvedEdit = { index: number; length: number; newString: string };
 
 /**
@@ -25,15 +85,11 @@ function resolveAnchoredEdits(text: string, edits: AnchoredEdit[]): ResolvedEdit
     const index = text.indexOf(edit.oldString);
 
     if (index === -1) {
-      throw new Error(
-        `Anchor not found — re-read the section. old_string: "${truncate(edit.oldString)}"`,
-      );
+      throw anchorNotFound(text, edit.oldString);
     }
 
     if (text.indexOf(edit.oldString, index + 1) !== -1) {
-      throw new Error(
-        `Anchor is ambiguous (matches more than once) — include more surrounding context. old_string: "${truncate(edit.oldString)}"`,
-      );
+      throw anchorAmbiguous(text, edit.oldString);
     }
 
     return { index, length: edit.oldString.length, newString: edit.newString };
@@ -187,15 +243,11 @@ export function insertBlockAfterText(
   const index = text.indexOf(anchor);
 
   if (index === -1) {
-    throw new Error(
-      `Anchor not found — re-read the section. text: "${truncate(anchor)}"`,
-    );
+    throw anchorNotFound(text, anchor);
   }
 
   if (text.indexOf(anchor, index + 1) !== -1) {
-    throw new Error(
-      `Anchor is ambiguous (matches more than once) — include more surrounding context. text: "${truncate(anchor)}"`,
-    );
+    throw anchorAmbiguous(text, anchor);
   }
 
   insertBlockWithSpacing(ytext, index + anchor.length, rawBlock);

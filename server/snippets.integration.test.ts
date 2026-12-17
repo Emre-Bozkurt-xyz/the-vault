@@ -41,7 +41,12 @@ describe.skipIf(!databaseUrl)("snippet MCP tools (database)", () => {
     if (!handler) throw new Error(`No tool ${tool}`);
     const result = await handler(args, { authInfo: { extra: { userId } } });
     const body = result.content[0]?.text ?? "";
-    return { error: result.isError ? body : null, data: result.isError ? null : tryJson(body) };
+    return {
+      error: result.isError ? body : null,
+      data: result.isError ? null : tryJson(body),
+      // A text returned with its facts comes in a block of its own.
+      text: result.content[1]?.text,
+    };
   }
 
   function tryJson(value: string) {
@@ -108,7 +113,8 @@ describe.skipIf(!databaseUrl)("snippet MCP tools (database)", () => {
 
   it("reads and edits a snippet by name, with anchored edits", async () => {
     const read = await call(owner, "read_snippet", { snippet: "headings" });
-    expect(read.data).toMatchObject({ name: "Headings", css: ".vault-md-h1 { color: rebeccapurple; }" });
+    expect(read.data).toMatchObject({ name: "Headings" });
+    expect(read.text).toBe(".vault-md-h1 { color: rebeccapurple; }");
     expect(read.data?.documents).toEqual([{ id: doc, path: "Snippet tools doc" }]);
 
     const updated = await call(owner, "update_snippet", {
@@ -170,9 +176,15 @@ describe.skipIf(!databaseUrl)("snippet MCP tools (database)", () => {
     expect(repeated).toMatchObject({ ok: false, message: expect.stringMatching(/more than once/) });
   });
 
-  it("serves the guide whole or by section", async () => {
-    const whole = await call(owner, "get_snippet_guide", {});
-    expect(whole.data?.text).toMatch(/# CSS snippets/);
+  it("opens the long guide with its sections, and serves one or several", async () => {
+    const opening = await call(owner, "get_snippet_guide", {});
+    expect(opening.data?.text).toMatch(/# CSS snippets[\s\S]*- The class contract \(/);
+    expect(opening.data?.text).not.toMatch(/vault-md-h1/);
+    const two = await call(owner, "get_snippet_guide", { section: ["Limits", "Recipes"] });
+    expect(two.data?.text).toMatch(/## Limits[\s\S]*## Recipes/);
+    // Its own title is all of it.
+    const whole = await call(owner, "get_snippet_guide", { section: "CSS snippets" });
+    expect(whole.data?.text).toMatch(/## Troubleshooting/);
     const section = await call(owner, "get_snippet_guide", { section: "The class contract" });
     expect(section.data?.text).toMatch(/vault-md-h1/);
     expect(section.data?.text).not.toMatch(/## Examples gallery/);

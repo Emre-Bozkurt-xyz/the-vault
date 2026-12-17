@@ -4,11 +4,15 @@ import {
   collectFolderSubtreeIds,
   resolveFolderRef,
 } from "@/lib/folder-paths";
+import { documentAtPath, idOfReference } from "@/lib/mcp/document-ref";
 import { documentPath } from "@/lib/mcp/workspace-index";
 import {
   listDocumentsForUser,
+  listDocumentsInOwnedFoldersFromOthers,
   listDocumentsInOwnedFoldersFromOthersWithBody,
+  listDocumentSummariesForUser,
   listSharedDocumentsForUser,
+  listSharedDocumentSummariesForUser,
 } from "@/server/documents-data";
 import {
   listAccessibleFoldersForUser,
@@ -139,6 +143,38 @@ export function resolveFolderScope(
         : [resolved.folder.id],
     ),
   };
+}
+
+/**
+ * The document id behind a tool's `documentId` argument: an id, or the path of
+ * a document the user can open. An id is passed on unchecked, since every tool
+ * checks access to it anyway; a path is only looked up among readable ones.
+ */
+export async function resolveDocumentId(userId: string, ref: string): Promise<string> {
+  const id = idOfReference(ref);
+  if (id) return id;
+
+  const [folders, owned, shared, foreign] = await Promise.all([
+    listAccessibleFoldersForUser(userId),
+    listDocumentSummariesForUser(userId),
+    listSharedDocumentSummariesForUser(userId),
+    listDocumentsInOwnedFoldersFromOthers(userId),
+  ]);
+  const folderPaths = new Map(folders.map((folder) => [folder.id, folder.path]));
+  const readable = new Map(
+    [...owned, ...shared, ...foreign].map((document) => [
+      document.id,
+      {
+        id: document.id,
+        path: documentPath(
+          document.folderId ? (folderPaths.get(document.folderId) ?? null) : null,
+          document.title,
+        ),
+      },
+    ]),
+  );
+
+  return documentAtPath([...readable.values()], ref).id;
 }
 
 /**

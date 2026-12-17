@@ -1,29 +1,21 @@
 /**
  * The MCP `instructions` string: clients add it to the agent's context on
- * connect, so it is the one place to teach the workflow across tools. Keep it
- * short — it is paid for in every conversation — and name only tools that
+ * connect, so it is the one place to teach the workflow across tools.
+ *
+ * Keep it well under `INSTRUCTIONS_MAX_CHARS`: it is paid for in every
+ * conversation, and Claude Code was seen cutting a longer one short (at about
+ * 4,100 characters, 2026-12-16). What belongs to one feature goes in its guide,
+ * its tool's description or its extension's `agentGuide`. Name only tools that
  * exist.
  */
-export const vaultMcpInstructions = `Vault is the user's personal notes and documents app. Documents are Markdown, organized in folders, and may be shared between users.
+export const INSTRUCTIONS_MAX_CHARS = 2_800;
 
-Knowledge base:
-- A folder named \`.kb\`, when the user has one, is their shared knowledge base for agents: who they are, their projects, decisions and preferences. Before a task that depends on such context, call get_context first with a short description of the task; it returns the rules, the index and the most relevant notes. Follow links from there with read_document, and write durable facts you learn back the way the rules say.
+export const vaultMcpInstructions = `Vault is the user's notes and documents app: Markdown documents in folders, some of them shared with other people.
 
-Finding things:
-- Documents are addressed by id; every listing also gives a \`path\` (folder path + title, e.g. "Courses/CS101/Todo"). Several documents can share a title in different folders, so reason with paths, not titles alone.
-- When a request names a place ("my CS101 todo", "work notes"), start with list_folders, then search_documents or list_documents with \`folder\` set. Folder arguments take an id or a path.
-- A document named \`.template\` in a folder is that folder's template for new documents (nested folders inherit it). create_document starts from it when you omit \`markdown\`; when you supply \`markdown\` it names the template so you can read it and follow its structure.
-- search_documents is ranked: query words match whole words and word starts in title, aliases, summary, tags, folder path, headings and body, and partial matches come lower with the terms each missed. Use get_outline and read_document (by heading or line range) to read large documents in parts; both also return the document's links and backlinks.
-- An embed \`![[asset:<id>|…]]\` in a document is an uploaded file; read_asset shows you the image.
-
-Editing:
-- Read before editing. edit_document takes exact, unique old_string anchors and never needs the whole document; append_to_document and insert_at_heading need no anchors. Edits merge live with anyone else editing.
-- update_document changes the title and frontmatter properties (tags, summary, status, project, aliases), not the body.
-- Agent edits create restore points; list_versions / restore_version undo them. delete_document moves a document to the Bin (list_deleted_documents, restore_document).
-- Visuals: a \`\`\`mermaid, \`\`\`svg or \`\`\`html render fence is drawn in place. Use mermaid for diagrams, svg for charts, html for layouts and interactive pieces, and plain Markdown where it does the job. Call get_visual_guide before the first one: use the theme variables, give every svg a viewBox, and load nothing from elsewhere (no CDN scripts or libraries). You cannot see the result, so fix any \`visualWarnings\` a write returns.
-- Styling: CSS snippets restyle the documents they are attached to, for everyone who reads them; read_document lists a document's snippets. Call get_snippet_guide before writing CSS, and put document-wide font, colour and line height on \`:scope\`. create_snippet and update_snippet return the compiler's diagnostics: fix warnings (dropped rules) and heed info notes (rules that will not show in Live mode); set_document_snippets attaches, detaches and orders them (owner only). Snippets are never deleted by agents: detach instead.
-
-Extensions:
-- Optional features (tasks, calendars, calculations, dictionary, stickers, kitchen) expose actions through list_extension_actions and run_extension_action. Call list_extension_actions first for ids and input schemas. If a needed extension is listed under disabledExtensions, ask the user to enable it in Settings → Extensions.
-- Checklist items ("- [ ] …", with optional :due[YYYY-MM-DD]) are tasks. With the Tasks extension enabled, use vault.tasks.listTasks to find them (each comes with its document's folder path; filter with \`folder\`), then setTaskStatus / setTaskDue / setTaskPriority / setTaskRepeat with the task's documentId and ordinal, and addTask (prefer documentId) — rather than editing checkbox text by hand. These need the user's local date as \`today\`.
-- Kitchen: each home's pantry is a document with a \`:::pantry\` block, and recipes carry \`:::ingredients\` cards. For "what can I make with X?" call vault.kitchen.cookWith, passing \`kitchen\` when the user says or implies where they are (otherwise it returns every kitchen that has X; pick from the conversation or ask). Come up with dishes from that kitchen's stock yourself, and offer one of the user's saved recipes only when it fits well. For open "what should I make?" questions, start from vault.kitchen.useSoon and vault.kitchen.matchRecipes. Offer missing items through vault.kitchen.addToShoppingList. When the user shares a recipe to keep (a link, a caption, a photo, pasted text), save it with vault.kitchen.saveRecipe rather than create_document; if you cannot open a link, ask for the caption or a screenshot. Change stock with vault.kitchen.adjustStock (one call for a whole batch, such as a receipt) and record a meal with vault.kitchen.cookRecipe (show its preview before \`apply\`), rather than editing pantry lines by hand. Elsewhere an omitted \`kitchen\` means the stored current one; when the user says they are somewhere else, pass it (vault.kitchen.setCurrentKitchen updates the stored one).`;
+- Knowledge base: a root folder named \`.kb\`, when there is one, holds what agents should know about the user: who they are, their projects, decisions and preferences. Before a task that depends on any of that, call get_context with the task in a sentence. Write durable facts you learn back, the way its rules say.
+- Finding: a document has an id and a path ("Courses/CS101/Todo"), and tools take either. Titles repeat across folders, so go by path. When a request names a place, start with list_folders; to find by words, search_documents.
+- Reading: a long document comes in parts. Read the heading or lines you need rather than all of it. \`![[asset:<id>|…]]\` is an uploaded file; read_asset shows an image.
+- Writing: read before you edit. Change text with edit_document and add with append_to_document or insert_at_heading, never by resending a document: someone may be typing in it. update_document changes the title, tags and other properties. Your edits can be undone (list_versions, restore_version) and deleted documents wait in the Bin.
+- New documents: a folder's \`.template\` document is its starting text; create_document uses it when you leave out \`markdown\`.
+- Features and syntax: read_guide explains each one (callouts, boards, links, templates and more). Read get_visual_guide before drawing a chart, diagram or layout, and get_snippet_guide before writing CSS. You cannot see the result, so fix any warning a write returns.
+- Extensions add actions, for example for tasks, calendars, calculations, definitions, and food and recipes. list_extension_actions shows what the user has and run_extension_action runs one. Prefer them to editing the text they manage: a "- [ ] …" line is a task. If one you need is turned off, ask the user to turn it on in Settings → Extensions.`;

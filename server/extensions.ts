@@ -24,6 +24,7 @@ import {
   applyAnchoredEdits,
   insertAtHeading,
 } from "@/lib/mcp/document-edits";
+import { schemaSignature } from "@/lib/mcp/schema-signature";
 import { withLiveDocumentText } from "@/lib/collab-write";
 import { getAssetForUser } from "@/server/assets";
 import {
@@ -90,11 +91,8 @@ export type AgentActionDescriptor = {
   mutates: boolean;
   extensionId: string;
   extensionName: string;
-  permissions: ExtensionPermission[];
   /** JSON Schema of the action's input, for the model to construct a valid call. */
   inputSchema: unknown;
-  /** JSON Schema of the action's `data` return, when the action declares one. */
-  outputSchema?: unknown;
   /**
    * Present only when discovery was scoped to a document. For document-scoped
    * actions: how many of this extension's state rows exist in that document
@@ -121,8 +119,9 @@ export type DisabledExtensionSummary = {
 export type AgentActionDiscovery = {
   /** Access summary when scoped to a document, so the model knows what it can do. */
   document?: { id: string; canRead: boolean; canEdit: boolean };
-  count: number;
   actions: AgentActionDescriptor[];
+  /** The enabled extensions those actions belong to. */
+  extensions: Array<{ id: string; name: string; description: string; agentGuide: string | null }>;
   disabledExtensions: DisabledExtensionSummary[];
 };
 
@@ -158,11 +157,7 @@ function describeAction(entry: AgentActionEntry): AgentActionDescriptor {
     mutates: action.mutates ?? false,
     extensionId: extension.id,
     extensionName: extension.name,
-    permissions: action.permissions ?? [],
     inputSchema: z.toJSONSchema(action.input, { io: "input" }),
-    ...(action.output
-      ? { outputSchema: z.toJSONSchema(action.output, { io: "output" }) }
-      : {}),
   };
 }
 
@@ -186,10 +181,19 @@ export async function listAgentActionsForUser(
     );
 
   const disabledExtensions = summarizeDisabledExtensions(enabledIds);
+  const withActions = new Set(entries.map((entry) => entry.extension.id));
+  const extensions = serverExtensionEntries
+    .filter(({ manifest }) => withActions.has(manifest.id))
+    .map(({ manifest, server }) => ({
+      id: manifest.id,
+      name: manifest.name,
+      description: manifest.description,
+      agentGuide: server?.agentGuide ?? null,
+    }));
 
   if (!documentId) {
     const actions = entries.map(describeAction);
-    return { count: actions.length, actions, disabledExtensions };
+    return { actions, extensions, disabledExtensions };
   }
 
   const access = await getDocumentAccess(userId, documentId);
@@ -224,8 +228,8 @@ export async function listAgentActionsForUser(
       canRead: access.canRead,
       canEdit: access.canEdit,
     },
-    count: actions.length,
     actions,
+    extensions,
     disabledExtensions,
   };
 }
@@ -491,7 +495,11 @@ export async function runAgentActionForUser({
     // A readable, path-qualified message the model can act on, rather than a
     // raw issue array.
     throw new Error(
-      `Invalid input for ${actionId}:\n${z.prettifyError(parsedResult.error)}`,
+      `Invalid input for ${actionId}:\n${z.prettifyError(parsedResult.error)}${
+        caller === "agent"
+          ? `\nExpected input: ${schemaSignature(z.toJSONSchema(entry.action.input, { io: "input" }))}`
+          : ""
+      }`,
     );
   }
 

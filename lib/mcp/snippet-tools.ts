@@ -4,9 +4,13 @@ import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { SNIPPET_LIMITS } from "@/lib/config/snippet-limits";
 import { applyAnchoredEditsToString } from "@/lib/mcp/document-edits";
 import { guideResult } from "@/lib/mcp/guide";
-import { failure, json, runTool } from "@/lib/mcp/tool-result";
+import { guideSectionInput } from "@/lib/mcp/inputs";
+import { ADDS, CHANGES, READS } from "@/lib/mcp/annotations";
+import { DOCUMENT_NOT_FOUND } from "@/lib/mcp/document-ref";
+import { documentIdInput } from "@/lib/mcp/inputs";
+import { failure, json, minute, runTool, withBody } from "@/lib/mcp/tool-result";
 import { resolveMcpUserId } from "@/lib/mcp/user";
-import { loadWorkspaceSnapshot } from "@/lib/mcp/workspace-context";
+import { loadWorkspaceSnapshot, resolveDocumentId } from "@/lib/mcp/workspace-context";
 import { compileSnippetCached } from "@/lib/snippets/cache";
 import { getDocumentForUser } from "@/server/documents-data";
 import { announceDocumentStylesChanged, announceSnippetsChanged } from "@/server/snippet-events";
@@ -37,9 +41,7 @@ const snippetRefInput = z
   .trim()
   .min(1)
   .max(100)
-  .describe("The snippet's id or its name (from list_snippets).");
-
-const documentIdInput = z.string().uuid().describe("The document id.");
+  .describe("Snippet name or id.");
 
 const nameInput = z
   .string()
@@ -57,7 +59,6 @@ const cssInput = z
     "The CSS. Start document-wide font, colour, line height and --snip-* variables on `:scope` (the document body), then style blocks with the document classes (`.vault-md-h1`, `.vault-md-p`, `.callout`, …); Vault scopes them to the document. Use light-dark() or a leading `:theme(dark)` for the reader's theme. No url(), @import, @font-face or fixed positioning.",
   );
 
-const NOT_FOUND = "Document not found or you do not have access.";
 const OWNER_ONLY =
   "Only the document's owner can see or change its snippets: their CSS is shown to everyone who reads it.";
 const SNIPPET_NOT_FOUND = "Snippet not found. Call list_snippets for ids and names.";
@@ -71,10 +72,10 @@ type ReadableDocument = NonNullable<Awaited<ReturnType<typeof getDocumentForUser
 
 async function ownedDocument(
   userId: string,
-  documentId: string,
+  ref: string,
 ): Promise<{ error: string } | { document: ReadableDocument }> {
-  const document = await getDocumentForUser(userId, documentId);
-  if (!document) return { error: NOT_FOUND };
+  const document = await getDocumentForUser(userId, await resolveDocumentId(userId, ref));
+  if (!document) return { error: DOCUMENT_NOT_FOUND };
   if (document.access.role !== "owner") return { error: OWNER_ONLY };
   return { document };
 }
@@ -100,19 +101,14 @@ export function registerVaultSnippetTools(server: McpServer): void {
     {
       title: "Get the CSS snippet guide",
       description:
-        "Read the CSS snippet guide before writing snippet CSS: the document classes you can target (headings, paragraphs, lists, tables, callouts, embeds, wiki links), the variables, what CSS is allowed and what is dropped, the limits, recipes and a gallery of examples. Pass `section` (a heading, e.g. 'The class contract', 'Callouts', 'What CSS is allowed', 'Examples gallery') to read one part.",
+        "Read before writing snippet CSS: the classes and variables to use, what CSS is allowed and what is dropped, recipes and examples. Without `section` it opens with the list of sections; 'The class contract' and 'What CSS is allowed' are the ones to start with.",
+      annotations: READS,
       inputSchema: {
-        section: z
-          .string()
-          .trim()
-          .min(1)
-          .max(100)
-          .optional()
-          .describe("Return only the section under this heading (text or slug)."),
+        section: guideSectionInput,
       },
     },
     async ({ section }) =>
-      runTool(() => guideResult(GUIDE_SLUG, "get_snippet_guide", section)),
+      runTool(() => guideResult(GUIDE_SLUG, section)),
   );
 
   server.registerTool(
@@ -120,7 +116,8 @@ export function registerVaultSnippetTools(server: McpServer): void {
     {
       title: "List CSS snippets",
       description:
-        "List the current user's CSS snippets (id, name, description, status, size, how many documents use each) and the limits. A snippet is a stylesheet that restyles the body of the documents it is attached to, for everyone who reads them. Pass `documentId` to get only the snippets attached to that document, in the order they apply (only for documents the user owns).",
+        "The user's CSS snippets: stylesheets that restyle the documents they are attached to, for everyone who reads them. With `documentId`, those on that document, in the order they apply.",
+      annotations: READS,
       inputSchema: {
         documentId: documentIdInput.optional(),
       },
@@ -132,33 +129,22 @@ export function registerVaultSnippetTools(server: McpServer): void {
         if (documentId) {
           const owned = await ownedDocument(userId, documentId);
           if ("error" in owned) return failure(owned.error);
-          const attached = await listDocumentSnippetsForOwner(userId, documentId);
+          const attached = await listDocumentSnippetsForOwner(userId, owned.document.id);
           if (!attached) return failure(OWNER_ONLY);
-          return json({
-            documentId,
-            title: owned.document.title,
-            snippets: attachmentView(attached),
-            maxSnippetsPerDocument: SNIPPET_LIMITS.maxSnippetsPerDocument,
-          });
+          return json({ snippets: attachmentView(attached) });
         }
 
         const snippets = await listSnippetsForUser(userId);
         return json({
-          count: snippets.length,
           snippets: snippets.map((snippet) => ({
             id: snippet.id,
             name: snippet.name,
-            description: snippet.description,
+            ...(snippet.description ? { description: snippet.description } : {}),
             status: snippet.status,
             sourceBytes: snippet.sourceBytes,
-            attachedCount: snippet.attachedCount,
-            updatedAt: snippet.updatedAt,
+            documents: snippet.attachedCount,
+            updated: minute(snippet.updatedAt),
           })),
-          limits: {
-            maxSnippets: SNIPPET_LIMITS.maxSnippetsPerUser,
-            maxSnippetsPerDocument: SNIPPET_LIMITS.maxSnippetsPerDocument,
-            maxSourceBytes: SNIPPET_LIMITS.maxSourceBytes,
-          },
         });
       }),
   );
@@ -168,7 +154,8 @@ export function registerVaultSnippetTools(server: McpServer): void {
     {
       title: "Read a CSS snippet",
       description:
-        "Read one of the user's CSS snippets: its CSS source, status, the compiler's diagnostics (rules it dropped and why; an `invalid` snippet applies nowhere until fixed) and the documents it is attached to.",
+        "One snippet: what the compiler dropped and why, the documents it styles, then its CSS. An `invalid` one applies nowhere until fixed.",
+      annotations: READS,
       inputSchema: { snippet: snippetRefInput },
     },
     async ({ snippet }, extra) =>
@@ -181,16 +168,17 @@ export function registerVaultSnippetTools(server: McpServer): void {
         // Memoized by source hash, so this is usually a cache hit.
         const compiled = detail.sourceCss ? compileSnippetCached(detail.sourceCss) : null;
 
-        return json({
-          id: detail.id,
-          name: detail.name,
-          description: detail.description,
-          status: detail.status,
-          updatedAt: detail.updatedAt,
-          diagnostics: compiled?.diagnostics ?? [],
-          documents: await documentsUsing(userId, detail.id),
-          css: detail.sourceCss,
-        });
+        return withBody(
+          {
+            id: detail.id,
+            name: detail.name,
+            ...(detail.description ? { description: detail.description } : {}),
+            status: detail.status,
+            diagnostics: compiled?.diagnostics ?? [],
+            documents: await documentsUsing(userId, detail.id),
+          },
+          detail.sourceCss,
+        );
       }),
   );
 
@@ -199,14 +187,15 @@ export function registerVaultSnippetTools(server: McpServer): void {
     {
       title: "Create a CSS snippet",
       description:
-        "Create a CSS snippet owned by the current user, optionally attaching it to one of their documents (`attachTo`). Read get_snippet_guide first for the classes and allowed CSS. Returns the snippet's id, its status and the compiler's diagnostics: a `warning` is a dropped rule to fix with update_snippet; an `info` note is a rule kept that will not apply in every mode (often Live), so prefer a form that works in both. Attached, it restyles the document for everyone who can read it.",
+        "Create a CSS snippet, and attach it to a document with `attachTo`. Read get_snippet_guide first. The result lists what the compiler found: a `warning` is a dropped rule to fix, an `info` note a rule that will not show in every mode.",
+      annotations: ADDS,
       inputSchema: {
         name: nameInput,
         description: descriptionInput.optional(),
         css: cssInput,
         attachTo: documentIdInput
           .optional()
-          .describe("A document the user owns to attach the new snippet to, after its current snippets."),
+          .describe("Id or path of a document the user owns, to style with it."),
       },
     },
     async ({ name, description, css, attachTo }, extra) =>
@@ -223,15 +212,16 @@ export function registerVaultSnippetTools(server: McpServer): void {
 
         let attached: ReturnType<typeof attachmentView> | undefined;
         let attachError: string | undefined;
-        if (attachTo) {
-          const current = (await listDocumentSnippetsForOwner(userId, attachTo)) ?? [];
-          const result = await setDocumentSnippetsForOwner(userId, attachTo, [
+        if (target && "document" in target) {
+          const documentId = target.document.id;
+          const current = (await listDocumentSnippetsForOwner(userId, documentId)) ?? [];
+          const result = await setDocumentSnippetsForOwner(userId, documentId, [
             ...current.map((row) => row.snippetId),
             created.data.id,
           ]);
           if (result.ok) {
             attached = attachmentView(result.data.attached);
-            await announceDocumentStylesChanged([attachTo], { revalidate: true });
+            await announceDocumentStylesChanged([documentId], { revalidate: true });
           } else {
             attachError = `Created, but not attached: ${result.message}`;
           }
@@ -242,7 +232,7 @@ export function registerVaultSnippetTools(server: McpServer): void {
           name,
           status: created.data.status,
           diagnostics: created.data.diagnostics,
-          ...(attached ? { documentId: attachTo, documentSnippets: attached } : {}),
+          ...(attached ? { documentSnippets: attached } : {}),
           ...(attachError ? { warning: attachError } : {}),
         });
       }),
@@ -253,7 +243,8 @@ export function registerVaultSnippetTools(server: McpServer): void {
     {
       title: "Update a CSS snippet",
       description:
-        "Change one of the user's CSS snippets: its name, description, or CSS. Give the CSS either whole (`css`) or as `edits` (exact, unique old_string anchors from read_snippet, as in edit_document). Every document it is attached to restyles at once for its readers. Returns the new status and the compiler's diagnostics.",
+        "Change a snippet's name, description or CSS: all of it (`css`) or exact pieces (`edits`, as in edit_document). Every document it is on restyles at once. Returns what the compiler found.",
+      annotations: CHANGES,
       inputSchema: {
         snippet: snippetRefInput,
         name: nameInput.optional(),
@@ -262,14 +253,14 @@ export function registerVaultSnippetTools(server: McpServer): void {
         edits: z
           .array(
             z.object({
-              old_string: z.string().min(1).describe("Exact text to replace; must occur once in the CSS."),
-              new_string: z.string().describe("Replacement text."),
+              old_string: z.string().min(1).describe("Exact text, found once."),
+              new_string: z.string(),
             }),
           )
           .min(1)
           .max(50)
           .optional()
-          .describe("Anchored replacements in the current CSS, instead of `css`."),
+          .describe("Instead of `css`."),
       },
     },
     async ({ snippet, name, description, css, edits }, extra) =>
@@ -314,20 +305,21 @@ export function registerVaultSnippetTools(server: McpServer): void {
     {
       title: "Set a document's CSS snippets",
       description:
-        `Set which of the user's snippets style one of their documents, in the order they apply (later ones win ties). Pass the full list: snippets left out are detached (not deleted), an empty list removes all styling. At most ${SNIPPET_LIMITS.maxSnippetsPerDocument}. Only the document's owner can do this. Readers with open tabs see the change at once.`,
+        `Set which snippets style a document the user owns, as the full list in the order they apply (later wins; at most ${SNIPPET_LIMITS.maxSnippetsPerDocument}). Ones left out are detached, not deleted.`,
+      annotations: CHANGES,
       inputSchema: {
         documentId: documentIdInput,
         snippets: z
           .array(snippetRefInput)
-          .max(SNIPPET_LIMITS.maxSnippetsPerDocument)
-          .describe("Snippet ids or names, in the order they should apply."),
+          .max(SNIPPET_LIMITS.maxSnippetsPerDocument),
       },
     },
-    async ({ documentId, snippets }, extra) =>
+    async ({ documentId: ref, snippets }, extra) =>
       runTool(async () => {
         const userId = resolveMcpUserId(extra);
-        const owned = await ownedDocument(userId, documentId);
+        const owned = await ownedDocument(userId, ref);
         if ("error" in owned) return failure(owned.error);
+        const documentId = owned.document.id;
 
         const ids: string[] = [];
         for (const snippet of snippets) {
@@ -344,8 +336,6 @@ export function registerVaultSnippetTools(server: McpServer): void {
         }
 
         return json({
-          documentId,
-          title: owned.document.title,
           changed: result.data.changed,
           snippets: attachmentView(result.data.attached),
         });

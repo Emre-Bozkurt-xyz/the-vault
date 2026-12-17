@@ -9,18 +9,22 @@ const day = z.string().refine((value) => {
   if (!match) return false;
   const date = new Date(Date.UTC(+match[1], +match[2] - 1, +match[3]));
   return date.getUTCFullYear() === +match[1] && date.getUTCMonth() + 1 === +match[2] && date.getUTCDate() === +match[3];
-}, "Must be a real YYYY-MM-DD date.");
+}, "Must be a real YYYY-MM-DD date.").describe("YYYY-MM-DD");
 const time = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/);
-const taskRef = { documentId: z.string().uuid(), ordinal: z.number().int().min(0), today: day };
+const today = day.describe("The user's local date, YYYY-MM-DD");
+const taskRef = { documentId: z.string().uuid(), ordinal: z.number().int().min(0), today };
 
 export default defineServer(manifest, {
+  agentGuide: `A task is a "- [ ] text" line in a document, with an optional :due[YYYY-MM-DD]. Use these actions rather than editing the line: they keep dates, repeats and subtasks right.
+Start with listTasks (narrow it with folder, text or dates), then change a task by its documentId and ordinal. After a delete or move, list again, because later ordinals shift.
+addTask without a documentId puts the task in the user's Inbox.`,
   actions: [
     {
       id: "vault.tasks.listTasks", title: "List Markdown tasks",
-      description: "List indexed tasks in documents you own. Each task carries its document's folderPath and path (e.g. 'Courses/CS101/Todo') and its heading, so same-titled documents in different folders stay distinct. Filter by folder (id or path, subfolders included unless recursive is false) and task text. Dates use YYYY-MM-DD; omit the range to include undated tasks.",
+      description: "List indexed tasks in documents you own. Each comes with its document's path (e.g. 'Courses/CS101/Todo') and heading. `status` is given when it is not open. Omit from and to to include undated tasks.",
       scope: "workspace", mutates: false, permissions: ["document:read"],
       input: z.object({
-        from: day.optional(), to: day.optional(), includeDone: z.boolean().default(false), limit: z.number().int().min(1).max(500).default(200),
+        from: day.optional(), to: day.optional(), includeDone: z.boolean().default(false), limit: z.number().int().min(1).max(500).default(100),
         folder: z.string().min(1).optional().describe("Folder id or path, e.g. 'Courses/CS101'."),
         recursive: z.boolean().default(true).describe("With folder: include subfolders."),
         text: z.string().optional().describe("Only tasks whose text contains this (case-insensitive)."),
@@ -28,11 +32,31 @@ export default defineServer(manifest, {
       async handler(input, context) {
         const tasks = context.tasks;
         if (!tasks) throw new Error("Task read access is required.");
-        const rows = await tasks.list(input as {
-          from?: string; to?: string; includeDone?: boolean; limit?: number;
+        const args = input as {
+          from?: string; to?: string; includeDone?: boolean; limit: number;
           folder?: string; recursive?: boolean; text?: string;
-        });
-        return { data: { tasks: rows }, message: `${rows.length} task(s) found.` };
+        };
+        // One more than asked, to tell a full page from the end.
+        const rows = await tasks.list({ ...args, limit: args.limit + 1 });
+        const shown = rows.slice(0, args.limit).map((row) => ({
+          documentId: row.documentId,
+          ordinal: row.ordinal,
+          path: row.path,
+          heading: row.heading,
+          text: row.text,
+          ...(row.status === "open" ? {} : { status: row.status }),
+          dueDay: row.dueDay,
+          dueTime: row.dueTime,
+          doneDay: row.doneDay,
+          priority: row.priority,
+          repeat: row.repeat,
+        }));
+        return {
+          data: { tasks: shown },
+          message: rows.length > shown.length
+            ? `The first ${shown.length} tasks; there are more. Narrow by folder, text or dates, or raise limit.`
+            : `${shown.length} task(s) found.`,
+        };
       },
     },
     {
@@ -40,7 +64,7 @@ export default defineServer(manifest, {
       description: "Add a task to your Inbox, or to an owned document identified by documentId (preferred: titles can repeat across folders) or by its exact title. A natural-language date at the end is supported.",
       scope: "workspace", mutates: true, permissions: ["document:read", "document:write"],
       input: z.object({
-        text: z.string().trim().min(1).max(2000), today: day,
+        text: z.string().trim().min(1).max(2000), today,
         documentId: z.string().uuid().optional().describe("Target document you own; takes precedence over documentTitle."),
         documentTitle: z.string().trim().min(1).max(255).optional(),
       }),

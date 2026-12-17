@@ -39,3 +39,20 @@ describe("applyAnchoredEditsToString", () => {
     expect(applyAnchoredEditsToString(css, edits)).toBe(ytext.toString());
   });
 });
+
+describe("what a failed anchor says", () => {
+  const text = "# Plan\n\nShip the \u201cnew\u201d tool \u2014 soon.\nSame line.\nSame line.\n";
+  const fail = (oldString: string) => () => applyAnchoredEditsToString(text, [{ oldString, newString: "x" }]);
+
+  it("shows the real text when only quotes, dashes, spacing or case differ", () => {
+    expect(fail('ship the "new"  tool - soon.')).toThrow("Line 3 has this instead; use it as written:\nShip the \u201cnew\u201d tool \u2014 soon.");
+  });
+
+  it("asks for another read when the text is not there", () => {
+    expect(fail("Something else")).toThrow(/not found.*read that part again/);
+  });
+
+  it("says which lines an ambiguous anchor is on", () => {
+    expect(fail("Same line.")).toThrow(/ambiguous: it is on lines 4, 5\./);
+  });
+});

@@ -13,8 +13,17 @@ export function text(value: string): ToolResult {
   return { content: [{ type: "text", text: value }] };
 }
 
+/** Compact on purpose: indentation was a quarter of a typical answer. */
 export function json(value: unknown): ToolResult {
-  return text(JSON.stringify(value, null, 2));
+  return text(JSON.stringify(value));
+}
+
+/**
+ * Facts about a text, then the text itself in its own block. Not a JSON field:
+ * escaping costs tokens, and an agent copies edit anchors straight from it.
+ */
+export function withBody(details: unknown, body: string): ToolResult {
+  return { content: [...json(details).content, { type: "text", text: body }] };
 }
 
 /** An MCP image content block (`data` is base64) followed by what it is. */
@@ -38,4 +47,20 @@ export async function runTool(
   } catch (error) {
     return failure(error instanceof Error ? error.message : "Unexpected error.");
   }
+}
+
+/** A timestamp to the minute: enough to compare and sort by, and half the length. */
+export function minute(date: Date): string {
+  return `${date.toISOString().slice(0, 16)}Z`;
+}
+
+/** The value without its null and undefined fields, at any depth. */
+export function withoutNulls(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(withoutNulls);
+  if (typeof value !== "object" || value === null || value instanceof Date) return value;
+  return Object.fromEntries(
+    Object.entries(value).flatMap(([key, entry]) =>
+      entry === null || entry === undefined ? [] : [[key, withoutNulls(entry)]],
+    ),
+  );
 }

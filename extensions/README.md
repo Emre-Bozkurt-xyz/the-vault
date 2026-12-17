@@ -341,6 +341,13 @@ throw or hang (Mermaid parses in a worker thread with a time limit).
 Actions are what MCP agents call, and what your own UI calls through
 `useExtensionAction`: one permission-checked dispatcher for both.
 
+Agents first see each action's `title`, then, when they ask for your extension,
+every action's `description` and input as a short type. So put what a field
+means in its `.describe()`, and return only what is so: a list of fifty rows
+should not carry fields that are empty or false. `agentGuide` (a string beside
+`actions`) comes with that list: a few lines on which action answers which
+request and how they go together. Kitchen and Tasks have one.
+
 Beyond state, the context offers, each gated by the action's permissions:
 
 - `documents.listWithMarkdown({ folder? })` and `documents.read(id)` (with

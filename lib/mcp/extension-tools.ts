@@ -1,8 +1,12 @@
 import { z } from "zod";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 
-import { json, runTool } from "@/lib/mcp/tool-result";
+import { CHANGES, READS } from "@/lib/mcp/annotations";
+import { actionOverview, extensionDetail } from "@/lib/mcp/extension-actions";
+import { documentIdInput } from "@/lib/mcp/inputs";
+import { failure, json, runTool, text, withoutNulls } from "@/lib/mcp/tool-result";
 import { resolveMcpUserId } from "@/lib/mcp/user";
+import { resolveDocumentId } from "@/lib/mcp/workspace-context";
 import {
   listAgentActionsForUser,
   runAgentActionForUser,
@@ -10,10 +14,10 @@ import {
 
 /**
  * Registers the generic extension-action dispatcher tools. Rather than a tool per
- * extension, these two tools expose every enabled extension's declared agent
- * actions: `list_extension_actions` is discovery (names, descriptions, and the
- * JSON Schema of each action's input), and `run_extension_action` invokes one.
- * This is how variable, user-toggled, and future hub-sourced extensions become
+ * extension, these two expose every enabled extension's declared agent actions:
+ * `list_extension_actions` is discovery (an overview, then one extension's
+ * actions with their inputs), and `run_extension_action` invokes one. This is
+ * how variable, user-toggled, and future hub-sourced extensions become
  * agent-usable without bespoke MCP code per extension.
  */
 export function registerVaultExtensionTools(server: McpServer): void {
@@ -22,21 +26,26 @@ export function registerVaultExtensionTools(server: McpServer): void {
     {
       title: "List extension actions",
       description:
-        "List the agent actions exposed by the extensions the current user has enabled. Each entry includes the action id, what it does, its scope ('document' actions need a documentId, 'workspace' actions don't), whether it mutates data, the JSON Schema of its input, and (when declared) of its output. `disabledExtensions` lists installed extensions the user has turned off, with the actions they would add — if one fits the request, ask the user to enable it in Settings → Extensions rather than working around it. Pass a documentId to also learn, per document-scoped action, how many of that extension's instances exist in the document and whether the action is runnable given your access. ALWAYS call this first to discover available actions and their exact input shape before calling run_extension_action.",
+        "What the user's extensions (tasks, calendars, kitchen, calculations, ...) let you do. Without `extension`, every action in a line each. With it, that extension's actions in full: how to combine them, and each one's id and input for run_extension_action.",
+      annotations: READS,
       inputSchema: {
-        documentId: z
-          .string()
-          .uuid()
+        extension: z.string().trim().min(1).max(100).optional().describe("E.g. 'tasks'."),
+        documentId: documentIdInput
           .optional()
-          .describe(
-            "Scope discovery to a document to get per-action instance counts and runnability.",
-          ),
+          .describe("With `extension`: also say what it has in this document (id or path)."),
       },
     },
-    async ({ documentId }, extra) =>
+    async ({ extension, documentId }, extra) =>
       runTool(async () => {
         const userId = resolveMcpUserId(extra);
-        return json(await listAgentActionsForUser(userId, documentId));
+        const listing = await listAgentActionsForUser(
+          userId,
+          documentId ? await resolveDocumentId(userId, documentId) : undefined,
+        );
+        if (!extension) return text(actionOverview(listing));
+
+        const detail = extensionDetail(listing, extension);
+        return detail.ok ? text(detail.text) : failure(detail.error);
       }),
   );
 
@@ -45,22 +54,17 @@ export function registerVaultExtensionTools(server: McpServer): void {
     {
       title: "Run an extension action",
       description:
-        "Invoke an extension's agent action (discover ids and input shapes via list_extension_actions first). Pass the action id, the input object matching that action's JSON Schema, and — for 'document'-scoped actions — the documentId to act on. The action runs with your account's permissions and only within the targeting extension's own data.",
+        "Run one of the actions from list_extension_actions, which gives its id and input. Empty fields are left out of the result.",
+      annotations: CHANGES,
       inputSchema: {
-        actionId: z
-          .string()
-          .describe("The action id from list_extension_actions."),
-        documentId: z
-          .string()
-          .uuid()
+        actionId: z.string().describe("E.g. 'vault.tasks.listTasks'."),
+        documentId: documentIdInput
           .optional()
-          .describe("Required for 'document'-scoped actions; omit otherwise."),
+          .describe("For actions that need one: document id or path."),
         input: z
           .record(z.string(), z.unknown())
           .optional()
-          .describe(
-            "Input object matching the action's input JSON Schema (from list_extension_actions).",
-          ),
+          .describe("The action's input."),
       },
     },
     async ({ actionId, documentId, input }, extra) =>
@@ -69,10 +73,10 @@ export function registerVaultExtensionTools(server: McpServer): void {
         const result = await runAgentActionForUser({
           userId,
           actionId,
-          documentId,
+          documentId: documentId ? await resolveDocumentId(userId, documentId) : undefined,
           input: input ?? {},
         });
-        return json({ ok: true, ...result });
+        return json(withoutNulls({ ok: true, ...result }));
       }),
   );
 }

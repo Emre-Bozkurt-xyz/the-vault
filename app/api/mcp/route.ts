@@ -1,15 +1,11 @@
 import { createMcpHandler, withMcpAuth } from "mcp-handler";
 import type { AuthInfo } from "@modelcontextprotocol/sdk/server/auth/types.js";
 
-import { registerVaultDocumentTools } from "@/lib/mcp/document-tools";
-import { registerVaultDocumentWriteTools } from "@/lib/mcp/document-write-tools";
-import { registerVaultExtensionTools } from "@/lib/mcp/extension-tools";
-import { registerVaultSnippetTools } from "@/lib/mcp/snippet-tools";
-import { registerVaultVisualTools } from "@/lib/mcp/visual-tools";
 import { vaultMcpInstructions } from "@/lib/mcp/instructions";
 import { resolveAccessToken } from "@/lib/mcp/oauth";
 import { instrumentMcpTools } from "@/lib/mcp/observability";
 import { refuseOverBudgetToolCalls } from "@/lib/mcp/rate-limits";
+import { registerVaultTools } from "@/lib/mcp/register";
 
 // Streamable HTTP MCP endpoint at `/api/mcp`. `mcp-handler` appends `/mcp` to
 // `basePath`, so `basePath: "/api"` matches this route. SSE is disabled
@@ -18,14 +14,10 @@ const baseHandler = createMcpHandler(
   (server) => {
     // Logs and records every tool call (lib/mcp/observability.ts).
     instrumentMcpTools(server);
-    registerVaultDocumentTools(server);
-    registerVaultDocumentWriteTools(server);
-    registerVaultExtensionTools(server);
-    registerVaultSnippetTools(server);
-    registerVaultVisualTools(server);
+    registerVaultTools(server);
   },
   {
-    serverInfo: { name: "vault", version: "0.2.0" },
+    serverInfo: { name: "vault", version: "0.3.0" },
     instructions: vaultMcpInstructions,
   },
   {

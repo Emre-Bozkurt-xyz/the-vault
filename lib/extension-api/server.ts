@@ -156,6 +156,7 @@ export type ExtensionServerModule = {
   loadRenderData: LoadRenderData | null;
   loadWorkspaceAgendaEvents: LoadWorkspaceAgendaEvents | null;
   checkFence: CheckFence | null;
+  agentGuide: string | null;
 };
 
 export function defineServer<const M extends ExtensionManifest>(
@@ -166,6 +167,13 @@ export function defineServer<const M extends ExtensionManifest>(
     loadRenderData?: LoadRenderData;
     loadWorkspaceAgendaEvents?: LoadWorkspaceAgendaEvents;
     checkFence?: CheckFence;
+    /**
+     * How an agent should combine this extension's actions, in a few lines:
+     * which one answers which request, and what to do before writing. Agents
+     * get it with the action list when they ask for this extension, so keep
+     * what one action does in that action's description.
+     */
+    agentGuide?: string;
   },
 ): ExtensionServerModule {
   return {
@@ -177,6 +185,7 @@ export function defineServer<const M extends ExtensionManifest>(
     loadRenderData: server.loadRenderData ?? null,
     loadWorkspaceAgendaEvents: server.loadWorkspaceAgendaEvents ?? null,
     checkFence: server.checkFence ?? null,
+    agentGuide: server.agentGuide?.trim() || null,
   };
 }
 

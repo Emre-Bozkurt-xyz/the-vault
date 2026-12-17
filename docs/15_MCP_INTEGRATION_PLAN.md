@@ -138,6 +138,43 @@ distinguishable. Folder arguments everywhere accept an id or a path
 The server also sends MCP `instructions` (`lib/mcp/instructions.ts`) describing
 the find → read → edit workflow and when to use extension actions.
 
+**Answers an agent can afford (2026-12-17).** Where the tables here disagree
+with this, this wins. Nothing is out of reach; it is only not sent unasked.
+`server/mcp-size.integration.test.ts` measures it (characters, over this repo's
+docs as notes):
+
+| | Before | After |
+|---|---|---|
+| Instructions, every conversation | 5,163 | 1,905 |
+| Tool list, every conversation | 34,090 | 27,183 |
+| Extension actions: all, then one extension | 59,547 | 2,143 + 3,842 |
+| Listing 80 documents | 30,068 | 5,759 (50 a page) |
+| Search, two words | 21,089 | 6,241 |
+| `get_context` with a task | 22,107 | 12,484 |
+| Reading a 71,000-character document | 70,938 | 23,989 (first part) |
+| Snippet guide: opening, then two sections | 22,923 | 1,025 + 4,860 |
+
+- *Documents by path.* Every `documentId` and folder argument takes an id, a
+  `[[doc:<id>]]` link or an exact path, looked up only among what the user can
+  open (`lib/mcp/document-ref.ts`, `resolveDocumentId`). A path two documents
+  share is refused with their ids. Moves and renames return the new path.
+- *Text as text.* Facts come as one line of JSON and Markdown or CSS in a block
+  of its own, unescaped, so edit anchors can be copied from it.
+- *Say what is unusual.* Listings leave out the owner's own role, `private`,
+  empty tags and the title (it ends the path). Each tool's description says so.
+- *Long texts in parts.* A read gives about 24,000 characters, then `rest`:
+  where to continue and the headings to come. `maxChars` raises it to 400,000.
+  Links come with a read from the top, without those whose id the text has.
+- *Extension actions in two steps.* An overview, then one extension's actions
+  with each input as a short type (`lib/mcp/schema-signature.ts`) and the
+  extension's `agentGuide`. A wrong input is answered with the expected one.
+- *Failed edits help.* An anchor that misses only by spacing, quotes, dashes or
+  case is answered with the text that is there; an ambiguous one with its lines.
+- *Effects declared.* `lib/mcp/annotations.ts`; `server/mcp-tools.test.ts` holds
+  them to the rate limiter's list of writes, and caps the tool list's size.
+- Fixed with it: a two-word tag became two tags, and `list_versions` sent
+  collaborators' email addresses.
+
 **`read_asset` (2026-12-11).** So an agent can look at an image embedded in a
 document. Input: `assetId` (an id, `asset:<id>` or the whole embed) and optional
 `maxDimension` (default 1568, 64 to 2048).
@@ -157,7 +194,7 @@ document. Input: `assetId` (an id, `asset:<id>` or the whole embed) and optional
 - `read_document` does not attach images inline.
 
 **Visuals (2026-12-14).** Agents write drawn `svg` and `html render` fences with
-the ordinary document tools. `get_visual_guide` (`lib/mcp/visual-tools.ts`)
+the ordinary document tools. `get_visual_guide` (`lib/mcp/guide-tools.ts`)
 serves the shipped guide `content/docs/customization/visuals.md`, whole or one
 `section`. `create_document`, `edit_document`, `append_to_document` and
 `insert_at_heading` return `visualWarnings` (line and message) for drawn fences

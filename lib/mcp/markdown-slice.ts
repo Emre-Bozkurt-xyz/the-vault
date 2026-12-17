@@ -1,21 +1,5 @@
 import { slugify } from "@/lib/slug";
 
-/**
- * Returns the 1-based inclusive line range `[startLine, endLine]` of a markdown
- * document. `endLine` omitted means "to the end".
- */
-export function sliceMarkdownByLineRange(
-  markdown: string,
-  startLine: number,
-  endLine?: number,
-): string {
-  const lines = markdown.replace(/\r\n/g, "\n").split("\n");
-  const start = Math.max(1, Math.floor(startLine)) - 1;
-  const end = endLine ? Math.min(lines.length, Math.floor(endLine)) : lines.length;
-
-  return lines.slice(start, Math.max(start, end)).join("\n");
-}
-
 export type MarkdownSection = {
   markdown: string;
   /** 1-based line of the heading. */

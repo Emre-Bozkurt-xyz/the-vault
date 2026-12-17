@@ -11,7 +11,6 @@ import {
 } from "@/server/documents-data";
 import { getAssetForUser, linkAssetToDocument } from "@/server/assets";
 import {
-  normalizeTagList,
   parseDocumentMetadata,
   updateDocumentMetadataFrontmatter,
 } from "@/lib/content-metadata";
@@ -33,7 +32,11 @@ import {
   insertBlockAfterText,
   replaceYTextMinimal,
 } from "@/lib/mcp/document-edits";
+import { ADDS, CHANGES } from "@/lib/mcp/annotations";
+import { DOCUMENT_NOT_FOUND, isId } from "@/lib/mcp/document-ref";
+import { documentIdInput, tagsFromList } from "@/lib/mcp/inputs";
 import { failure, json, runTool } from "@/lib/mcp/tool-result";
+import { describeDocumentLocation, resolveDocumentId } from "@/lib/mcp/workspace-context";
 import { documentPath } from "@/lib/mcp/workspace-index";
 import { extensionFenceWarnings } from "@/lib/extension-host/server";
 import { newDrawnFences, visualWarnings } from "@/lib/visuals/check";
@@ -58,6 +61,12 @@ async function resolveFolderForUser(
   return resolved.folder;
 }
 
+/** Where a document is now, after a move or a new title. */
+async function currentPath(userId: string, documentId: string): Promise<string | undefined> {
+  const document = await getDocumentForUser(userId, documentId);
+  return document ? (await describeDocumentLocation(userId, document)).path : undefined;
+}
+
 /**
  * Warnings about drawn fences this call wrote, when there are any: core's own
  * checks, and the drawing extensions' (a Mermaid diagram that doesn't parse).
@@ -80,7 +89,8 @@ export function registerVaultDocumentWriteTools(server: McpServer): void {
     {
       title: "Create a document",
       description:
-        "Create a new document owned by the current user and return its id and path. Optionally provide a title, an initial markdown body (may include YAML frontmatter for tags/aliases/summary), and a folder to create it in (id or path from list_folders; you need to own the folder or have editor access to it). Without a folder it is created at the vault root. A document named '.template' in a folder (or an ancestor folder) is that folder's template: when you omit markdown the new document starts from it, filled in, and the result names the template; when you supply markdown it is kept and the result still names the template, so you can read it and follow its structure. Use edit_document/append_to_document afterwards to keep editing it.",
+        "Create a document owned by the user. A folder can have a template (a document named '.template' in it or above it): omit `markdown` to start from it, filled in. When you write the text yourself the result still names the template, so you can follow its structure.",
+      annotations: ADDS,
       inputSchema: {
         title: z
           .string()
@@ -88,26 +98,26 @@ export function registerVaultDocumentWriteTools(server: McpServer): void {
           .min(1)
           .max(200)
           .optional()
-          .describe("Document title (defaults to 'Untitled document')."),
+          .describe("Defaults to 'Untitled document'."),
         markdown: z
           .string()
           .max(maxMarkdownLength)
           .optional()
           .describe(
-            "Initial markdown body. Omit it to start from the folder's template when it has one; pass an empty string for a blank document.",
+            "The text, which may start with YAML frontmatter (tags, aliases, summary). An empty string makes a blank document.",
           ),
         folder: z
           .string()
           .min(1)
           .optional()
-          .describe("Folder to create the document in, by id or path (e.g. 'Courses/CS101')."),
+          .describe("Folder path or id; omit for the root."),
         now: z
           .string()
           .regex(LOCAL_TIMESTAMP_PATTERN)
           .refine(isLocalTimestamp, "Not a real date and time")
           .optional()
           .describe(
-            "The user's local date and time as YYYY-MM-DDTHH:mm:ss (no timezone), used to fill a folder template's date and time placeholders. Defaults to the server's clock, which may be in another timezone.",
+            "The user's local time, YYYY-MM-DDTHH:mm:ss, for a template's dates. Defaults to the server's clock, which may be in another timezone.",
           ),
       },
     },
@@ -151,19 +161,21 @@ export function registerVaultDocumentWriteTools(server: McpServer): void {
     {
       title: "Move a document",
       description:
-        "Move a document into a folder (by id or path from list_folders), or to the vault root by passing folder: null. Requires edit access to the document and owner/editor access to the target folder. Folder default tags are re-applied for the new location.",
+        "Move a document into a folder, or to the root with folder: null. Needs edit access to both. The new folder's default tags apply.",
+      annotations: ADDS,
       inputSchema: {
-        documentId: z.string().uuid().describe("The document id."),
+        documentId: documentIdInput,
         folder: z
           .string()
           .min(1)
           .nullable()
-          .describe("Target folder id or path, or null for the vault root."),
+          .describe("Folder path or id, or null for the root."),
       },
     },
-    async ({ documentId, folder }, extra) =>
+    async ({ documentId: ref, folder }, extra) =>
       runTool(async () => {
         const userId = resolveMcpUserId(extra);
+        const documentId = await resolveDocumentId(userId, ref);
         const target = folder ? await resolveFolderForUser(userId, folder) : null;
         const moved = await moveDocumentToFolderForUser(
           userId,
@@ -179,7 +191,8 @@ export function registerVaultDocumentWriteTools(server: McpServer): void {
           );
         }
 
-        return json({ ok: true, folderPath: target?.path ?? null });
+        // Agents address documents by path, so a new one is worth knowing.
+        return json({ ok: true, path: await currentPath(userId, documentId) });
       }),
   );
 
@@ -188,7 +201,8 @@ export function registerVaultDocumentWriteTools(server: McpServer): void {
     {
       title: "Create a folder",
       description:
-        "Create a folder owned by the current user, at the root or inside one of their own folders (by id or path). Returns the new folder's id and path, ready for create_document/move_document.",
+        "Create a folder, at the root or inside one the user owns.",
+      annotations: ADDS,
       inputSchema: {
         name: z
           .string()
@@ -201,7 +215,7 @@ export function registerVaultDocumentWriteTools(server: McpServer): void {
           .string()
           .min(1)
           .optional()
-          .describe("Parent folder id or path; omit for the root. Must be a folder you own."),
+          .describe("Parent folder path or id; omit for the root."),
       },
     },
     async ({ name, parent }, extra) =>
@@ -237,9 +251,10 @@ export function registerVaultDocumentWriteTools(server: McpServer): void {
     {
       title: "Update document properties",
       description:
-        "Update a document's title and/or frontmatter metadata (tags, summary, status, project, aliases) — the structured 'properties', NOT the body. Use edit_document for body content. Only the fields you pass are changed; pass an empty string/array to clear a field. Tags are normalized to slugs; other frontmatter fields you didn't author are preserved.",
+        "Change a document's title or its properties (tags, summary, status, project, aliases), not its text. Only what you pass changes; an empty string or list clears a property.",
+      annotations: CHANGES,
       inputSchema: {
-        documentId: z.string().uuid().describe("The document id."),
+        documentId: documentIdInput,
         title: z
           .string()
           .trim()
@@ -251,35 +266,34 @@ export function registerVaultDocumentWriteTools(server: McpServer): void {
           .array(z.string())
           .optional()
           .describe(
-            "Replacement tag list. Each tag is normalized to a lowercase slug — spaces and dashes become underscores (e.g. 'mcp-test' -> 'mcp_test'). Pass [] to clear.",
+            "The whole new tag list. Spaces and dashes become underscores.",
           ),
         summary: z
           .string()
           .max(500)
           .optional()
-          .describe("Summary. Empty string clears."),
+          .describe("One line on what a reader gets from it."),
         status: z
           .string()
           .max(80)
-          .optional()
-          .describe("Status. Empty string clears."),
+          .optional(),
         project: z
           .string()
           .max(80)
-          .optional()
-          .describe("Project. Empty string clears."),
+          .optional(),
         aliases: z
           .array(z.string())
           .optional()
-          .describe("Replacement alias list. [] clears."),
+          .describe("The whole new list of other names it is found by."),
       },
     },
     async (
-      { documentId, title, tags, summary, status, project, aliases },
+      { documentId: ref, title, tags, summary, status, project, aliases },
       extra,
     ) =>
       runTool(async () => {
         const userId = resolveMcpUserId(extra);
+        const documentId = await resolveDocumentId(userId, ref);
         const updated: string[] = [];
 
         if (title !== undefined) {
@@ -303,7 +317,7 @@ export function registerVaultDocumentWriteTools(server: McpServer): void {
           await withLiveDocumentText(userId, documentId, (ytext) => {
             const current = parseDocumentMetadata(ytext.toString());
             const merged = {
-              tags: tags !== undefined ? normalizeTagList(tags) : current.tags,
+              tags: tags !== undefined ? tagsFromList(tags) : current.tags,
               aliases:
                 aliases !== undefined
                   ? aliases.map((alias) => alias.trim()).filter(Boolean)
@@ -329,7 +343,11 @@ export function registerVaultDocumentWriteTools(server: McpServer): void {
           return failure("Provide at least one field to update.");
         }
 
-        return json({ ok: true, updated });
+        return json({
+          ok: true,
+          updated,
+          ...(title !== undefined ? { path: await currentPath(userId, documentId) } : {}),
+        });
       }),
   );
 
@@ -338,14 +356,16 @@ export function registerVaultDocumentWriteTools(server: McpServer): void {
     {
       title: "Delete a document",
       description:
-        "Archive (soft-delete) a document the current user owns. A version snapshot is saved first, so the delete is recoverable from the document's history. Only the owner can delete.",
+        "Move a document the user owns to the Bin. restore_document brings it back.",
+      annotations: CHANGES,
       inputSchema: {
-        documentId: z.string().uuid().describe("The document id to delete."),
+        documentId: documentIdInput,
       },
     },
-    async ({ documentId }, extra) =>
+    async ({ documentId: ref }, extra) =>
       runTool(async () => {
         const userId = resolveMcpUserId(extra);
+        const documentId = await resolveDocumentId(userId, ref);
         const archived = await archiveDocumentForUser(userId, documentId);
 
         if (!archived) {
@@ -363,9 +383,10 @@ export function registerVaultDocumentWriteTools(server: McpServer): void {
     {
       title: "Restore a deleted document",
       description:
-        "Un-archive a previously deleted (soft-deleted) document. Owner only. Use this to reverse delete_document.",
+        "Bring a document back from the Bin.",
+      annotations: ADDS,
       inputSchema: {
-        documentId: z.string().uuid().describe("The deleted document id."),
+        documentId: z.string().min(1).max(100).describe("From list_deleted_documents."),
       },
     },
     async ({ documentId }, extra) =>
@@ -388,15 +409,17 @@ export function registerVaultDocumentWriteTools(server: McpServer): void {
     {
       title: "Restore a prior version",
       description:
-        "Roll a document back to a prior version (from list_versions). Snapshots the current state first, so this is itself reversible. Note: this resets the live editor session for the document.",
+        "Put a document back to a saved version. The current text is saved first, so this can be undone too. Anyone editing it live is reset.",
+      annotations: CHANGES,
       inputSchema: {
-        documentId: z.string().uuid().describe("The document id."),
-        versionId: z.string().uuid().describe("The version id to restore."),
+        documentId: documentIdInput,
+        versionId: z.string().min(1).max(100).describe("From list_versions."),
       },
     },
-    async ({ documentId, versionId }, extra) =>
+    async ({ documentId: ref, versionId }, extra) =>
       runTool(async () => {
         const userId = resolveMcpUserId(extra);
+        const documentId = await resolveDocumentId(userId, ref);
         const ok = await restoreDocumentVersionForUser(
           userId,
           documentId,
@@ -418,52 +441,52 @@ export function registerVaultDocumentWriteTools(server: McpServer): void {
     {
       title: "Embed an asset",
       description:
-        "Insert one of the user's assets (found via search_assets) into a document as a styled embed. Choose alignment and width, and optionally add a caption. Placement: by default appended at the end; pass `after` to place it immediately after a unique snippet of existing text (precise positioning, like edit_document anchors), or `heading` to place it at the end of a section. The asset must belong to the current user; the document↔asset link is created automatically (required for collaborators/public viewers to load the image).",
+        "Place one of the user's uploaded files in a document: at the end, at the end of a `heading`'s section, or right `after` some text. Use this rather than writing the embed yourself: it also lets the document's other readers load the file.",
+      annotations: ADDS,
       inputSchema: {
-        documentId: z.string().uuid().describe("The document to embed into."),
+        documentId: documentIdInput,
         assetId: z
           .string()
-          .uuid()
-          .describe("The asset id (from search_assets)."),
+          .refine(isId, "Not an asset id; search_assets gives them.")
+          .describe("From search_assets."),
         after: z
           .string()
           .min(1)
           .optional()
           .describe(
-            "Place the embed immediately after this unique snippet of existing document text. Must match exactly once. Takes precedence over `heading`.",
+            "Exact text in the document, found once, to place it after.",
           ),
         align: z
           .enum(["left", "center", "right"])
-          .default("center")
-          .describe("Horizontal alignment."),
+          .default("center"),
         width: z
           .enum(["small", "medium", "large", "full"])
-          .default("large")
-          .describe("Display width preset."),
+          .default("large"),
         caption: z
           .string()
           .max(240)
           .optional()
-          .describe("Optional caption shown beneath the asset."),
+          .describe("Shown beneath it."),
         alt: z
           .string()
           .max(240)
           .optional()
-          .describe("Optional alt text (defaults to the asset's own alt text)."),
+          .describe("Defaults to the file's own alt text."),
         heading: z
           .string()
           .optional()
           .describe(
-            "Place the embed at the end of this heading's section (matched by text or slug); otherwise appended at the document end.",
+            "Heading whose section it goes at the end of.",
           ),
       },
     },
     async (
-      { documentId, assetId, align, width, caption, alt, after, heading },
+      { documentId: ref, assetId, align, width, caption, alt, after, heading },
       extra,
     ) =>
       runTool(async () => {
         const userId = resolveMcpUserId(extra);
+        const documentId = await resolveDocumentId(userId, ref);
         const asset = await getAssetForUser(userId, assetId);
 
         const attributes: AssetEmbedAttributes = {
@@ -511,26 +534,27 @@ export function registerVaultDocumentWriteTools(server: McpServer): void {
     {
       title: "Edit a document",
       description:
-        "Apply one or more anchored search/replace edits to a document. Each edit's `old_string` must match a UNIQUE span of the current text (read it first with read_document/get_outline); include enough surrounding context to be unambiguous. Do not resend the whole document. All edits apply atomically. If an anchor no longer matches (someone edited concurrently), the call fails and you should re-read and retry.",
+        "Replace exact pieces of a document's text. Each `old_string` must be found exactly once, so read that part first and include enough around it. All edits apply together or not at all, and merge with anyone typing.",
+      annotations: CHANGES,
       inputSchema: {
-        documentId: z.string().uuid().describe("The document id."),
+        documentId: documentIdInput,
         edits: z
           .array(
             z.object({
               old_string: z
                 .string()
                 .min(1)
-                .describe("Exact unique text to replace."),
-              new_string: z.string().describe("Replacement text."),
+                .describe("Exact text, found once."),
+              new_string: z.string(),
             }),
           )
-          .min(1)
-          .describe("Edits applied atomically in one revision."),
+          .min(1),
       },
     },
-    async ({ documentId, edits }, extra) =>
+    async ({ documentId: ref, edits }, extra) =>
       runTool(async () => {
         const userId = resolveMcpUserId(extra);
+        const documentId = await resolveDocumentId(userId, ref);
         let applied = 0;
         let before = "";
 
@@ -558,15 +582,17 @@ export function registerVaultDocumentWriteTools(server: McpServer): void {
     {
       title: "Append to a document",
       description:
-        "Append markdown to the end of a document (a separating newline is added as needed). Use this for additions that don't need to target a specific location — it can't fail on stale anchors.",
+        "Add Markdown at the end of a document, as its own block.",
+      annotations: ADDS,
       inputSchema: {
-        documentId: z.string().uuid().describe("The document id."),
-        markdown: z.string().min(1).describe("Markdown to append."),
+        documentId: documentIdInput,
+        markdown: z.string().min(1),
       },
     },
-    async ({ documentId, markdown }, extra) =>
+    async ({ documentId: ref, markdown }, extra) =>
       runTool(async () => {
         const userId = resolveMcpUserId(extra);
+        const documentId = await resolveDocumentId(userId, ref);
         let before = "";
         const result = await withLiveDocumentText(
           userId,
@@ -586,26 +612,27 @@ export function registerVaultDocumentWriteTools(server: McpServer): void {
     {
       title: "Insert under a heading",
       description:
-        "Insert markdown into the section owned by a heading (matched by text or slug). `section_start` places it right after the heading line; `section_end` places it at the end of that section. Use get_outline to discover headings.",
+        "Add Markdown at the start or end of the section under a heading.",
+      annotations: ADDS,
       inputSchema: {
-        documentId: z.string().uuid().describe("The document id."),
-        heading: z.string().min(1).describe("Heading text or slug to target."),
-        markdown: z.string().min(1).describe("Markdown to insert."),
+        documentId: documentIdInput,
+        heading: z.string().min(1).describe("The heading's text."),
+        markdown: z.string().min(1),
         position: z
           .enum(["section_start", "section_end"])
-          .default("section_end")
-          .describe("Where within the section to insert."),
+          .default("section_end"),
       },
     },
-    async ({ documentId, heading, markdown, position }, extra) =>
+    async ({ documentId: ref, heading, markdown, position }, extra) =>
       runTool(async () => {
         const userId = resolveMcpUserId(extra);
+        const documentId = await resolveDocumentId(userId, ref);
 
         // Surface a clear not-found/forbidden before opening a collab session.
         const document = await getDocumentForUser(userId, documentId);
 
         if (!document) {
-          return failure("Document not found or you do not have access.");
+          return failure(DOCUMENT_NOT_FOUND);
         }
 
         let inserted = false;
