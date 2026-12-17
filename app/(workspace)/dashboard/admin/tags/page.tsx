@@ -263,7 +263,7 @@ export default async function AdminTagsPage({
                     </form>
 
                     <div className="grid gap-2 border border-border/60 bg-background/45 p-3">
-                      <p className="text-xs font-medium uppercase tracking-[0.14em] text-muted-foreground">
+                      <p className="text-xs font-medium text-muted-foreground">
                         Aliases
                       </p>
                       {tag.aliases.length > 0 ? (

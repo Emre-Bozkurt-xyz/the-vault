@@ -410,7 +410,7 @@ export function FolderPickerPanel({
               <div key={section.id} role="group" aria-label={section.label} className="mt-1 first:mt-0">
                 <p
                   aria-hidden
-                  className="px-2 pt-2 pb-1 text-[0.66rem] font-semibold uppercase tracking-[0.16em] text-muted-foreground"
+                  className="px-2 pt-2 pb-1 text-xs font-medium text-muted-foreground"
                 >
                   {section.label}
                 </p>

@@ -66,7 +66,7 @@ export function DocumentPublishControl({
               <div className="min-w-0">
                 <div className="flex items-center gap-2 text-amber-200">
                   <LockKeyhole className="size-4" />
-                  <p className="text-[0.68rem] font-semibold uppercase tracking-[0.22em]">
+                  <p className="text-xs font-medium">
                     Private embeds
                   </p>
                 </div>

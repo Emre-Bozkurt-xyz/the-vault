@@ -28,10 +28,10 @@ export default async function AdminOfficialDocEditorPage({
       />
       <section className="mx-auto grid w-full max-w-[86rem] gap-6 px-4 py-7 md:px-8">
         <header className="border-b border-border/70 pb-5">
-          <p className="text-[0.7rem] font-semibold uppercase tracking-[0.24em] text-muted-foreground">
+          <p className="text-xs font-medium text-muted-foreground">
             Official documentation
           </p>
-          <h1 className="mt-3 text-4xl font-semibold tracking-tight vault-display">
+          <h1 className="mt-3 text-4xl font-normal vault-display">
             {doc.title}
           </h1>
         </header>
@@ -55,7 +55,7 @@ function OfficialDocContextPanel({ doc }: { doc: OfficialDocForAdmin }) {
   return (
     <div className="flex h-full min-h-0 flex-col overflow-y-auto p-4">
       <section className="grid gap-3 border-b border-border/70 pb-4">
-        <p className="text-[0.68rem] font-semibold uppercase tracking-[0.2em] text-muted-foreground">
+        <p className="text-xs font-medium text-muted-foreground">
           Official doc
         </p>
         <div className="flex items-center gap-2">
@@ -71,7 +71,7 @@ function OfficialDocContextPanel({ doc }: { doc: OfficialDocForAdmin }) {
 
       <section className="grid gap-3 border-b border-border/70 py-4 text-sm">
         <div>
-          <p className="text-xs uppercase tracking-[0.18em] text-muted-foreground">
+          <p className="text-xs text-muted-foreground">
             Slug
           </p>
           <p className="mt-1 break-all font-mono text-xs text-foreground">
@@ -79,7 +79,7 @@ function OfficialDocContextPanel({ doc }: { doc: OfficialDocForAdmin }) {
           </p>
         </div>
         <div>
-          <p className="text-xs uppercase tracking-[0.18em] text-muted-foreground">
+          <p className="text-xs text-muted-foreground">
             Updated
           </p>
           <p className="mt-1 text-muted-foreground">

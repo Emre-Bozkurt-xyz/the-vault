@@ -152,7 +152,7 @@ function TierFields({
     <form action={action} className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_9rem_auto_auto] sm:items-end">
       {tier ? <input type="hidden" name="tierId" value={tier.id} /> : null}
       <label className="grid gap-1.5">
-        <span className="text-xs font-semibold uppercase tracking-[0.14em] text-muted-foreground">Name</span>
+        <span className="text-xs font-medium text-muted-foreground">Name</span>
         <Input
           name="name"
           required
@@ -164,7 +164,7 @@ function TierFields({
         />
       </label>
       <label className="grid gap-1.5">
-        <span className="text-xs font-semibold uppercase tracking-[0.14em] text-muted-foreground">
+        <span className="text-xs font-medium text-muted-foreground">
           Storage (MiB)
         </span>
         <Input

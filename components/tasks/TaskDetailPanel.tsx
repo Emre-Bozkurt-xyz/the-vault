@@ -91,7 +91,7 @@ export function TaskDetailPanel({
     // the whole panel past the context column's edge.
     <div className="grid grid-cols-[minmax(0,1fr)] gap-4 px-3 py-3 text-sm">
       <section>
-        <p className="text-[0.66rem] font-semibold uppercase tracking-[0.2em] text-muted-foreground">
+        <p className="text-xs font-medium text-foreground/65">
           Task
         </p>
         {editing ? (
@@ -141,7 +141,7 @@ export function TaskDetailPanel({
       </section>
 
       <section>
-        <p className="text-[0.66rem] font-semibold uppercase tracking-[0.2em] text-muted-foreground">
+        <p className="text-xs font-medium text-foreground/65">
           Due
         </p>
         <div className="mt-2 flex flex-wrap items-center gap-2">
@@ -200,7 +200,7 @@ export function TaskDetailPanel({
       </section>
 
       <section>
-        <p className="text-[0.66rem] font-semibold uppercase tracking-[0.2em] text-muted-foreground">
+        <p className="text-xs font-medium text-foreground/65">
           In
         </p>
         <p className="mt-2 text-sm">
@@ -219,7 +219,7 @@ export function TaskDetailPanel({
 
       {task.note ? (
         <section>
-          <p className="text-[0.66rem] font-semibold uppercase tracking-[0.2em] text-muted-foreground">
+          <p className="text-xs font-medium text-foreground/65">
             Note
           </p>
           <div className="mt-2 text-sm">
@@ -230,7 +230,7 @@ export function TaskDetailPanel({
 
       {subtasks.length > 0 ? (
         <section>
-          <p className="flex items-center justify-between text-[0.66rem] font-semibold uppercase tracking-[0.2em] text-muted-foreground">
+          <p className="flex items-center justify-between text-xs font-medium text-foreground/65">
             Subtasks
             <span className="font-normal tabular-nums">
               {finished}/{counted.length}
@@ -275,7 +275,7 @@ export function TaskDetailPanel({
       ) : null}
 
       <section>
-        <p className="text-[0.66rem] font-semibold uppercase tracking-[0.2em] text-muted-foreground">
+        <p className="text-xs font-medium text-foreground/65">
           Source
         </p>
         <pre className="mt-2 overflow-x-auto rounded-md border border-border/60 bg-muted/30 py-1.5 text-[0.72rem] leading-5">

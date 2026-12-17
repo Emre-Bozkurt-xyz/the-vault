@@ -20,6 +20,10 @@ import {
 } from "lucide-react";
 
 import { DocumentCanvas } from "@/components/markdown/DocumentCanvas";
+import {
+  SettingRow,
+  ToggleControl,
+} from "@/components/settings/PreferenceSettingsSections";
 import { closeWorkspaceSettings } from "@/components/settings/SettingsModalController";
 import { useServerSyncedState } from "@/components/settings/use-server-synced-state";
 import { Button, buttonVariants } from "@/components/ui/button";
@@ -173,24 +177,16 @@ export function SnippetsSettingsSection({
       {layout === "modal" ? (
         <OpenInTabLink href={snippetsTabHref()} />
       ) : null}
-      <section className="grid gap-2">
-        <label className="flex items-start gap-3 border-y border-border/60 py-4">
-          <input
-            type="checkbox"
+      <section className="@container border-b border-border/60">
+        <SettingRow
+          title="Apply custom styling from document authors"
+          description="When off, documents you view are shown without their authors' CSS snippets. You can still toggle styling per document."
+        >
+          <ToggleControl
             checked={applyStyling}
-            onChange={(event) => handleToggleStyling(event.target.checked)}
-            className="mt-0.5 size-4"
+            onChange={handleToggleStyling}
           />
-          <span className="text-sm">
-            <span className="font-medium">
-              Apply custom styling from document authors
-            </span>
-            <span className="mt-0.5 block text-xs text-muted-foreground">
-              When off, documents you view are shown without their authors&apos;
-              CSS snippets. You can still toggle styling per document.
-            </span>
-          </span>
-        </label>
+        </SettingRow>
       </section>
 
       <section className="grid grid-cols-1 gap-3">

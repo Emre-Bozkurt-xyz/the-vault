@@ -116,10 +116,8 @@
     align-items: center;
     gap: 0.45rem;
     color: var(--muted-foreground);
-    font-size: 0.65rem;
-    font-weight: 700;
-    letter-spacing: 0.2em;
-    text-transform: uppercase;
+    font-size: 0.75rem;
+    font-weight: 500;
   }
 
   .vault-markdown {

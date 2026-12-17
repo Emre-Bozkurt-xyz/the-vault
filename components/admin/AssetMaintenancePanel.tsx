@@ -76,7 +76,7 @@ export function AssetMaintenancePanel({
 function Stat({ label, value, tone }: { label: string; value: number; tone?: "warn" }) {
   return (
     <div className="border border-border/60 bg-background/45 px-3 py-2">
-      <dt className="text-[0.65rem] font-semibold uppercase tracking-[0.16em] text-muted-foreground">
+      <dt className="text-xs font-medium text-muted-foreground">
         {label}
       </dt>
       <dd className={tone === "warn" ? "mt-1 text-lg font-semibold text-destructive" : "mt-1 text-lg font-semibold"}>

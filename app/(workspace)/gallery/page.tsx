@@ -3,7 +3,10 @@ import { Search } from "lucide-react";
 import { PublicAssetGallery } from "@/components/assets/PublicAssetGallery";
 import { LiveRouteRefresh } from "@/components/live/LiveRouteRefresh";
 import { Button } from "@/components/ui/button";
-import { WorkspacePage } from "@/components/workspace/WorkspacePage";
+import {
+  WorkspacePage,
+  WorkspacePageHeader,
+} from "@/components/workspace/WorkspacePage";
 import { WorkspacePageRegistration } from "@/components/workspace/WorkspaceChrome";
 import { WorkspaceDocumentPreviewCard } from "@/components/workspace/WorkspaceDocumentPreviewCard";
 import { parseContentSearchQuery } from "@/lib/content-search-query";
@@ -48,18 +51,13 @@ export default async function GalleryPage({
       />
       <LiveRouteRefresh topics={["public"]} />
       <WorkspacePage className="max-w-5xl">
-        <div className="flex flex-col gap-4 border-b border-border/70 pb-5 sm:flex-row sm:items-end sm:justify-between">
-          <div>
-            <p className="text-[0.7rem] font-semibold uppercase tracking-[0.26em] text-muted-foreground">
-              Public content
-            </p>
-            <h1 className="mt-3 text-3xl font-semibold tracking-tight vault-display">
-              Gallery
-            </h1>
-          </div>
+        <WorkspacePageHeader
+          title="Gallery"
+          description="Documents and files people have published."
+          actions={
           <form
             action="/gallery"
-            className="flex min-w-[min(100%,22rem)] items-center gap-2"
+            className="flex w-[min(100%,22rem)] items-center gap-2"
           >
             <label className="relative min-w-0 flex-1">
               <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
@@ -67,16 +65,19 @@ export default async function GalleryPage({
                 name="q"
                 defaultValue={query}
                 type="search"
-                placeholder="Search title, tags, @user, kind:image..."
+                placeholder="Search the gallery"
+                aria-label="Search the gallery"
+                title="Search by title, tag, @user or kind:image"
                 autoComplete="off"
-                className="h-9 w-full border border-border/70 bg-background pl-9 pr-3 text-sm outline-none transition focus:border-primary/60"
+                className="h-9 w-full rounded-md border border-border/70 bg-background pl-9 pr-3 text-sm outline-none transition-colors focus:border-ring"
               />
             </label>
             <Button type="submit" size="sm" variant="outline">
               Search
             </Button>
           </form>
-        </div>
+          }
+        />
 
         <div className="mt-6 grid gap-6">
           {publicDocumentsSorted.length > 0 || visibleAssets.length > 0 ? (
@@ -92,7 +93,7 @@ export default async function GalleryPage({
                   targetId={document.id}
                   title={document.title}
                   markdown={document.markdown}
-                  meta={`@${document.ownerUsername ?? "unknown"} - ${document.updatedAt.toLocaleDateString()}`}
+                  meta={`@${document.ownerUsername ?? "unknown"} · ${document.updatedAt.toLocaleDateString()}`}
                   stats={document.stats}
                 />
               ))}

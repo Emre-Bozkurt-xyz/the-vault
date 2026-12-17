@@ -1046,7 +1046,7 @@ export function AssetLibraryClient({
                 onDropItems={moveDropped}
               />
             ) : (
-              <h1 className="truncate px-1 text-xl font-semibold tracking-tight">{placeTitle}</h1>
+              <h1 className="vault-display truncate px-1 text-[2rem] leading-tight font-normal md:text-4xl">{placeTitle}</h1>
             )}
             {currentFolder && !searching ? (
               <DropdownMenu>

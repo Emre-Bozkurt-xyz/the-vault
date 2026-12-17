@@ -65,7 +65,7 @@ export function UploadLimitsForm({
 
             return (
               <label key={field.name} className="grid gap-1.5">
-                <span className="text-xs font-semibold uppercase tracking-[0.14em] text-muted-foreground">
+                <span className="text-xs font-medium text-muted-foreground">
                   {field.label}
                 </span>
                 <Input

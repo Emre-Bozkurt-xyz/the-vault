@@ -54,7 +54,7 @@ export default async function PrivacyPage() {
               <ShieldCheck className="size-3" />
               Legal
             </Badge>
-            <h1 className="text-5xl font-semibold tracking-tight vault-display">
+            <h1 className="text-5xl font-normal vault-display">
               {page.title}
             </h1>
             <p className="mt-3 text-sm text-muted-foreground">

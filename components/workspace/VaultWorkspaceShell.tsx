@@ -621,7 +621,7 @@ function PlaceholderPanel({ mode }: { mode: WorkspacePanelMode }) {
 
   return (
     <div className="p-3">
-      <p className="text-[0.68rem] font-semibold uppercase tracking-[0.18em] text-muted-foreground">
+      <p className="text-xs font-medium text-muted-foreground">
         {label.title}
       </p>
       <p className="mt-2 text-sm text-muted-foreground">{label.body}</p>

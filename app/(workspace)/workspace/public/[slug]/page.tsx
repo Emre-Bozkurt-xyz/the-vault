@@ -116,10 +116,7 @@ export default async function WorkspacePublicDocumentPage({
       <article className="vault-doc-enter mx-auto grid min-h-full w-full max-w-[56rem] content-start gap-7 px-4 py-8 md:px-8 md:py-12">
         <header className="grid gap-5">
           <DocumentPageArt documentId={document.id} icon={pageArt.icon} coverAssetId={pageArt.coverAssetId} />
-          <p className="text-[0.68rem] font-semibold uppercase tracking-[0.24em] text-muted-foreground">
-            Public note
-          </p>
-          <h1 className="text-4xl font-semibold tracking-tight vault-display sm:text-5xl">
+          <h1 className="vault-display text-4xl leading-tight font-normal sm:text-5xl">
             {document.title}
           </h1>
           <div className="flex items-center gap-3 text-sm">
@@ -132,7 +129,7 @@ export default async function WorkspacePublicDocumentPage({
             <div className="min-w-0">
               <p className="truncate font-medium text-foreground">{ownerName}</p>
               <p className="text-muted-foreground">
-                {ownerHandle ? `${ownerHandle} - ` : ""}
+                {ownerHandle ? `${ownerHandle} · ` : ""}
                 Updated {document.updatedAt.toLocaleDateString()}
               </p>
             </div>
@@ -203,7 +200,7 @@ function PublicDocumentContextPanel({
   return (
     <div className="flex h-full flex-col overflow-y-auto px-3 py-3 text-sm">
       <section className="border-b border-border/70 pb-3">
-        <p className="text-[0.66rem] font-semibold uppercase tracking-[0.2em] text-muted-foreground">
+        <p className="text-xs font-medium text-muted-foreground">
           Public stats
         </p>
         <ContentInteractionControl

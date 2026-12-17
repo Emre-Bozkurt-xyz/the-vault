@@ -12,7 +12,7 @@ export function AdminShell({ children }: { children: ReactNode }) {
   return (
     <WorkspacePage width="wide" className="grid gap-5">
       <header className="grid gap-3">
-        <h1 className="text-2xl font-semibold tracking-tight vault-display">
+        <h1 className="vault-display text-[2rem] leading-tight font-normal md:text-4xl">
           Admin
         </h1>
         <AdminNav />

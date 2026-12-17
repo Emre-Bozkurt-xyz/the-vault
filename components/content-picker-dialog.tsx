@@ -316,7 +316,7 @@ function AssetSection({ children }: { children: React.ReactNode }) {
 
 function SectionLabel({ children }: { children: React.ReactNode }) {
   return (
-    <p className="text-[0.68rem] font-semibold uppercase tracking-[0.18em] text-muted-foreground">
+    <p className="text-xs font-medium text-muted-foreground">
       {children}
     </p>
   );

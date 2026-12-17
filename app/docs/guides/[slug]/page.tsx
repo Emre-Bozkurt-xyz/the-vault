@@ -162,7 +162,7 @@ function GuideContent({
         <Badge variant="outline" className="mb-5">
           {doc.category}
         </Badge>
-        <h1 className="text-5xl font-semibold tracking-tight text-balance vault-display sm:text-6xl">
+        <h1 className="text-5xl font-normal text-balance vault-display sm:text-6xl">
           {doc.title}
         </h1>
         <p className="mt-4 text-sm text-muted-foreground">
@@ -228,7 +228,7 @@ function DocsSidebar({
       <div className="mt-7 grid gap-6">
         {docs.map((group) => (
           <nav key={group.category} className="grid gap-2">
-            <p className="px-2 text-xs font-semibold uppercase tracking-[0.18em] text-muted-foreground">
+            <p className="px-2 text-xs font-medium text-muted-foreground">
               {group.category}
             </p>
             <div className="grid gap-1">

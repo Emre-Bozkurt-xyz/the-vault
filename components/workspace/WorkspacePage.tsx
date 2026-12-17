@@ -36,3 +36,44 @@ export function WorkspacePage({
     </section>
   );
 }
+
+/**
+ * The title row of a workspace page: the serif title at the weight the
+ * typeface has (Instrument Serif ships only 400, so a bolder class would
+ * be faked), an optional one-line description, and actions on the right.
+ * Matches the Settings dialog and the new tab's greeting.
+ */
+export function WorkspacePageHeader({
+  title,
+  description,
+  actions,
+  className,
+}: {
+  title: ReactNode;
+  description?: ReactNode;
+  actions?: ReactNode;
+  className?: string;
+}) {
+  return (
+    <header
+      className={cn(
+        "flex flex-wrap items-end justify-between gap-x-6 gap-y-4",
+        className,
+      )}
+    >
+      <div className="min-w-0">
+        <h1 className="vault-display text-[2rem] leading-tight font-normal [overflow-wrap:anywhere] md:text-4xl">
+          {title}
+        </h1>
+        {description ? (
+          <p className="mt-1 text-[0.8125rem] leading-5 text-pretty text-muted-foreground">
+            {description}
+          </p>
+        ) : null}
+      </div>
+      {actions ? (
+        <div className="flex min-w-0 flex-wrap items-center gap-2">{actions}</div>
+      ) : null}
+    </header>
+  );
+}

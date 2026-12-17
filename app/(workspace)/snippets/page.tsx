@@ -1,6 +1,9 @@
 import { SnippetsSettingsSection } from "@/components/settings/SnippetsSettingsSection";
 import { WorkspacePageRegistration } from "@/components/workspace/WorkspaceChrome";
-import { WorkspacePage } from "@/components/workspace/WorkspacePage";
+import {
+  WorkspacePage,
+  WorkspacePageHeader,
+} from "@/components/workspace/WorkspacePage";
 import { requireActiveUser } from "@/server/authz";
 import {
   getSnippetForUser,
@@ -37,15 +40,18 @@ export default async function SnippetsPage({ searchParams }: SnippetsPageProps) 
     <>
       <WorkspacePageRegistration page={pageDescriptor} />
       <WorkspacePage width="wide">
-        <header className="mb-6 grid gap-1">
-          <h1 className="text-2xl font-semibold tracking-tight">Snippets</h1>
-          <p className="text-sm text-muted-foreground">
-            CSS that styles your documents for everyone who views them. Attach a
-            snippet from a document&apos;s Styling card or with{" "}
-            <span className="font-medium text-foreground">Attach snippet…</span> in
-            the command palette.
-          </p>
-        </header>
+        <WorkspacePageHeader
+          className="mb-6"
+          title="Snippets"
+          description={
+            <>
+              CSS that styles your documents for everyone who views them. Attach
+              a snippet from a document&apos;s Styling card or with{" "}
+              <span className="font-medium text-foreground">Attach snippet…</span>{" "}
+              in the command palette.
+            </>
+          }
+        />
         <SnippetsSettingsSection
           layout="page"
           initialSnippets={snippets}

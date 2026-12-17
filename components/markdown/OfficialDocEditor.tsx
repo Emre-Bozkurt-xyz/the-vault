@@ -193,7 +193,7 @@ export function OfficialDocEditor({
     <section className="grid gap-4 text-foreground">
       <div className="grid gap-4 border-b border-border/70 pb-5 lg:grid-cols-[1fr_220px_180px_110px_auto] lg:items-end">
         <label className="grid gap-2">
-          <span className="text-xs font-semibold uppercase tracking-[0.2em] text-muted-foreground">
+          <span className="text-xs font-medium text-muted-foreground">
             Title
           </span>
           <Input
@@ -203,7 +203,7 @@ export function OfficialDocEditor({
           />
         </label>
         <label className="grid gap-2">
-          <span className="text-xs font-semibold uppercase tracking-[0.2em] text-muted-foreground">
+          <span className="text-xs font-medium text-muted-foreground">
             Slug
           </span>
           <Input
@@ -214,7 +214,7 @@ export function OfficialDocEditor({
           />
         </label>
         <label className="grid gap-2">
-          <span className="text-xs font-semibold uppercase tracking-[0.2em] text-muted-foreground">
+          <span className="text-xs font-medium text-muted-foreground">
             Category
           </span>
           <Input
@@ -225,7 +225,7 @@ export function OfficialDocEditor({
           />
         </label>
         <label className="grid gap-2">
-          <span className="text-xs font-semibold uppercase tracking-[0.2em] text-muted-foreground">
+          <span className="text-xs font-medium text-muted-foreground">
             Order
           </span>
           <Input
@@ -257,7 +257,7 @@ export function OfficialDocEditor({
       </div>
 
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <p className="text-xs font-semibold uppercase tracking-[0.24em] text-muted-foreground">
+        <p className="text-xs font-medium text-muted-foreground">
           Official documentation
         </p>
         <div className="flex rounded-full border border-border/70 bg-background/70 p-1">

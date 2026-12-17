@@ -323,7 +323,7 @@ function TemplateGrid({
 }) {
   return (
     <div className="grid gap-2" role="radiogroup" aria-label={label}>
-      <p className="text-[0.66rem] font-semibold uppercase tracking-[0.16em] text-muted-foreground">{label}</p>
+      <p className="text-xs font-medium text-muted-foreground">{label}</p>
       <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
         {choices.map((choice) => {
           const on = choiceId(choice) === choiceId(selected);

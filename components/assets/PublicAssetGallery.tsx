@@ -184,7 +184,7 @@ export function PublicAssetGallery({
                     </span>
                   )}
                   <span className="block p-4">
-                    <span className="flex items-center gap-2 text-[0.65rem] font-semibold uppercase tracking-[0.2em] text-muted-foreground">
+                    <span className="flex items-center gap-2 text-xs font-medium text-muted-foreground">
                       {asset.kind === "image" ? (
                         <ImageIcon className="size-3.5" />
                       ) : (
@@ -242,7 +242,7 @@ export function PublicAssetGallery({
             <div className="grid gap-4">
               <div className="flex items-start gap-3">
                 <div className="min-w-0 flex-1">
-                  <p className="flex items-center gap-2 text-[0.68rem] font-semibold uppercase tracking-[0.2em] text-muted-foreground">
+                  <p className="flex items-center gap-2 text-xs font-medium text-muted-foreground">
                     <Info className="size-3.5" />
                     Public asset
                   </p>

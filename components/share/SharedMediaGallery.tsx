@@ -397,7 +397,7 @@ export function SharedMediaGallery({
       <header className="grid gap-4 border-b border-border/60 pb-5 sm:pb-6 @3xl:flex @3xl:items-end @3xl:justify-between">
         <div className="min-w-0">
           <Crumbs path={path} singleItem={singleItem} />
-          <h1 className="mt-2 break-words text-2xl font-semibold tracking-tight vault-display sm:mt-3 sm:text-4xl">
+          <h1 className="mt-2 break-words text-2xl font-normal vault-display sm:mt-3 sm:text-4xl">
             {title}
           </h1>
           <div className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-muted-foreground">
@@ -612,7 +612,7 @@ export function SharedMediaGallery({
 function Crumbs({ path, singleItem }: { path: { name: string; href: string }[]; singleItem: boolean }) {
   if (path.length <= 1) {
     return (
-      <p className="text-[0.7rem] font-semibold uppercase tracking-[0.26em] text-muted-foreground">
+      <p className="text-xs font-medium text-muted-foreground">
         Shared {singleItem ? "file" : "folder"}
       </p>
     );
@@ -633,7 +633,7 @@ function Crumbs({ path, singleItem }: { path: { name: string; href: string }[]; 
       </Link>
       <nav
         aria-label="Folder path"
-        className="hidden flex-wrap items-center gap-0.5 text-[0.7rem] font-semibold uppercase tracking-[0.26em] @md:flex"
+        className="hidden flex-wrap items-center gap-0.5 text-xs font-medium @md:flex"
       >
         {trail.map((crumb, index) => (
           <span key={`${crumb.href}:${index}`} className="flex min-w-0 items-center gap-0.5">

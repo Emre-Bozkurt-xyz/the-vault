@@ -51,7 +51,7 @@ export function UsersTable({ users, tiers, executionEnabled }: {
       <div className="overflow-x-auto border border-border/60 bg-card/45">
         <table className="w-full min-w-[640px] text-sm">
           <thead>
-            <tr className="border-b border-border/60 text-left text-xs uppercase tracking-[0.12em] text-muted-foreground">
+            <tr className="border-b border-border/60 text-left text-xs text-muted-foreground">
               <th className="px-3 py-2 font-semibold">User</th>
               <th className="px-3 py-2 font-semibold">Role</th>
               <th className="px-3 py-2 font-semibold">Tier</th>
@@ -168,7 +168,7 @@ function UserDetail({ user, tiers, executionEnabled }: {
 
       {/* Role */}
       <section className="grid gap-2">
-        <h3 className="text-xs font-semibold uppercase tracking-[0.14em] text-muted-foreground">
+        <h3 className="text-xs font-medium text-muted-foreground">
           Role
         </h3>
         <form action={setUserRoleAction} className="flex items-center gap-2">
@@ -190,7 +190,7 @@ function UserDetail({ user, tiers, executionEnabled }: {
 
       {/* Tier */}
       <section className="grid gap-2">
-        <h3 className="text-xs font-semibold uppercase tracking-[0.14em] text-muted-foreground">
+        <h3 className="text-xs font-medium text-muted-foreground">
           Tier
         </h3>
         <p className="text-sm text-muted-foreground">
@@ -230,7 +230,7 @@ function UserDetail({ user, tiers, executionEnabled }: {
 
       {/* Code execution */}
       <section className="grid gap-2">
-        <h3 className="text-xs font-semibold uppercase tracking-[0.14em] text-muted-foreground">
+        <h3 className="text-xs font-medium text-muted-foreground">
           Code execution
         </h3>
         <p className="text-sm text-muted-foreground">
@@ -251,7 +251,7 @@ function UserDetail({ user, tiers, executionEnabled }: {
 
       {/* Uploads */}
       <section className="grid gap-2">
-        <h3 className="text-xs font-semibold uppercase tracking-[0.14em] text-muted-foreground">
+        <h3 className="text-xs font-medium text-muted-foreground">
           Uploads
         </h3>
         <p className="text-sm text-muted-foreground">
@@ -293,7 +293,7 @@ function UserDetail({ user, tiers, executionEnabled }: {
 
       {/* Ban */}
       <section className="grid gap-2">
-        <h3 className="text-xs font-semibold uppercase tracking-[0.14em] text-muted-foreground">
+        <h3 className="text-xs font-medium text-muted-foreground">
           Moderation
         </h3>
         {user.bannedAt ? (
@@ -343,7 +343,7 @@ function UserDetail({ user, tiers, executionEnabled }: {
 
       {/* Storage */}
       <section className="grid gap-2">
-        <h3 className="text-xs font-semibold uppercase tracking-[0.14em] text-muted-foreground">
+        <h3 className="text-xs font-medium text-muted-foreground">
           Storage
         </h3>
         <UsageBar used={user.storageUsedBytes} quota={user.storageQuotaBytes} />

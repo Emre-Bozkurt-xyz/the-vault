@@ -438,7 +438,7 @@ export function FolderBreadcrumbs({
             <ChevronRight aria-hidden className="size-4 shrink-0 text-muted-foreground/60" />
           ) : null}
           {index === crumbs.length - 1 ? (
-            <h1 className="min-w-0 truncate px-1 text-xl font-semibold tracking-tight" aria-current="page">
+            <h1 className="vault-display min-w-0 truncate px-1 text-[2rem] leading-tight font-normal md:text-4xl" aria-current="page">
               {crumb.name}
             </h1>
           ) : (

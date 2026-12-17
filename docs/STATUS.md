@@ -48,7 +48,7 @@ first lines say so).
 | Snippet authoring | `34_SNIPPET_AUTHORING_PLAN.md` | Slices 1-5 deployed 2026-12-11 (`1a1dd7b`) (`:scope` root, `:theme()`, Live paragraph class, Read-only notes, guide), with the fix for Live clicks landing low under snippet margins. Left: slice 6, letting agents see the result (a new service, needs a go-ahead) |
 | MCP integration | `15_MCP_INTEGRATION_PLAN.md` | Phases 1-4 implemented. Endpoint moved from `/api/mcp/mcp` to `/api/mcp` 2026-12-14; clients must reconnect. Snippet tools (list, read, create, update, attach; no delete) deployed 2026-12-11 (`9b5dd29`); not yet tried from a real client. Open item: read-while-hot |
 | Den embed bridge | `DEN_EMBED_BRIDGE.md` | Implemented; never run against a real Den client. An admin page for services is deferred |
-| Markdown backbone, workspace UI | `09_MARKDOWN_PIVOT_PLAN.md`, `10_WORKSPACE_UI_REVAMP_PLAN.md` | Landing page, login, workspace shell, new tab and document editor redesigned, shipped 2026-12-16. Left: check the remaining workspace routes against the new look; review whether the Live preview layer in plan 09 is still open |
+| Markdown backbone, workspace UI | `09_MARKDOWN_PIVOT_PLAN.md`, `10_WORKSPACE_UI_REVAMP_PLAN.md` | Plan 10 done 2026-12-17: landing page, login, workspace shell, new tab, editor and every workspace route share one look. Left: review whether the Live preview layer in plan 09 is still open |
 
 ## Next
 

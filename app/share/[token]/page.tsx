@@ -172,7 +172,7 @@ export default async function ShareLinkPage({ params }: ShareLinkPageProps) {
               {document.access.canEdit ? "editor" : "viewer"}
             </Badge>
           </div>
-          <h1 className="mt-4 text-5xl font-semibold tracking-tight vault-display sm:text-6xl">
+          <h1 className="mt-4 text-5xl font-normal vault-display sm:text-6xl">
             {document.title}
           </h1>
           <p className="mt-3 text-sm text-muted-foreground">

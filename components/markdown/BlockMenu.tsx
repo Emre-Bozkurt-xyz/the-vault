@@ -123,7 +123,7 @@ export function BlockMenu({
         left: Math.max(8, request.anchor.left),
       }}
     >
-      <p className="px-2 pb-1 pt-1.5 text-[0.66rem] font-semibold uppercase tracking-[0.14em] text-muted-foreground">Turn into</p>
+      <p className="px-2 pb-1 pt-1.5 text-xs font-medium text-muted-foreground">Turn into</p>
       <div className="grid grid-cols-3 gap-0.5 pb-1">
         {TURN_INTO.map((option) => (
           <button

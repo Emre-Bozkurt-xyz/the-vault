@@ -150,7 +150,7 @@ export default async function AdminAssetsPage({
 
           <div className="grid gap-1.5 border border-border/60 bg-background/45 px-4 py-3">
             <div className="flex items-center justify-between text-xs text-muted-foreground">
-              <span className="font-semibold uppercase tracking-[0.16em]">
+              <span className="font-medium">
                 Total quota usage
               </span>
               <span>{Math.round(overallRatio * 100)}%</span>

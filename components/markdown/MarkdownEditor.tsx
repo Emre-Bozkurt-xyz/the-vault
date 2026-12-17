@@ -3202,7 +3202,7 @@ function DocumentPropertiesControls({
       {expanded ? (
         <div className="grid gap-3 border-t border-border/60 p-3">
           <label className="grid gap-1.5">
-            <span className="flex items-center gap-2 text-xs font-medium uppercase tracking-[0.14em] text-muted-foreground">
+            <span className="flex items-center gap-2 text-xs font-medium text-muted-foreground">
               <Tags className="size-3.5" />
               Tags
             </span>
@@ -3231,7 +3231,7 @@ function DocumentPropertiesControls({
 
           <div className="grid gap-3 sm:grid-cols-2">
             <label className="grid gap-1.5">
-              <span className="text-xs font-medium uppercase tracking-[0.14em] text-muted-foreground">
+              <span className="text-xs font-medium text-muted-foreground">
                 Status
               </span>
               <input
@@ -3248,7 +3248,7 @@ function DocumentPropertiesControls({
               />
             </label>
             <label className="grid gap-1.5">
-              <span className="text-xs font-medium uppercase tracking-[0.14em] text-muted-foreground">
+              <span className="text-xs font-medium text-muted-foreground">
                 Project
               </span>
               <input
@@ -3267,7 +3267,7 @@ function DocumentPropertiesControls({
           </div>
 
           <label className="grid gap-1.5">
-            <span className="text-xs font-medium uppercase tracking-[0.14em] text-muted-foreground">
+            <span className="text-xs font-medium text-muted-foreground">
               Summary
             </span>
             <textarea
@@ -3286,7 +3286,7 @@ function DocumentPropertiesControls({
           </label>
 
           <label className="grid gap-1.5">
-            <span className="text-xs font-medium uppercase tracking-[0.14em] text-muted-foreground">
+            <span className="text-xs font-medium text-muted-foreground">
               Aliases
             </span>
             <textarea

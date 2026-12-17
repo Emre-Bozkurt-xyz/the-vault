@@ -45,6 +45,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { FolderPicker, type FolderPickerGroup } from "@/components/workspace/FolderPicker";
 import { WorkspacePageRegistration } from "@/components/workspace/WorkspaceChrome";
+import { WorkspacePageHeader } from "@/components/workspace/WorkspacePage";
 import { subscribeToWorkspaceDocumentChanges } from "@/components/workspace/workspace-events";
 import { requestEditorJump } from "@/lib/editor-jump-events";
 import { buildFolderPaths, type FolderPathNode } from "@/lib/folder-paths";
@@ -132,7 +133,7 @@ function TasksDisabled() {
       <WorkspacePageRegistration page={pageDescriptor} />
       <section className="mx-auto w-full max-w-3xl px-4 py-16 text-center">
         <ListChecks className="mx-auto size-6 text-muted-foreground" />
-        <h1 className="mt-3 text-2xl font-semibold tracking-tight vault-display">Tasks is off</h1>
+        <h1 className="vault-display mt-3 text-3xl font-normal">Tasks is off</h1>
         <p className="mt-2 text-sm text-muted-foreground">
           Turn on the Tasks extension to see an agenda of the task lines in your documents.
         </p>
@@ -487,14 +488,11 @@ function TasksWorkspace({ folders }: { folders: FolderPathNode[] }) {
     <>
       <WorkspacePageRegistration page={pageDescriptor} rightPanel={rightPanel} />
       <section className="mx-auto flex w-full max-w-6xl flex-col px-4 py-6 md:px-8">
-        <header className="flex flex-wrap items-end justify-between gap-3 border-b border-border/70 pb-4">
-          <div>
-            <p className="text-[0.7rem] font-semibold uppercase tracking-[0.26em] text-muted-foreground">
-              Your documents
-            </p>
-            <h1 className="mt-2 text-3xl font-semibold tracking-tight vault-display">Tasks</h1>
-          </div>
-          <div className="flex items-center gap-2">
+        <WorkspacePageHeader
+          title="Tasks"
+          description="Task lines from your documents, by due date."
+          actions={
+          <>
             <button
               type="button"
               onClick={() => setHelpOpen(true)}
@@ -529,8 +527,9 @@ function TasksWorkspace({ folders }: { folders: FolderPathNode[] }) {
                 );
               })}
             </div>
-          </div>
-        </header>
+          </>
+          }
+        />
 
         <div className="mt-4 flex flex-wrap items-center gap-2">
           <label className="flex h-8 min-w-[12rem] flex-1 items-center gap-2 rounded-md border border-border/70 bg-background/55 px-2 transition focus-within:border-ring focus-within:ring-2 focus-within:ring-ring/30">
@@ -860,13 +859,13 @@ function GroupHeading({
   return (
     <h2
       className={cn(
-        "flex items-baseline gap-2 border-b border-border/60 px-2 pb-1 text-[0.72rem] font-semibold uppercase tracking-[0.16em]",
-        tone === "danger" ? "text-destructive" : "text-muted-foreground",
+        "flex items-baseline gap-2 border-b border-border/60 px-2 pb-1.5 text-sm font-medium",
+        tone === "danger" ? "text-destructive" : "text-foreground/65",
       )}
     >
       {label}
-      {detail ? <span className="font-normal normal-case tracking-normal">{detail}</span> : null}
-      {action ? <span className="ml-auto font-normal normal-case tracking-normal">{action}</span> : null}
+      {detail ? <span className="text-xs font-normal text-muted-foreground">{detail}</span> : null}
+      {action ? <span className="ml-auto text-xs font-normal">{action}</span> : null}
     </h2>
   );
 }

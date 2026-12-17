@@ -840,7 +840,7 @@ export function WorkspaceCommandPalette() {
           </button>
         </div>
         <div ref={listRef} className="max-h-[min(32rem,65vh)] overflow-y-auto p-2">
-          <p className="px-2 py-1 text-[0.68rem] font-semibold uppercase tracking-[0.16em] text-muted-foreground">
+          <p className="px-2 py-1 text-xs font-medium text-muted-foreground">
             {loading && mode === "search" ? "Searching" : label}
           </p>
           {mode === "command" ? (
@@ -868,7 +868,7 @@ export function WorkspaceCommandPalette() {
               <div className="grid gap-3">
                 {groupedCommands.map((group) => (
                   <section key={group.label} className="grid gap-1">
-                    <p className="px-2 text-[0.62rem] font-semibold uppercase tracking-[0.16em] text-muted-foreground/80">
+                    <p className="px-2 text-xs font-medium text-muted-foreground/80">
                       {group.label}
                     </p>
                     {group.items.map(({ command, index }) => (
@@ -910,7 +910,7 @@ export function WorkspaceCommandPalette() {
               {groupedResults.length > 0 ? (
                 groupedResults.map((group) => (
                   <section key={group.label} className="grid gap-1">
-                    <p className="px-2 text-[0.62rem] font-semibold uppercase tracking-[0.16em] text-muted-foreground/80">
+                    <p className="px-2 text-xs font-medium text-muted-foreground/80">
                       {group.label}
                     </p>
                     {group.items.map(({ result, index }) => (

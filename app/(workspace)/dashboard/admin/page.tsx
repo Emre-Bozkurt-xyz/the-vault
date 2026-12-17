@@ -42,7 +42,7 @@ export default async function AdminOverviewPage() {
 
       <AdminShell>
       <section className="grid gap-3">
-        <h2 className="flex items-center gap-2 text-sm font-semibold uppercase tracking-[0.16em] text-muted-foreground">
+        <h2 className="flex items-center gap-2 text-sm font-medium text-muted-foreground">
           <Users className="size-4 text-primary" />
           Users
         </h2>
@@ -73,7 +73,7 @@ export default async function AdminOverviewPage() {
       </section>
 
       <section className="grid gap-3">
-        <h2 className="flex items-center gap-2 text-sm font-semibold uppercase tracking-[0.16em] text-muted-foreground">
+        <h2 className="flex items-center gap-2 text-sm font-medium text-muted-foreground">
           <HardDrive className="size-4 text-primary" />
           Storage &amp; content
         </h2>

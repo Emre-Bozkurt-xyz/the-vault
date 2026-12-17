@@ -143,7 +143,7 @@ export default async function PublicDocumentPage({
   return (
     <main className="min-h-screen bg-background text-foreground">
       <div className="mx-auto min-h-screen w-full max-w-4xl px-2 py-8 sm:px-6 sm:py-12">
-        <header className="vault-fade-up flex items-center justify-between px-1 text-[0.65rem] font-semibold uppercase tracking-[0.24em] text-muted-foreground sm:px-0 sm:text-xs sm:tracking-[0.3em]">
+        <header className="vault-fade-up flex items-center justify-between px-1 text-xs font-medium text-muted-foreground sm:px-0">
           <span>Vault public note</span>
           <Link href="/" className="transition hover:text-foreground">
             Open Vault
@@ -152,10 +152,10 @@ export default async function PublicDocumentPage({
 
         <article className="vault-fade-up vault-delay-1 mt-8 text-card-foreground sm:mt-10">
           <div className="mb-6"><DocumentPageArt documentId={document.id} icon={pageArt.icon} coverAssetId={pageArt.coverAssetId} /></div>
-          <p className="text-[0.65rem] font-semibold uppercase tracking-[0.24em] text-muted-foreground sm:text-xs sm:tracking-[0.3em]">
+          <p className="text-xs font-medium text-muted-foreground">
             Published with Vault
           </p>
-          <h1 className="mt-3 text-4xl font-semibold tracking-tight sm:text-5xl vault-display">
+          <h1 className="mt-3 text-4xl font-normal sm:text-5xl vault-display">
             {document.title}
           </h1>
           <div className="mt-5 flex items-center gap-3 text-sm">

@@ -4,7 +4,6 @@ import { ArrowRight, BookOpen, FileText, Home } from "lucide-react";
 import { auth } from "@/auth";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { WorkspaceSettingsModalMount } from "@/components/settings/WorkspaceSettingsModalMount";
-import { Badge } from "@/components/ui/badge";
 import { buttonVariants } from "@/components/ui/button";
 import { WorkspaceDocsPanel } from "@/components/workspace/WorkspaceDocsPanel";
 import { WorkspaceFileBrowser } from "@/components/workspace/WorkspaceFileBrowser";
@@ -102,13 +101,12 @@ function DocsIndexContent({
   return (
     <div className="mx-auto w-full max-w-5xl px-0 py-8 sm:px-4 lg:px-8">
       <header className="border-b border-border/60 pb-8">
-        <Badge variant="outline" className="mb-5">
-          <BookOpen className="size-3" />
-          Official docs
-        </Badge>
-        <h1 className="text-5xl font-semibold tracking-tight text-balance vault-display sm:text-6xl">
+        <h1 className="vault-display text-5xl leading-tight font-normal text-balance sm:text-6xl">
           Vault documentation
         </h1>
+        <p className="mt-2 text-sm text-muted-foreground">
+          How to write, organise and share in Vault.
+        </p>
       </header>
 
       {docs.length === 0 ? (
@@ -124,7 +122,7 @@ function DocsIndexContent({
           {groupedDocs.map((group) => (
             <section key={group.category} className="grid gap-4">
               <div>
-                <p className="text-xs font-semibold uppercase tracking-[0.22em] text-muted-foreground">
+                <p className="text-xs font-medium text-muted-foreground">
                   {group.category}
                 </p>
                 <div className="mt-2 h-px bg-border/70" />
@@ -140,7 +138,7 @@ function DocsIndexContent({
                       <h2 className="font-semibold tracking-tight">{doc.title}</h2>
                       <ArrowRight className="size-4 shrink-0 text-muted-foreground transition group-hover:translate-x-0.5 group-hover:text-primary" />
                     </div>
-                    <p className="text-xs uppercase tracking-[0.16em] text-muted-foreground">
+                    <p className="text-xs text-muted-foreground">
                       Updated {doc.updatedAt.toLocaleDateString()}
                     </p>
                   </Link>
@@ -199,7 +197,7 @@ function DocsSidebar({
         ) : (
           docs.map((group) => (
             <nav key={group.category} className="grid gap-2">
-              <p className="px-2 text-xs font-semibold uppercase tracking-[0.18em] text-muted-foreground">
+              <p className="px-2 text-xs font-medium text-muted-foreground">
                 {group.category}
               </p>
               <div className="grid gap-1">

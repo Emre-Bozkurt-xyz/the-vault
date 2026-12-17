@@ -1,8 +1,7 @@
 # Vault Workspace UI Revamp Plan
 
-> **State, 2026-12-16:** In progress. What is left is in "Open steps" at the end
-> of this file, which is the only record of this plan's progress. Status text
-> elsewhere in this plan is older.
+> **State, 2026-12-17:** Done. The workspace and every route in it follow the
+> design in [the workspace reference](reference/workspace-ui.md).
 
 ## 1. Goal
 
@@ -1084,9 +1083,5 @@ right context panel.
 
 ## Open steps
 
-Moved here from the progress tracker on 2026-12-06. Update this table as
-steps move: `[ ]` not started, `[~]` in progress, `[x]` done.
-
 | State | Step | Notes |
 |---|---|---|
-| [~] | Final workspace visual pass | The shared shell, new tab and document editor use a compact rail, subtle tabs, a centered writing column and serif titles. Recent comes first, followed by Today. Panel preferences, mobile drawers and touch tab reordering remain in place. Check the remaining workspace routes for visual consistency. |
