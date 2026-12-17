@@ -15,6 +15,7 @@ export function OpenExtensionSettingsButton({
   return (
     <Button
       type="button"
+      size="sm"
       variant="ghost"
       onClick={() => goTo(extensionSettingsPageId(extensionId))}
     >

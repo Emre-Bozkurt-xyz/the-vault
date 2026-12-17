@@ -75,24 +75,28 @@ export function ProfileSettingsForm({
   }, [debouncedUsername]);
 
   const disabled = useMemo(
-    () => availability.status === "checking" || availability.status === "invalid",
+    () =>
+      availability.status === "checking" || availability.status === "invalid",
     [availability.status],
   );
 
   return (
-    <form action={updateProfileAction} className="grid gap-4">
+    <form
+      action={updateProfileAction}
+      className="grid grid-cols-1 items-start gap-4 @lg:grid-cols-2"
+    >
       {error === "username-taken" ? (
-        <div className="rounded-2xl border border-destructive/40 bg-destructive/10 px-4 py-3 text-sm text-destructive">
+        <div className="col-span-full rounded-md border border-destructive/40 bg-destructive/10 px-4 py-3 text-sm text-destructive">
           That username was taken before the change could be saved.
         </div>
       ) : null}
       {saved === "profile" ? (
-        <div className="rounded-2xl border border-emerald-500/40 bg-emerald-500/10 px-4 py-3 text-sm text-emerald-600 dark:text-emerald-300">
+        <div className="col-span-full rounded-md border border-emerald-500/40 bg-emerald-500/10 px-4 py-3 text-sm text-emerald-600 dark:text-emerald-300">
           Profile updated.
         </div>
       ) : null}
 
-      <label className="grid gap-2 text-sm font-medium">
+      <label className="grid min-w-0 gap-2 text-[0.8125rem] font-medium">
         Username
         <Input
           name="username"
@@ -120,31 +124,38 @@ export function ProfileSettingsForm({
           }}
           aria-invalid={availability.status === "invalid"}
         />
-        <span
-          className={cn(
-            "flex items-center gap-1.5 text-xs font-normal",
-            availability.status === "valid"
-              ? "text-emerald-600 dark:text-emerald-300"
-              : availability.status === "invalid"
-                ? "text-destructive"
-                : "text-muted-foreground",
-          )}
-        >
-          {availability.status === "checking" ? (
-            <Loader2 className="size-3.5 animate-spin" />
-          ) : availability.status === "valid" ? (
-            <CheckCircle2 className="size-3.5" />
-          ) : (
-            <XCircle className="size-3.5" />
-          )}
-          {availability.message}
-          {usernameChanged && availability.status === "valid"
-            ? " Friends and collaborators remain connected by account ID."
-            : null}
-        </span>
+        {usernameChanged || availability.status !== "valid" ? (
+          <span
+            role="status"
+            className={cn(
+              "flex items-center gap-1.5 text-xs font-normal",
+              availability.status === "valid"
+                ? "text-emerald-600 dark:text-emerald-300"
+                : availability.status === "invalid"
+                  ? "text-destructive"
+                  : "text-muted-foreground",
+            )}
+          >
+            {availability.status === "checking" ? (
+              <Loader2 className="size-3.5 animate-spin" />
+            ) : availability.status === "valid" ? (
+              <CheckCircle2 className="size-3.5" />
+            ) : (
+              <XCircle className="size-3.5" />
+            )}
+            {availability.message}
+            {availability.status === "valid"
+              ? " Friends and collaborators remain connected by account ID."
+              : null}
+          </span>
+        ) : (
+          <span className="text-xs font-normal text-muted-foreground">
+            Friends can find you by username.
+          </span>
+        )}
       </label>
 
-      <label className="grid gap-2 text-sm font-medium">
+      <label className="grid min-w-0 gap-2 text-[0.8125rem] font-medium">
         Nickname
         <Input
           name="nickname"
@@ -157,7 +168,11 @@ export function ProfileSettingsForm({
         </span>
       </label>
 
-      <Button type="submit" disabled={disabled}>
+      <Button
+        type="submit"
+        disabled={disabled}
+        className="col-span-full justify-self-start"
+      >
         Save profile
       </Button>
     </form>

@@ -1,0 +1,24 @@
+.intro {
+  padding-block: 2rem max(2rem, 9vh);
+}
+
+.heading {
+  font-size: clamp(3.75rem, 7.25vw, 6.5rem);
+  line-height: 1.04;
+}
+
+@media (max-width: 32rem) {
+  .heading {
+    font-size: clamp(3.5rem, 16vw, 4.75rem);
+  }
+}
+
+@media (max-height: 28rem) {
+  .intro {
+    padding-block: 0.75rem;
+  }
+
+  .intro :is(p, a) {
+    margin-top: 0.75rem;
+  }
+}

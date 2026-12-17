@@ -102,12 +102,12 @@ Current routes:
 
 | Route | Status | Purpose |
 |---|---|---|
-| `/` | Implemented | Public homepage/app shell |
-| `/login` | Implemented | GitHub/Google OAuth sign-in |
+| `/` | Implemented | Public landing page. Open Vault goes to `/workspace`, Docs to `/docs`. |
+| `/login` | Implemented | Shares the homepage header on the web, with GitHub and Google sign-in. The desktop app shows a single browser sign-in button and its own title bar. |
 | `/api/auth/[...nextauth]` | Implemented | Auth.js handlers |
 | `/api/health` | Implemented | App and database health check |
 | `/healthz` | Implemented | App-only lightweight health check |
-| `/dashboard` | Protected placeholder | Server-side auth guard redirects logged-out users to `/login` |
+| `/dashboard` | Redirect | Forwards to `/workspace`, which requires sign-in |
 | `/dashboard/friends` | Implemented | Friend request and friend list page |
 | `/dashboard/settings` | Implemented | Account/settings page |
 | `/docs/[docId]` | Implemented | Protected document editor/viewer |

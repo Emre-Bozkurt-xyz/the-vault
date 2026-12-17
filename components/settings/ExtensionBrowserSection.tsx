@@ -1,7 +1,6 @@
 "use client";
 
 import { OpenExtensionSettingsButton } from "@/components/settings/OpenExtensionSettingsButton";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { setUserExtensionEnabledAction } from "@/server/user-settings-actions";
 import type { ExtensionCard } from "@/components/settings/settings-data";
@@ -22,90 +21,65 @@ export function ExtensionBrowserSection({
   extensions,
 }: ExtensionBrowserSectionProps) {
   return (
-    <div className="grid gap-3">
+    <div className="divide-y divide-border/60 border-t border-border/60">
       {extensions.map((extension) => {
         const { enabled, contributionLabels, hasSettings } = extension;
 
         return (
           <article
             key={extension.id}
-            className="grid gap-4 border border-border/70 bg-card/35 p-4 md:grid-cols-[1fr_auto]"
+            className="grid grid-cols-1 items-start gap-x-5 gap-y-3 py-5 @xl:grid-cols-[minmax(0,1fr)_auto]"
           >
             <div className="min-w-0">
-              <div className="flex flex-wrap items-center gap-2">
-                <h3 className="text-base font-semibold">{extension.name}</h3>
-                <Badge variant={enabled ? "default" : "outline"}>
-                  {enabled ? "Enabled" : "Disabled"}
-                </Badge>
-                {extension.category ? (
-                  <Badge variant="secondary">{extension.category}</Badge>
-                ) : null}
+              <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
+                <h3 className="text-[0.9375rem] font-medium">
+                  {extension.name}
+                </h3>
+                <span className="text-xs text-muted-foreground">
+                  v{extension.version}
+                  {extension.category && ` · ${extension.category}`}
+                </span>
               </div>
-              <p className="mt-1 text-xs text-muted-foreground">
-                {extension.id} · v{extension.version}
-              </p>
-              {extension.description ? (
-                <p className="mt-3 max-w-2xl text-sm leading-6 text-muted-foreground">
+              {extension.description && (
+                <p className="mt-1 text-[0.8125rem] leading-5 text-muted-foreground">
                   {extension.description}
                 </p>
-              ) : null}
-
-              <div className="mt-4 grid gap-3 text-sm md:grid-cols-2">
-                <MetadataList
-                  label="Permissions"
-                  items={
-                    extension.permissions.length
-                      ? extension.permissions
-                      : ["No special permissions"]
-                  }
-                />
-                <MetadataList
-                  label="Contributes"
-                  items={
-                    contributionLabels.length
-                      ? contributionLabels
-                      : ["Metadata only"]
-                  }
-                />
-              </div>
+              )}
             </div>
 
-            <div className="flex flex-wrap items-start gap-2 md:justify-end">
-              {enabled && hasSettings ? (
+            <div className="flex flex-wrap items-center gap-2">
+              {enabled && hasSettings && (
                 <OpenExtensionSettingsButton extensionId={extension.id} />
-              ) : null}
+              )}
               <form action={setUserExtensionEnabledAction}>
                 <input type="hidden" name="extensionId" value={extension.id} />
-                <input
-                  type="hidden"
-                  name="enabled"
-                  value={enabled ? "false" : "true"}
-                />
-                <Button type="submit" variant={enabled ? "outline" : "default"}>
+                <input type="hidden" name="enabled" value={String(!enabled)} />
+                <Button
+                  type="submit"
+                  size="sm"
+                  variant={enabled ? "outline" : "secondary"}
+                  aria-label={`${enabled ? "Disable" : "Enable"} ${extension.name}`}
+                >
                   {enabled ? "Disable" : "Enable"}
                 </Button>
               </form>
             </div>
+
+            <dl className="col-span-full grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1 text-xs leading-4 text-muted-foreground [overflow-wrap:anywhere]">
+              <dt className="text-foreground/80">Permissions</dt>
+              <dd>
+                {extension.permissions.join(", ") || "No special permissions"}
+              </dd>
+              <dt className="text-foreground/80">Contributes</dt>
+              <dd>{contributionLabels.join(", ") || "Metadata only"}</dd>
+              <dt className="sr-only">Extension ID</dt>
+              <dd className="col-span-full mt-0.5 font-mono text-[0.6875rem]">
+                {extension.id} · {enabled ? "Enabled" : "Disabled"}
+              </dd>
+            </dl>
           </article>
         );
       })}
-    </div>
-  );
-}
-
-function MetadataList({ label, items }: { label: string; items: readonly string[] }) {
-  return (
-    <div>
-      <p className="text-[0.68rem] font-semibold uppercase tracking-[0.18em] text-muted-foreground">
-        {label}
-      </p>
-      <div className="mt-2 flex flex-wrap gap-1.5">
-        {items.map((item) => (
-          <Badge key={item} variant="outline">
-            {item}
-          </Badge>
-        ))}
-      </div>
     </div>
   );
 }

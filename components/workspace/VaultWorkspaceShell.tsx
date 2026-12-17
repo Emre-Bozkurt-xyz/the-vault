@@ -4,7 +4,6 @@ import { type ReactNode, useEffect, useRef, useState } from "react";
 import {
   Files,
   GripVertical,
-  PanelLeftClose,
   PanelLeftOpen,
   PanelRightClose,
   PanelRightOpen,
@@ -331,13 +330,15 @@ export function VaultWorkspaceShell({
         mode={effectiveMode}
         collapsed={leftCollapsed}
         onSelect={selectRailMode}
+        onToggle={toggleLeftPanel}
+        onSettings={() => openWorkspaceSettings("account")}
         isAdmin={isAdmin}
         tasksEnabled={tasksEnabled}
       />
 
       <aside
         className={cn(
-          "hidden h-full min-h-0 shrink-0 overflow-hidden border-r border-border/70 bg-sidebar text-sidebar-foreground transition-[width] duration-150 md:block",
+          "hidden h-full min-h-0 shrink-0 overflow-hidden border-r border-border/50 bg-sidebar text-sidebar-foreground transition-[width] duration-150 md:block",
         )}
         style={{ width: leftCollapsed ? 0 : leftPanelWidth }}
       >
@@ -380,7 +381,7 @@ export function VaultWorkspaceShell({
 
           {rightPanel ? (
             rightShowsCollapsed ? (
-              <aside className="hidden h-full min-h-0 w-9 shrink-0 border-l border-border/70 bg-card/30 lg:flex">
+              <aside className="hidden h-full min-h-0 w-9 shrink-0 border-l border-border/50 bg-sidebar lg:flex">
                 <button
                   type="button"
                   onClick={toggleRightPanel}
@@ -399,11 +400,11 @@ export function VaultWorkspaceShell({
                   onPointerDown={(event) => startPanelResize("right", event)}
                 />
                 <aside
-                  className="hidden h-full min-h-0 shrink-0 overflow-hidden border-l border-border/70 bg-card/35 lg:flex lg:flex-col"
+                  className="hidden h-full min-h-0 shrink-0 overflow-hidden border-l border-border/50 bg-sidebar lg:flex lg:flex-col"
                   style={{ width: rightPanelWidth }}
                 >
-                  <div className="flex h-10 shrink-0 items-center justify-between border-b border-border/70 pl-4 pr-2">
-                    <p className="text-[0.65rem] font-semibold uppercase tracking-[0.2em] text-muted-foreground">
+                  <div className="flex h-11 shrink-0 items-center justify-between border-b border-border/50 pl-4 pr-2">
+                    <p className="text-sm font-semibold text-foreground">
                       {rightPanelTitle}
                     </p>
                     <button
@@ -435,7 +436,7 @@ export function VaultWorkspaceShell({
         <nav
           ref={mobileNavRef}
           aria-label="Workspace actions"
-          className="flex shrink-0 items-stretch border-t border-border/70 bg-background/95 md:hidden"
+          className="flex shrink-0 items-stretch border-t border-border/50 bg-sidebar md:hidden"
         >
           <MobileActionButton
             icon={PanelLeftOpen}
@@ -477,29 +478,6 @@ export function VaultWorkspaceShell({
         </button>
       ) : null}
 
-      <button
-        type="button"
-        onClick={toggleLeftPanel}
-        aria-label={leftCollapsed ? "Show left panel" : "Hide left panel"}
-        className="fixed bottom-3 left-3 hidden size-8 items-center justify-center rounded-md border border-border/70 bg-background/90 text-muted-foreground shadow-sm transition hover:bg-muted hover:text-foreground md:flex"
-      >
-        {leftCollapsed ? (
-          <PanelLeftOpen className="size-4" />
-        ) : (
-          <PanelLeftClose className="size-4" />
-        )}
-      </button>
-
-      <button
-        type="button"
-        onClick={() => openWorkspaceSettings("account")}
-        aria-label="Settings"
-        title="Settings"
-        className="fixed bottom-14 left-3 hidden size-8 items-center justify-center rounded-md border border-border/70 bg-background/90 text-muted-foreground shadow-sm transition hover:bg-muted hover:text-foreground md:flex"
-      >
-        <Settings className="size-4" />
-      </button>
-
       <Sheet open={mobilePanelOpen} onOpenChange={setMobilePanelOpen}>
         <SheetContent
           side="left"
@@ -522,7 +500,7 @@ export function VaultWorkspaceShell({
                   onClick={() => changeMode(item.mode)}
                   className={cn(
                     "flex size-8 shrink-0 items-center justify-center rounded-md text-muted-foreground transition hover:bg-sidebar-accent hover:text-sidebar-accent-foreground",
-                    active && "bg-sidebar-accent text-sidebar-accent-foreground",
+                    active && "bg-sidebar-accent text-vault-caret",
                   )}
                 >
                   <Icon className="size-4" />
@@ -552,7 +530,7 @@ export function VaultWorkspaceShell({
             className="w-[min(24rem,90vw)] max-w-none gap-0 border-border/70 bg-card p-0 pr-safe pt-safe text-card-foreground"
           >
             <div className="flex h-12 shrink-0 items-center gap-2 border-b border-border/70 pl-4 pr-2">
-              <SheetTitle className="min-w-0 flex-1 truncate font-sans text-[0.65rem] font-semibold uppercase tracking-[0.2em] text-muted-foreground">
+              <SheetTitle className="min-w-0 flex-1 truncate font-sans text-sm font-semibold text-foreground">
                 {rightPanelTitle}
               </SheetTitle>
               {/* The sheet covers nearly the whole phone screen: a tap outside is no way out. */}
@@ -596,7 +574,7 @@ function MobileActionButton({
       type="button"
       onClick={onClick}
       aria-label={label}
-      className="flex flex-1 flex-col items-center justify-center gap-0.5 py-2 text-[0.6rem] font-medium text-muted-foreground transition hover:bg-muted/50 hover:text-foreground active:bg-muted"
+      className="flex flex-1 flex-col items-center justify-center gap-1 py-2 text-[0.6875rem] font-medium text-muted-foreground transition hover:bg-muted/50 hover:text-foreground active:bg-muted"
     >
       <Icon className="size-5" />
       {label}

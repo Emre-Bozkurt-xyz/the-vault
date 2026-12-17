@@ -1,7 +1,9 @@
 "use client";
 
 import {
+  createContext,
   Fragment,
+  useContext,
   useEffect,
   useState,
   useTransition,
@@ -9,14 +11,9 @@ import {
 } from "react";
 import {
   AlertTriangle,
-  Braces,
-  Command,
-  FileImage,
-  Keyboard,
-  MonitorCog,
-  Paintbrush,
+  Check,
+  Monitor,
   RotateCcw,
-  SlidersHorizontal,
 } from "lucide-react";
 
 import { Input } from "@/components/ui/input";
@@ -25,6 +22,7 @@ import { useVaultTheme, type Theme } from "@/components/theme-provider";
 import { useIsDesktop } from "@/components/desktop/use-desktop";
 import { dispatchKeybindingsChanged } from "@/components/shortcuts/KeybindingsProvider";
 import { noteConfirmMoveToBinChanged } from "@/components/workspace/move-to-bin-preference";
+import { useHydrated } from "@/components/workspace/panel-visibility";
 import type { Preferences } from "@/lib/settings/preferences";
 import {
   bindingFromKeyboardEvent,
@@ -50,42 +48,65 @@ import {
 
 export type Option = [string, string];
 
+const themes: { id: Theme; label: string }[] = [
+  { id: "light", label: "Light" },
+  { id: "paper", label: "Paper" },
+  { id: "dark", label: "Dark" },
+  { id: "graphite", label: "Graphite" },
+  { id: "midnight", label: "Midnight" },
+  { id: "system", label: "System" },
+];
+
 export function AppearanceSettingsSection({
   preferences,
 }: {
   preferences: Preferences["appearance"];
 }) {
-  const { setTheme } = useVaultTheme();
+  const { resolvedTheme, setTheme } = useVaultTheme();
   const [state, setState] = useServerSyncedState(preferences);
   const [isPending, startTransition] = useTransition();
 
   function update(next: Preferences["appearance"]) {
     setState(next);
-    setTheme(next.themeId);
-    startTransition(() => void saveAppearanceSettingsAction(next));
+    if (next.themeId !== resolvedTheme) setTheme(next.themeId);
+    startTransition(() => saveAppearanceSettingsAction(next));
   }
 
   return (
-    <SettingsGroup
-      icon={<Paintbrush className="size-4" />}
-      title="Appearance"
-      description="Theme and document presentation defaults."
-      saving={isPending}
-    >
-      <SettingRow title="Theme" description="Controls the workspace color scheme.">
-        <SelectControl
-          value={state.themeId}
-          onChange={(themeId) => update({ ...state, themeId: themeId as Theme })}
-          options={[
-            ["dark", "Dark"],
-            ["light", "Light"],
-            ["midnight", "Midnight"],
-            ["graphite", "Graphite"],
-            ["paper", "Paper"],
-            ["system", "System"],
-          ]}
-        />
-      </SettingRow>
+    <SettingsGroup saving={isPending}>
+      <fieldset className="pb-5">
+        <legend className="mb-3 text-sm font-medium">Theme</legend>
+        <div className="grid grid-cols-3 gap-3 @xl:grid-cols-6">
+          {themes.map(({ id, label }) => (
+            <label key={id} className="group grid min-w-0 cursor-pointer gap-2 text-center">
+              <input
+                type="radio"
+                name="appearance-theme"
+                className="peer sr-only"
+                checked={resolvedTheme === id}
+                onChange={() => update({ ...state, themeId: id })}
+              />
+              <span
+                aria-hidden
+                className="rounded-md border border-foreground/15 p-0.5 transition-colors group-hover:border-foreground/50 peer-checked:border-vault-caret peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2"
+              >
+                <span
+                  data-theme={id}
+                  className={cn(
+                    "vault-display grid h-12 place-items-center rounded-[4px] bg-background text-2xl text-foreground",
+                    id === "dark" && "dark",
+                    id === "light" && "bg-neutral-50 text-neutral-900",
+                    id === "system" && "bg-muted text-muted-foreground",
+                  )}
+                >
+                  {id === "system" ? <Monitor className="size-5" /> : "Aa"}
+                </span>
+              </span>
+              <span className="text-xs text-muted-foreground peer-checked:font-medium peer-checked:text-foreground">{label}</span>
+            </label>
+          ))}
+        </div>
+      </fieldset>
       <SettingRow title="Accent color" description="Reserved for buttons, focus rings, and selected states.">
         <SelectControl
           value={state.accentColor}
@@ -158,16 +179,11 @@ export function WorkspaceSettingsSection({
 
   function update(next: Preferences["workspace"]) {
     setState(next);
-    startTransition(() => void saveWorkspaceSettingsAction(next));
+    startTransition(() => saveWorkspaceSettingsAction(next));
   }
 
   return (
-    <SettingsGroup
-      icon={<MonitorCog className="size-4" />}
-      title="Workspace"
-      description="Tabs, panels, and navigation behavior."
-      saving={isPending}
-    >
+    <SettingsGroup saving={isPending}>
       <SettingRow title="Restore open tabs" description="Bring back workspace tabs after reload.">
         <ToggleControl
           checked={state.restoreTabs}
@@ -221,16 +237,11 @@ export function EditorSettingsSection({
 
   function update(next: Preferences["editor"]) {
     setState(next);
-    startTransition(() => void saveEditorSettingsAction(next));
+    startTransition(() => saveEditorSettingsAction(next));
   }
 
   return (
-    <SettingsGroup
-      icon={<SlidersHorizontal className="size-4" />}
-      title="Editor"
-      description="Markdown editing defaults for new editor sessions."
-      saving={isPending}
-    >
+    <SettingsGroup saving={isPending}>
       <SettingRow title="Default editor mode" description="The initial view for newly opened Markdown tabs.">
         <SelectControl
           value={state.defaultMode}
@@ -307,16 +318,11 @@ export function FilesAssetsSettingsSection({
     if (next.confirmMoveToBin !== state.confirmMoveToBin) {
       noteConfirmMoveToBinChanged(next.confirmMoveToBin);
     }
-    startTransition(() => void saveFilesAssetsSettingsAction(next));
+    startTransition(() => saveFilesAssetsSettingsAction(next));
   }
 
   return (
-    <SettingsGroup
-      icon={<FileImage className="size-4" />}
-      title="Files & assets"
-      description="Defaults for uploaded images, PDFs, and embed copy behavior."
-      saving={isPending}
-    >
+    <SettingsGroup saving={isPending}>
       <SettingRow title="Default image layout" description="Layout applied when inserting uploaded images.">
         <SelectControl
           value={state.defaultImageLayout}
@@ -422,12 +428,8 @@ export function HotkeysSettingsSection({
 }) {
   const [state, setState] = useServerSyncedState(preferences);
   const [isPending, startTransition] = useTransition();
-  const [isMac, setIsMac] = useState(false);
+  const isMac = useHydrated() && isMacPlatform();
   const platform: ShortcutPlatform = useIsDesktop() ? "desktop" : "web";
-
-  useEffect(() => {
-    setIsMac(isMacPlatform());
-  }, []);
 
   function update(next: Preferences["hotkeys"]) {
     setState(next);
@@ -436,7 +438,7 @@ export function HotkeysSettingsSection({
       overrides: next.keybindings,
       editorShortcutsEnabled: next.editorShortcutsEnabled,
     });
-    startTransition(() => void saveHotkeysSettingsAction(next));
+    startTransition(() => saveHotkeysSettingsAction(next));
   }
 
   function setBinding(id: string, binding: string | null) {
@@ -455,12 +457,7 @@ export function HotkeysSettingsSection({
   const categories = [...new Set(shortcuts.map((shortcut) => shortcut.category))];
 
   return (
-    <SettingsGroup
-      icon={<Keyboard className="size-4" />}
-      title="Hotkeys"
-      description="Command shortcuts and keyboard behavior."
-      saving={isPending}
-    >
+    <SettingsGroup saving={isPending}>
       <SettingRow title="Editor shortcuts" description="Enable Markdown editing shortcuts.">
         <ToggleControl
           checked={state.editorShortcutsEnabled}
@@ -502,7 +499,7 @@ export function HotkeysSettingsSection({
         </Fragment>
       ))}
 
-      <SettingRow title="Vim mode" description="Placeholder for future editor keymap support.">
+      <SettingRow title="Vim mode" description="Reserved for a future editor keymap.">
         <ToggleControl
           checked={state.vimMode}
           onChange={(vimMode) => update({ ...state, vimMode })}
@@ -573,6 +570,7 @@ function KeyCaptureControl({
       window.removeEventListener("keydown", onKeyDown, { capture: true });
   }, [capturing, onCapture, onDisable]);
 
+  const command = useContext(ControlLabel);
   const label = capturing
     ? "Press keys…"
     : binding
@@ -588,10 +586,11 @@ function KeyCaptureControl({
       ) : null}
       <button
         type="button"
+        aria-label={command ? `${command}: ${label}` : label}
         onClick={() => setCapturing(true)}
         onBlur={() => setCapturing(false)}
         className={cn(
-          "h-9 min-w-28 rounded-[6px] border px-2 text-sm transition",
+          "h-8 min-w-24 rounded-md border px-2 text-[0.8125rem] transition-colors",
           capturing
             ? "border-ring ring-1 ring-ring"
             : "border-input bg-background hover:border-ring",
@@ -626,18 +625,13 @@ export function CoreFeaturesSettingsSection({
 
   function update(next: Preferences["coreFeatures"]) {
     setState(next);
-    startTransition(() => void saveCoreFeaturesSettingsAction(next));
+    startTransition(() => saveCoreFeaturesSettingsAction(next));
   }
 
   return (
-    <SettingsGroup
-      icon={<Braces className="size-4" />}
-      title="Core features"
-      description="Core document features remain readable even when disabled later."
-      saving={isPending}
-    >
+    <SettingsGroup saving={isPending}>
       {[
-        ["livePreview", "Live preview blocks", "Rendered CM6 blocks in live mode."],
+        ["livePreview", "Live preview blocks", "Show formatted blocks while editing in Live mode."],
         ["wikiLinks", "Wiki links", "Internal links and document embeds."],
         ["assetEmbeds", "Asset embeds", "Uploaded asset embeds and groups."],
         ["callouts", "Callouts", "Obsidian-style callout blocks."],
@@ -667,16 +661,11 @@ export function AdvancedSettingsSection({
 
   function update(next: Preferences["advanced"]) {
     setState(next);
-    startTransition(() => void saveAdvancedSettingsAction(next));
+    startTransition(() => saveAdvancedSettingsAction(next));
   }
 
   return (
-    <SettingsGroup
-      icon={<AlertTriangle className="size-4" />}
-      title="Advanced"
-      description="Diagnostics and safety defaults."
-      saving={isPending}
-    >
+    <SettingsGroup saving={isPending}>
       <SettingRow title="History restore debug logs" description="Write workspace history restore diagnostics to the browser console.">
         <ToggleControl
           checked={state.debugHistoryRestore}
@@ -705,11 +694,8 @@ export function AdvancedSettingsSection({
 
 export function CoreCommandsSettingsSection() {
   return (
-    <SettingsGroup
-      icon={<Command className="size-4" />}
-      title="Commands"
-      description="Current built-in command surface."
-    >
+    <section>
+      <h3 className="mb-2 text-sm font-medium">Commands</h3>
       {[
         ["Create document", "Available from the file panel and new tab.", "Default"],
         ["Insert asset group", "Available from the Markdown toolbar.", "Default"],
@@ -719,57 +705,47 @@ export function CoreCommandsSettingsSection() {
           <span className="text-sm text-muted-foreground">{value}</span>
         </SettingRow>
       ))}
-    </SettingsGroup>
-  );
-}
-
-// The section title + description already live in the settings modal header, so
-// this group only wraps the controls and shows the autosave status. `icon`,
-// `title`, and `description` stay in the props (call sites still pass them) but
-// are intentionally not rendered — they would duplicate the modal header.
-function SettingsGroup({
-  saving,
-  children,
-}: {
-  icon?: ReactNode;
-  title?: string;
-  description?: string;
-  saving?: boolean;
-  children: ReactNode;
-}) {
-  return (
-    <section className="grid gap-2">
-      <div className="flex h-4 justify-end">
-        <span className="text-xs text-muted-foreground">
-          {saving ? "Saving…" : "Saved"}
-        </span>
-      </div>
-      <div className="overflow-hidden rounded-[8px] border border-border/70 bg-card/45">
-        {children}
-      </div>
     </section>
   );
 }
 
-function SettingRow({
+export function SaveStatus({ saving }: { saving: boolean }) {
+  return (
+    <span role="status" data-settings-status="" className="absolute top-8 right-5 flex items-center gap-1.5 text-xs text-muted-foreground md:top-12 md:right-16">
+      {!saving && <Check className="size-3.5" />}
+      {saving ? "Saving…" : "Saved"}
+    </span>
+  );
+}
+
+function SettingsGroup({ saving, children }: { saving: boolean; children: ReactNode }) {
+  return (
+    <section>
+      <SaveStatus saving={saving} />
+      {children}
+    </section>
+  );
+}
+
+const ControlLabel = createContext<string | undefined>(undefined);
+
+export function SettingRow({
   title,
   description,
   children,
 }: {
   title: string;
-  description: string;
+  description?: string;
   children: ReactNode;
 }) {
   return (
-    <div className="grid gap-2.5 border-b border-border/70 px-4 py-3.5 last:border-b-0 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center sm:gap-3">
+    <div className="grid grid-cols-1 items-center gap-x-5 gap-y-2 border-t border-border/60 py-3.5 has-[[role=switch]]:grid-cols-[minmax(0,1fr)_auto] @md:grid-cols-[minmax(0,1fr)_auto]">
       <div className="min-w-0">
-        <p className="text-sm font-medium sm:text-base">{title}</p>
-        <p className="mt-1 max-w-2xl text-xs leading-5 text-muted-foreground sm:text-sm">
-          {description}
-        </p>
+        <p className="text-sm font-medium">{title}</p>
+        {description && <p className="mt-0.5 text-[0.8125rem] leading-5 text-muted-foreground">{description}</p>}
       </div>
-      <div className="flex min-w-0 justify-start sm:min-w-32 sm:justify-end">
-        {children}
+      <div className="flex min-w-0 items-center @md:max-w-56 @md:justify-end">
+        <ControlLabel.Provider value={title}>{children}</ControlLabel.Provider>
       </div>
     </div>
   );
@@ -783,31 +759,28 @@ export function ToggleControl({
 }: {
   checked: boolean;
   onChange: (checked: boolean) => void;
-  /** Accessible name; the settings rows around it are not wired as labels. */
+  /** Explicit name for switches outside a SettingRow. */
   label?: string;
   disabled?: boolean;
 }) {
+  const rowLabel = useContext(ControlLabel);
   return (
     <button
       type="button"
       role="switch"
       aria-checked={checked}
-      aria-label={label}
+      aria-label={label ?? rowLabel}
       disabled={disabled}
       onClick={() => onChange(!checked)}
-      className={[
-        "relative h-6 w-11 shrink-0 rounded-full border transition disabled:opacity-60",
-        checked
-          ? "border-primary bg-primary"
-          : "border-border bg-muted",
-      ].join(" ")}
+      className={cn(
+        "relative h-[1.375rem] w-[2.375rem] shrink-0 rounded-full transition-colors outline-offset-4 before:absolute before:-inset-y-2 before:inset-x-0 disabled:opacity-60",
+        checked ? "bg-primary" : "bg-foreground/20",
+      )}
     >
-      <span
-        className={[
-          "absolute top-1/2 size-5 -translate-y-1/2 rounded-full bg-background shadow transition",
-          checked ? "left-[1.375rem]" : "left-0.5",
-        ].join(" ")}
-      />
+      <span className={cn(
+        "absolute top-[3px] left-[3px] size-4 rounded-full shadow-sm motion-safe:transition-transform",
+        checked ? "translate-x-4 bg-primary-foreground" : "bg-background",
+      )} />
     </button>
   );
 }
@@ -815,17 +788,23 @@ export function ToggleControl({
 export function SelectControl({
   value,
   options,
+  wide = false,
   onChange,
 }: {
   value: string;
   options: Option[];
+  wide?: boolean;
   onChange: (value: string) => void;
 }) {
   return (
     <select
+      aria-label={useContext(ControlLabel)}
       value={value}
       onChange={(event) => onChange(event.target.value)}
-      className="h-9 min-w-36 rounded-[6px] border border-input bg-background px-2 text-sm outline-none transition focus:border-ring"
+      className={cn(
+        "h-9 w-full min-w-0 truncate rounded-md border border-input bg-muted/35 px-2 text-sm outline-none transition-colors focus:border-ring [&>option]:bg-background",
+        wide ? "@md:w-56" : "@md:w-40",
+      )}
     >
       {options.map(([optionValue, label]) => (
         <option key={optionValue} value={optionValue}>
@@ -852,12 +831,13 @@ export function NumberControl({
   return (
     <Input
       type="number"
+      aria-label={useContext(ControlLabel)}
       min={min}
       max={max}
       step={step}
       value={value}
       onChange={(event) => onChange(Number(event.target.value))}
-      className="w-28"
+      className="w-24 tabular-nums"
     />
   );
 }

@@ -36,7 +36,7 @@ export function buildSettingsPagesFromData(data: SettingsData): SettingsPage[] {
     {
       id: "account",
       label: "Account",
-      description: "Profile, OAuth providers, and sign out.",
+      description: "Manage your profile and how you sign in.",
       group: "core",
       icon: "account",
       content: (
@@ -97,7 +97,7 @@ export function buildSettingsPagesFromData(data: SettingsData): SettingsPage[] {
     {
       id: "hotkeys",
       label: "Hotkeys",
-      description: "Commands and shortcut conflicts.",
+      description: "Choose shortcuts for navigation and editing.",
       group: "core",
       icon: "hotkeys",
       content: <HotkeysSettingsSection preferences={preferences.hotkeys} />,
@@ -114,7 +114,7 @@ export function buildSettingsPagesFromData(data: SettingsData): SettingsPage[] {
     {
       id: "connected-apps",
       label: "Connected apps",
-      description: "Apps with access to your documents, their recent activity, and revoking them.",
+      description: "Review access to your documents and revoke it at any time.",
       group: "core",
       icon: "connected-apps",
       content: <ConnectedAppsSettingsSection initialApps={data.connectedApps} />,
@@ -135,7 +135,7 @@ export function buildSettingsPagesFromData(data: SettingsData): SettingsPage[] {
     {
       id: "advanced",
       label: "Advanced",
-      description: "Diagnostics and reset controls.",
+      description: "Diagnostics, confirmations, and motion.",
       group: "core",
       icon: "advanced",
       content: <AdvancedSettingsSection preferences={preferences.advanced} />,
@@ -146,7 +146,8 @@ export function buildSettingsPagesFromData(data: SettingsData): SettingsPage[] {
     {
       id: "extensions",
       label: "Extensions",
-      description: "Built-in extensions. Turn them on or off.",
+      icon: "extensions",
+      description: "Choose which tools to use in your workspace.",
       group: "extensions",
       content: <ExtensionBrowserSection extensions={data.extensionCards} />,
     },

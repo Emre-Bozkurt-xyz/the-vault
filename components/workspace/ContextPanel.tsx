@@ -5,7 +5,7 @@ import { cn } from "@/lib/utils";
 
 /**
  * Building blocks for the workspace's right-hand panel (documents, assets).
- * Every section reads the same way: an icon tile on the left, a title with an
+ * Every section reads the same way: an icon on the left, a title with an
  * optional one-line description, an optional action on the right, then the
  * section's controls. Sections are separated by hairlines and share one gutter.
  */
@@ -33,7 +33,7 @@ export function ContextPanelSection({
   title: ReactNode;
   description?: ReactNode;
   action?: ReactNode;
-  /** `danger` tints the icon tile for destructive sections (archive, delete). */
+  /** `danger` tints the icon for destructive sections (archive, delete). */
   tone?: "default" | "danger";
   className?: string;
   children?: ReactNode;
@@ -41,22 +41,15 @@ export function ContextPanelSection({
   return (
     <section
       className={cn(
-        "grid gap-3 border-b border-border/60 px-4 py-4 last:border-b-0",
+        "grid grid-cols-1 gap-3 border-b border-border/50 px-4 py-4 last:border-b-0",
         className,
       )}
     >
-      <header className="flex items-start gap-3">
-        <span
-          className={cn(
-            "grid size-7 shrink-0 place-items-center rounded-md border",
-            tone === "danger"
-              ? "border-destructive/30 bg-destructive/10 text-destructive"
-              : "border-border/70 bg-muted/40 text-muted-foreground",
-          )}
+      <header className="flex items-start gap-2.5">
+        <Icon
+          className={cn("mt-1.5 size-4 shrink-0", tone === "danger" ? "text-destructive" : "text-muted-foreground")}
           aria-hidden
-        >
-          <Icon className="size-3.5" />
-        </span>
+        />
         <div className="min-w-0 flex-1">
           <h2 className="text-sm font-medium leading-7">{title}</h2>
           {description ? (

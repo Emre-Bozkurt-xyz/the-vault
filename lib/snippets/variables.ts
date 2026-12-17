@@ -57,6 +57,7 @@ export const themeTokenVariables: ReadonlySet<string> = new Set([
   "--color-sidebar-primary",
   "--color-sidebar-primary-foreground",
   "--color-sidebar-ring",
+  "--color-vault-caret",
   "--destructive",
   "--font-heading",
   "--font-mono",
@@ -88,6 +89,7 @@ export const themeTokenVariables: ReadonlySet<string> = new Set([
   "--sidebar-primary",
   "--sidebar-primary-foreground",
   "--sidebar-ring",
+  "--vault-caret",
   "--vault-ink",
   "--vault-paper",
 ]);

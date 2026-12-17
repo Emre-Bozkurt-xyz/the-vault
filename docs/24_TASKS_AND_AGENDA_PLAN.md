@@ -500,8 +500,8 @@ sidebar, every page view and the detail panel.
 
 ### 6.4 Elsewhere
 
-- **Home page.** `/workspace` (`WorkspaceNewTab`) gains a Today section above
-  Recent: overdue and due-today tasks, tickable in place.
+- **Home page.** `/workspace` (`WorkspaceNewTab`) shows Today below Recent when the
+  search field is empty. Overdue tasks and tasks due today are tickable in place.
 - **Document side panel.** The document's right context panel gains a Tasks
   section: "3 open · next due Fri", listing that document's tasks.
 - **Query blocks.** `:::tasks{due=week status=open}` embeds a live task list in any

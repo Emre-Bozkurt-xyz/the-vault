@@ -169,12 +169,12 @@ export function SnippetsSettingsSection({
   }
 
   return (
-    <div className="grid gap-6">
+    <div className="grid grid-cols-1 gap-6">
       {layout === "modal" ? (
         <OpenInTabLink href={snippetsTabHref()} />
       ) : null}
       <section className="grid gap-2">
-        <label className="flex items-start gap-3 rounded-md border border-border/70 bg-muted/20 p-3">
+        <label className="flex items-start gap-3 border-y border-border/60 py-4">
           <input
             type="checkbox"
             checked={applyStyling}
@@ -193,8 +193,8 @@ export function SnippetsSettingsSection({
         </label>
       </section>
 
-      <section className="grid gap-3">
-        <div className="flex items-center justify-between gap-3">
+      <section className="grid grid-cols-1 gap-3">
+        <div className="flex flex-wrap items-center justify-between gap-3">
           <h3 className="text-sm font-semibold">Your snippets</h3>
           <span className="text-xs text-muted-foreground">
             {snippets.length} total
@@ -202,7 +202,7 @@ export function SnippetsSettingsSection({
         </div>
 
         <div className="flex items-end gap-2">
-          <div className="grid flex-1 gap-1">
+          <div className="grid min-w-0 flex-1 gap-1">
             <label className="text-xs text-muted-foreground" htmlFor="snippet-name">
               New snippet name
             </label>
@@ -228,7 +228,7 @@ export function SnippetsSettingsSection({
 
         <ul className="grid gap-2">
           {snippets.length === 0 ? (
-            <li className="rounded-md border border-dashed border-border/70 p-4 text-sm text-muted-foreground">
+            <li className="rounded-md bg-muted/45 p-4 text-[0.8125rem] text-muted-foreground">
               No snippets yet. Create one, then attach it to a document from the
               document&apos;s Styling panel.
             </li>
@@ -236,7 +236,7 @@ export function SnippetsSettingsSection({
           {snippets.map((snippet) => (
             <li
               key={snippet.id}
-              className="flex items-center justify-between gap-3 rounded-md border border-border/70 p-3"
+              className="flex flex-wrap items-center justify-between gap-3 border-b border-border/60 py-3"
             >
               <div className="min-w-0">
                 <div className="flex items-center gap-2">
@@ -358,8 +358,8 @@ function SnippetEditor({ snippet, layout, onClose }: SnippetEditorProps) {
   const notes = diagnostics.filter((d) => d.severity === "info");
 
   return (
-    <div className="grid gap-4">
-      <div className="flex items-center justify-between gap-3">
+    <div className="grid grid-cols-1 gap-4">
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h3 className="text-sm font-semibold">Editing “{snippet.name}”</h3>
           <p className="text-xs text-muted-foreground">

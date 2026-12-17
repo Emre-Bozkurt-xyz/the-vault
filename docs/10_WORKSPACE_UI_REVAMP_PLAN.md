@@ -1,6 +1,6 @@
 # Vault Workspace UI Revamp Plan
 
-> **State, 2026-12-06:** In progress. What is left is in "Open steps" at the end
+> **State, 2026-12-16:** In progress. What is left is in "Open steps" at the end
 > of this file, which is the only record of this plan's progress. Status text
 > elsewhere in this plan is older.
 
@@ -372,8 +372,8 @@ workspace background: app-level surface
 panel background: slightly raised surface
 panel border: low contrast
 active row: muted foreground mix
-active tab: panel background + top/side border
-accent: current primary color or future user theme token
+active tab: muted fill and amber icon
+accent: amber for the greeting caret and active navigation icons
 radius-panel: 4px or 6px
 radius-control: existing button radius or 6px
 ```
@@ -1089,4 +1089,4 @@ steps move: `[ ]` not started, `[~]` in progress, `[x]` done.
 
 | State | Step | Notes |
 |---|---|---|
-| [~] | Final workspace visual pass | Document editor route now uses a centered Obsidian-like editor column with Read/Live/Source modes, a compact hover/focus icon stack for mode switching, and live-mode typography/list/callout styling closer to Read mode; new tab is a raw greeting/search/recent surface; workspace shell has independent scroll domains for center/side panels and hydration-safe persisted chrome state; gallery uses rendered document preview cards; mobile tabs scroll with minimum widths; mobile/tablet chrome sweep landed — a persistent (non-scrolling) bottom action bar exposes Panel/Context/Search/Settings on phones, a fixed context trigger covers the md–lg band, the left/right drawers use the `Sheet` primitive (backdrop-tap/ESC/focus-trap), the settings modal stacks below md, and drawer Gallery/Assets/Admin now navigate like the icon rail; archived documents close their workspace tabs and select the nearest remaining tab; tab reordering now works on touch (pointer-events with press-and-hold, replacing HTML5 drag); a final route consistency pass remains |
+| [~] | Final workspace visual pass | The shared shell, new tab and document editor use a compact rail, subtle tabs, a centered writing column and serif titles. Recent comes first, followed by Today. Panel preferences, mobile drawers and touch tab reordering remain in place. Check the remaining workspace routes for visual consistency. |

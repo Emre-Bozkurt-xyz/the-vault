@@ -1,18 +1,13 @@
 "use client";
 
-import {
-  CheckCircle2,
-  KeyRound,
-  LinkIcon,
-  ShieldCheck,
-  UserRoundCog,
-} from "lucide-react";
+import { Check, LockKeyhole } from "lucide-react";
+
+import { GitHubMark, GoogleMark } from "@/components/provider-marks";
 
 import { ProfileSettingsForm } from "@/components/profile-settings-form";
 import { SignOutSubmitButton } from "@/components/pwa/SignOutSubmitButton";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
   connectGithubAction,
@@ -47,78 +42,59 @@ export function AccountSettingsSection({
   const fallback = name.slice(0, 1).toUpperCase();
 
   return (
-    <div className="grid gap-4">
-      <div className="border border-border/60 bg-card/45 p-4 text-card-foreground sm:p-5">
-        <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-          <div className="flex min-w-0 items-center gap-3 sm:gap-4">
-            <Avatar className="size-12 shrink-0 sm:size-14">
-              <AvatarImage src={profile.image ?? undefined} alt={name} />
-              <AvatarFallback>{fallback}</AvatarFallback>
-            </Avatar>
-            <div className="min-w-0">
-              <h2 className="truncate text-xl font-semibold tracking-tight sm:text-2xl">
-                {name}
-              </h2>
-              <p className="truncate text-xs text-muted-foreground sm:text-sm">
-                @{profile.username} · {profile.email}
-              </p>
-            </div>
+    <div className="divide-y divide-border/60">
+      <section className="pb-6">
+        <div className="mb-5 flex flex-wrap items-center gap-3">
+          <Avatar className="size-11 shrink-0">
+            <AvatarImage src={profile.image ?? undefined} alt={name} />
+            <AvatarFallback className="bg-sidebar-accent text-lg">
+              {fallback}
+            </AvatarFallback>
+          </Avatar>
+          <div className="min-w-0 flex-1 basis-40">
+            <h2 className="truncate text-base font-medium">{name}</h2>
+            <p className="truncate text-[0.8125rem] text-muted-foreground">
+              {profile.email ?? (profile.username && `@${profile.username}`)}
+            </p>
           </div>
-          <div className="flex items-center gap-2">
-            <ThemeToggle />
+          <div className="ml-auto flex items-center gap-2">
+            <ThemeToggle variant="ghost" className="text-muted-foreground" />
             <form action={signOutAction}>
               <SignOutSubmitButton />
             </form>
           </div>
         </div>
-      </div>
-
-      <section className="border border-border/60 bg-card/45 p-4 text-card-foreground sm:p-5">
-        <UserRoundCog className="mb-4 size-6 text-primary" />
-        <h2 className="text-lg font-semibold">Profile</h2>
-        <div className="mt-5 max-w-md">
-          <ProfileSettingsForm
-            username={profile.username ?? ""}
-            nickname={profile.nickname ?? ""}
-            error={error}
-            saved={saved}
-          />
-        </div>
+        <ProfileSettingsForm
+          username={profile.username ?? ""}
+          nickname={profile.nickname ?? ""}
+          error={error}
+          saved={saved}
+        />
       </section>
 
-      <div className="grid gap-4 lg:grid-cols-2">
-        <section className="border border-border/60 bg-card/45 p-4 text-card-foreground sm:p-5">
-          <KeyRound className="mb-4 size-6 text-primary" />
-          <h2 className="text-lg font-semibold">Authentication</h2>
-          {connected === "google" || connected === "github" ? (
-            <div className="mt-4 border border-emerald-500/40 bg-emerald-500/10 px-4 py-3 text-sm text-emerald-600 dark:text-emerald-300">
-              {connected === "google" ? "Google" : "GitHub"} is connected.
-            </div>
-          ) : null}
-          <div className="mt-5 grid gap-3">
-            <AuthProviderRow
-              providerName="GitHub"
-              connected={connectedProviders.github}
-              connectAction={connectGithubAction}
-            />
-            <AuthProviderRow
-              providerName="Google"
-              connected={connectedProviders.google}
-              connectAction={connectGoogleAction}
-            />
-          </div>
-        </section>
-
-        <section className="border border-border/60 bg-card/45 p-4 text-card-foreground sm:p-5">
-          <ShieldCheck className="mb-4 size-6 text-primary" />
-          <h2 className="text-lg font-semibold">Privacy model</h2>
-          <p className="mt-3 text-sm leading-6 text-muted-foreground">
-            Documents and uploaded assets stay private by default. Sharing,
-            publishing, and extension state should keep using server-side
-            permission checks.
+      <section className="py-5">
+        <h2 className="mb-2 font-medium">Sign-in methods</h2>
+        {connected === "google" || connected === "github" ? (
+          <p role="status" className="mb-2 text-sm text-muted-foreground">
+            {connected === "google" ? "Google" : "GitHub"} is connected.
           </p>
-        </section>
-      </div>
+        ) : null}
+        <AuthProviderRow
+          providerName="GitHub"
+          connected={connectedProviders.github}
+          connectAction={connectGithubAction}
+        />
+        <AuthProviderRow
+          providerName="Google"
+          connected={connectedProviders.google}
+          connectAction={connectGoogleAction}
+        />
+      </section>
+
+      <p className="flex items-start gap-2 pt-5 text-xs leading-5 text-muted-foreground">
+        <LockKeyhole aria-hidden className="mt-0.5 size-3.5 shrink-0" />
+        Your documents and uploads are private by default.
+      </p>
     </div>
   );
 }
@@ -128,27 +104,28 @@ function AuthProviderRow({
   connected,
   connectAction,
 }: {
-  providerName: string;
+  providerName: "GitHub" | "Google";
   connected: boolean;
   connectAction: () => Promise<void>;
 }) {
   return (
-    <div className="flex flex-wrap items-center justify-between gap-3 border border-border/60 bg-background/50 px-4 py-3">
-      <div>
-        <p className="text-sm font-medium">{providerName}</p>
-        <p className="text-xs text-muted-foreground">
-          {connected ? "Available for sign-in." : "Not connected yet."}
-        </p>
-      </div>
+    <div className="flex min-h-12 items-center justify-between gap-3">
+      <span className="flex items-center gap-3 text-sm [&>svg]:size-4">
+        {providerName === "GitHub" ? <GitHubMark /> : <GoogleMark />}
+        {providerName}
+      </span>
       {connected ? (
-        <Badge variant="outline" className="gap-1.5">
-          <CheckCircle2 className="size-3.5" />
-          Connected
-        </Badge>
+        <span className="flex items-center gap-1.5 text-[0.8125rem] text-muted-foreground">
+          <Check className="size-3.5" /> Connected
+        </span>
       ) : (
         <form action={connectAction}>
-          <Button type="submit" size="sm" variant="outline">
-            <LinkIcon className="size-4" />
+          <Button
+            type="submit"
+            size="sm"
+            variant="outline"
+            aria-label={`Connect ${providerName}`}
+          >
             Connect
           </Button>
         </form>

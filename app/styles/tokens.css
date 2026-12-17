@@ -4,6 +4,7 @@
 @custom-variant dark (&:is(.dark *));
 
 @theme inline {
+  --color-vault-caret: var(--vault-caret);
   --color-background: var(--background);
   --color-foreground: var(--foreground);
   --font-sans: var(--font-ui);
@@ -48,6 +49,7 @@
 }
 
 :root {
+  --vault-caret: #ad5c2c;
   --code-keyword: oklch(0.47 0.16 305);
   --code-string: oklch(0.43 0.1 150);
   --code-number: oklch(0.46 0.13 50);
@@ -93,6 +95,7 @@
 }
 
 .dark {
+  --vault-caret: #c87b46;
   --code-keyword: oklch(0.78 0.13 305);
   --code-string: oklch(0.8 0.11 150);
   --code-number: oklch(0.82 0.12 65);

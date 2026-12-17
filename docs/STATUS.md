@@ -2,7 +2,7 @@
 
 A snapshot of where the project is. Overwrite lines as they change; never
 append history here (history is `git log`). Keep it under 120 lines.
-Last updated: 2026-12-14.
+Last updated: 2026-12-16.
 
 ## What exists
 
@@ -40,7 +40,7 @@ first lines say so).
 | Dictionary | `20_DICTIONARY_EXTENSION_PLAN.md` | Implemented; a verification pass is partly done |
 | Definition authoring and previews | `21_DEFINITION_AUTHORING_AND_PREVIEWS_PLAN.md` | Proposed, not started |
 | Media library, folders, Bin, share links | `26_MEDIA_LIBRARY_AND_FOLDERS_PLAN.md` | All slices deployed. Left: Playwright media specs |
-| Settings and extension browser | `13_SETTINGS_AND_EXTENSION_BROWSER_PLAN.md` | Built. Left: a browser pass over the settings modal |
+| Settings and extension browser | `13_SETTINGS_AND_EXTENSION_BROWSER_PLAN.md` | Built. Redesigned and checked in a signed-in browser, shipped 2026-12-16 |
 | Metadata, tags, search | `14_METADATA_TAGS_SEARCH_PLAN.md` | Built. Left: click through folder default tags in a running app |
 | Live block architecture | `35_LIVE_BLOCK_ARCHITECTURE_PLAN.md` | Proposed 2026-12-11: Live builds Read's block structure with CodeMirror block wrappers, and a five-line CodeMirror patch makes margins measure correctly (spike: clicks exact with it, up to 4 lines low without). Steps 1 (the patch, click spec) and 2 (wrappers for headings, paragraphs, quotes; one stylesheet) deployed 2026-12-12 (`09412bb`); that build misplaced every click in documents with frontmatter, fixed 2026-12-13 (guard in the patch, spec case). Step 3 (lists as nested blocks with Read's markers, blank lines closed up) deployed 2026-12-13 (`64f0f1f`); it also fixed production doubling the first letter of a new paragraph typed on a phone keyboard. Follow-up fixes deployed 2026-12-14: close at most one blank line per run, keep leading/extra blank lines open, guard hidden frontmatter from cursor/delete, fix checkbox caret/space swallowing, and make Read-mode checkboxes non-clickable. Next: step 4, inline marks |
 | Rendered visuals (SVG, Mermaid, HTML fences) | `36_RENDERED_VISUALS_PLAN.md` | `svg` and script-free `html render` fences, the guide and `get_visual_guide` deployed 2026-12-14 (`4a3a787`). Shipped the same day: Mermaid (an extension, run in an isolated frame) and HTML with a script (runs by itself in own documents, on a click elsewhere). Also shipped 2026-12-14: drawings in Live list items and quotes, Insert and `/svg` `/html` starters, a Mermaid parse check on agent writes. Left: a real phone and the desktop app (6c) |
@@ -48,7 +48,7 @@ first lines say so).
 | Snippet authoring | `34_SNIPPET_AUTHORING_PLAN.md` | Slices 1-5 deployed 2026-12-11 (`1a1dd7b`) (`:scope` root, `:theme()`, Live paragraph class, Read-only notes, guide), with the fix for Live clicks landing low under snippet margins. Left: slice 6, letting agents see the result (a new service, needs a go-ahead) |
 | MCP integration | `15_MCP_INTEGRATION_PLAN.md` | Phases 1-4 implemented. Endpoint moved from `/api/mcp/mcp` to `/api/mcp` 2026-12-14; clients must reconnect. Snippet tools (list, read, create, update, attach; no delete) deployed 2026-12-11 (`9b5dd29`); not yet tried from a real client. Open item: read-while-hot |
 | Den embed bridge | `DEN_EMBED_BRIDGE.md` | Implemented; never run against a real Den client. An admin page for services is deferred |
-| Markdown backbone, workspace UI | `09_MARKDOWN_PIVOT_PLAN.md`, `10_WORKSPACE_UI_REVAMP_PLAN.md` | One row each was still marked in progress in the old tracker (the Live preview layer; a final visual pass). Both may be stale: check, then close them |
+| Markdown backbone, workspace UI | `09_MARKDOWN_PIVOT_PLAN.md`, `10_WORKSPACE_UI_REVAMP_PLAN.md` | Landing page, login, workspace shell, new tab and document editor redesigned, shipped 2026-12-16. Left: check the remaining workspace routes against the new look; review whether the Live preview layer in plan 09 is still open |
 
 ## Next
 
@@ -71,12 +71,11 @@ In rough order. The first three are the current priorities.
    move, a drag between folders and a folder delete). The helpers are tested
    against Postgres; the four server actions wrapping them are not.
 7. Definitions: review the UX proposed in plan 21, then its visual-repair slice.
-8. Settings: the browser pass over the settings modal (plan 13).
-9. Tests: source reveal and drag selection for Live block widgets; asset
+8. Tests: source reveal and drag selection for Live block widgets; asset
    privacy (owner, collaborator, public asset, private asset embedded in a
    public document, deleted asset).
-10. User guide for stickers, once its UX has been verified.
-11. Later: standalone asset embeds in the Live block registry; richer gallery filters.
+9. User guide for stickers, once its UX has been verified.
+10. Later: standalone asset embeds in the Live block registry; richer gallery filters.
 
 ## Waiting on Emre
 

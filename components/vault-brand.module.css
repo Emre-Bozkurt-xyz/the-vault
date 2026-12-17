@@ -1,0 +1,15 @@
+/* A single insertion caret, kept with the last word when the title wraps. */
+.accent {
+  position: relative;
+}
+
+.accent::after {
+  content: "";
+  position: absolute;
+  left: calc(100% + 0.09em);
+  top: 50%;
+  transform: translateY(-50%);
+  width: 2px;
+  height: 0.82em;
+  background: var(--vault-caret);
+}

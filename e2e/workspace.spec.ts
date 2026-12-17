@@ -1,5 +1,46 @@
 import { editorText, expect, openDoc, selection, setCaret, stored, test } from "./support/fixtures";
 
+test("new tab keeps search, recent documents and Today usable on a phone", async ({
+  page, seedDoc, seedFolder, setTasks,
+}) => {
+  await setTasks(true);
+  const folderId = await seedFolder("Journal");
+  await seedDoc("Field notes", "- [ ] Pick up film :due[2020-01-01]\n", { folderId });
+  for (const title of ["Budget", "Reading list", "Launch checklist", "Design"]) {
+    await seedDoc(title, "Notes\n", { folderId });
+  }
+  await seedDoc(".private", "Hidden\n", { rawTitle: true });
+  await page.goto("/workspace");
+  const main = page.getByRole("main");
+  const rows = main.locator("#recent-documents a");
+  await expect(rows).toHaveCount(4);
+  // Not an exact total: a worker that ran `openLive` specs keeps its shared
+  // document until the worker ends, and it is listed here too.
+  await main.getByRole("button", { name: /^Show all \d+$/ }).click();
+  for (const title of ["Field notes", "Budget", "Reading list", "Launch checklist", "Design"]) {
+    await expect(rows.filter({ hasText: title })).toHaveCount(1);
+  }
+  await expect(rows.filter({ hasText: "Field notes" })).toContainText("Journal");
+  await main.getByRole("button", { name: "Show less" }).click();
+
+  await page.setViewportSize({ width: 320, height: 600 });
+  const today = main.getByRole("heading", { name: "Today" });
+  await expect(today).toBeVisible();
+  expect(await main.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+  const search = main.getByRole("searchbox", { name: "Search documents" });
+  await search.fill("field notes");
+  await expect(rows).toHaveCount(1);
+  await expect(today).toBeHidden();
+  await search.fill(".private");
+  await expect(main.getByText("No matching documents.")).toBeVisible();
+  await search.clear();
+  await expect(rows).toHaveCount(4);
+  await main.getByRole("checkbox", { name: "Mark done" }).click();
+  await expect(main.getByRole("checkbox", { name: "Mark not done" })).toBeChecked();
+  await main.getByRole("button", { name: "New document" }).click();
+  await expect(page.getByRole("dialog", { name: "New document" })).toBeVisible();
+});
+
 /** Workspace-level behaviour fixed on 2026-11-30: tab memory and early typing. */
 const long = (name: string) =>
   `# ${name}\n\n${Array.from({ length: 120 }, (_, i) => `${name} paragraph ${i + 1}.`).join("\n\n")}\n`;

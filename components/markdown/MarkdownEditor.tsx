@@ -2466,7 +2466,7 @@ export function MarkdownEditor({
       className={cn(
         "vault-editor-canvas",
         // A board is a canvas filling the pane; a page keeps its margins.
-        isBoard ? "vault-editor-canvas--board" : "min-h-full px-4 py-6 sm:px-8 sm:py-8 lg:px-14 lg:py-10",
+        isBoard ? "vault-editor-canvas--board" : "min-h-full px-[clamp(1rem,10%_-_1.5rem,3.5rem)] pb-8 pt-2 sm:pt-4 lg:pb-10",
       )}
     >
       <div
@@ -2607,7 +2607,7 @@ export function MarkdownEditor({
           {!embedSessionToken && !isBoard ? <BacklinksChip documentId={documentId} /> : null}
         </div>
         {isBoard ? null : editorMode === "read" ? (
-          <h1 className="vault-editor-title w-full text-4xl font-semibold leading-[1.02] tracking-tight sm:text-5xl lg:text-6xl vault-display">
+          <h1 className="vault-editor-title w-full text-4xl font-normal leading-tight sm:text-5xl vault-display">
             {titleValue || "Untitled document"}
           </h1>
         ) : (
@@ -2615,7 +2615,7 @@ export function MarkdownEditor({
             name="title"
             value={titleValue}
             onChange={(event) => changeTitle(event.target.value)}
-            className="vault-editor-title w-full bg-transparent text-4xl font-semibold leading-[1.02] tracking-tight outline-none sm:text-5xl lg:text-6xl vault-display"
+            className="vault-editor-title w-full bg-transparent text-4xl font-normal leading-tight outline-none caret-vault-caret sm:text-5xl vault-display"
             aria-label="Document title"
           />
         )}

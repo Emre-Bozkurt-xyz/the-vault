@@ -1,0 +1,7 @@
+.page {
+  --gutter: max(1.5rem, 5vw, (100% - 76rem) / 2);
+  padding: max(clamp(0.75rem, 3vh, 2rem), env(safe-area-inset-top))
+    max(var(--gutter), env(safe-area-inset-right))
+    max(clamp(0.5rem, 2vh, 1.5rem), env(safe-area-inset-bottom))
+    max(var(--gutter), env(safe-area-inset-left));
+}

@@ -36,7 +36,7 @@ export function SidePanelHeader({
   actions?: ReactNode;
 }) {
   return (
-    <header className="flex h-12 shrink-0 items-center gap-2.5 border-b border-border/70 pl-3 pr-2">
+    <header className="flex h-11 shrink-0 items-center gap-2 border-b border-border/50 pl-3 pr-2">
       <Icon className="size-4 shrink-0 text-muted-foreground" aria-hidden />
       <div className="min-w-0 flex-1">
         <h2 className="truncate text-sm font-semibold leading-tight">{title}</h2>
@@ -93,7 +93,7 @@ export function SidePanelAction({
 
 /** A full-width row under the header: search fields, quick capture. */
 export function SidePanelToolbar({ children }: { children: ReactNode }) {
-  return <div className="shrink-0 border-b border-border/70 px-3 py-2">{children}</div>;
+  return <div className="shrink-0 px-3 pt-3 pb-1">{children}</div>;
 }
 
 export function SidePanelSearch({
@@ -186,7 +186,7 @@ export function SidePanelSection({
     </>
   );
   const headingClass = cn(
-    "flex h-7 min-w-0 flex-1 items-center gap-1 px-2 text-[0.66rem] font-semibold uppercase tracking-[0.16em]",
+    "flex h-7 min-w-0 flex-1 items-center gap-1 px-2 text-xs font-medium",
     tone === "danger" ? "text-destructive" : "text-muted-foreground",
   );
 
@@ -207,7 +207,7 @@ export function SidePanelSection({
         )}
         {action ? <div className="shrink-0 pr-1">{action}</div> : null}
       </div>
-      {!collapsible || open ? <div className="mt-0.5 grid gap-0.5">{children}</div> : null}
+      {!collapsible || open ? <div className="mt-0.5 grid grid-cols-1 gap-0.5">{children}</div> : null}
     </section>
   );
 }

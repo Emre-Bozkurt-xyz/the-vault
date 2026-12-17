@@ -22,11 +22,16 @@ export function DesktopSignInButton() {
 
   return (
     <div className="grid gap-3">
-      <Button type="button" className="w-full" onClick={start} disabled={status === "starting"}>
-        <ExternalLink className="size-4" />
+      <Button
+        type="button"
+        className="h-12 w-full gap-3"
+        onClick={start}
+        disabled={status === "starting"}
+      >
+        <ExternalLink data-icon="inline-start" />
         Sign in with your browser
       </Button>
-      <p className="text-xs leading-5 text-muted-foreground" aria-live="polite">
+      <p className="text-sm leading-5 text-foreground/70" aria-live="polite">
         {status === "started"
           ? "Finish signing in in your browser, then come back here."
           : status === "unavailable"

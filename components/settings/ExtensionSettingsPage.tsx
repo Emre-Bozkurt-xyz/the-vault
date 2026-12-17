@@ -1,9 +1,11 @@
 "use client";
 
-import { useState, useTransition, type ReactNode } from "react";
+import { useState, useTransition } from "react";
 
 import {
   NumberControl,
+  SaveStatus,
+  SettingRow,
   SelectControl,
   ToggleControl,
 } from "@/components/settings/PreferenceSettingsSections";
@@ -28,7 +30,12 @@ type ExtensionSettingsPageProps = {
   values: Record<string, unknown>;
   defaults: Record<string, unknown>;
   /** The user's own folders, for `folder` fields. Empty when none are declared. */
-  folderOptions: Array<{ id: string; name: string; parentId: string | null; path: string }>;
+  folderOptions: Array<{
+    id: string;
+    name: string;
+    parentId: string | null;
+    path: string;
+  }>;
   documentOptions: Array<{ id: string; title: string }>;
 };
 
@@ -36,9 +43,7 @@ type ExtensionSettingsPageProps = {
  * One extension's settings, rendered generically from what the extension
  * declares in its `extensions/<name>/manifest.ts`.
  *
- * Deliberately quieter than the app's own settings pages — no card, no icons,
- * rows divided by hairlines — so an extension's options read as secondary to the
- * core ones. Every change saves immediately through
+ * The same rows as core preferences. Every change saves through
  * `upsertUserExtensionSettingsAction`, which validates against the extension's
  * own schema on the server; this form only ever sends plain values.
  */
@@ -61,7 +66,10 @@ export function ExtensionSettingsPage({
     setError(null);
     startTransition(async () => {
       try {
-        await upsertUserExtensionSettingsAction({ extensionId, settings: next });
+        await upsertUserExtensionSettingsAction({
+          extensionId,
+          settings: next,
+        });
       } catch {
         // The server rejected the value against the extension's schema; put the
         // form back to what is actually stored rather than show a lie.
@@ -83,28 +91,28 @@ export function ExtensionSettingsPage({
 
   return (
     <div className="grid max-w-3xl gap-7">
-      <div className="-mb-4 flex h-4 justify-end">
-        <span className="text-xs text-muted-foreground">
-          {error ? (
-            <span className="text-destructive">{error}</span>
-          ) : isPending ? (
-            "Saving…"
-          ) : (
-            "Saved"
-          )}
-        </span>
-      </div>
+      {error ? (
+        <p role="alert" className="text-sm text-destructive">
+          {error}
+        </p>
+      ) : (
+        <SaveStatus saving={isPending} />
+      )}
 
       {sections.map((section) => (
         <section key={section.id}>
           {sections.length > 1 || section.label ? (
-            <h3 className="pb-1.5 text-[0.68rem] font-semibold uppercase tracking-[0.16em] text-muted-foreground">
+            <h3 className="pb-2 text-sm font-medium text-muted-foreground">
               {section.label}
             </h3>
           ) : null}
-          <div className="border-t border-border/60">
+          <div>
             {section.fields.map((field) => (
-              <FieldRow key={field.key} field={field}>
+              <SettingRow
+                key={field.key}
+                title={field.label}
+                description={field.description}
+              >
                 <FieldControl
                   field={field}
                   value={values[field.key]}
@@ -112,13 +120,13 @@ export function ExtensionSettingsPage({
                   documentOptions={documentOptions}
                   onChange={(value) => save({ ...values, [field.key]: value })}
                 />
-              </FieldRow>
+              </SettingRow>
             ))}
           </div>
         </section>
       ))}
 
-      <footer className="flex items-center justify-between gap-3 pt-1 text-xs text-muted-foreground">
+      <footer className="flex flex-wrap items-center justify-between gap-3 pt-1 text-xs text-muted-foreground">
         <span>
           {extensionId} · v{version}
         </span>
@@ -136,28 +144,6 @@ export function ExtensionSettingsPage({
   );
 }
 
-function FieldRow({
-  field,
-  children,
-}: {
-  field: ExtensionSettingsField;
-  children: ReactNode;
-}) {
-  return (
-    <div className="grid gap-2 border-b border-border/60 py-3 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center sm:gap-6">
-      <div className="min-w-0">
-        <p className="text-sm">{field.label}</p>
-        {field.description ? (
-          <p className="mt-0.5 text-xs leading-5 text-muted-foreground">
-            {field.description}
-          </p>
-        ) : null}
-      </div>
-      <div className="flex min-w-0 justify-start sm:justify-end">{children}</div>
-    </div>
-  );
-}
-
 function FieldControl({
   field,
   value,
@@ -167,7 +153,12 @@ function FieldControl({
 }: {
   field: ExtensionSettingsField;
   value: unknown;
-  folderOptions: Array<{ id: string; name: string; parentId: string | null; path: string }>;
+  folderOptions: Array<{
+    id: string;
+    name: string;
+    parentId: string | null;
+    path: string;
+  }>;
   documentOptions: Array<{ id: string; title: string }>;
   onChange: (value: unknown) => void;
 }) {
@@ -196,6 +187,7 @@ function FieldControl({
       return (
         <TextFieldControl
           value={typeof value === "string" ? value : ""}
+          label={field.label}
           placeholder={field.placeholder}
           onCommit={onChange}
         />
@@ -206,7 +198,8 @@ function FieldControl({
       // silently shown as the empty option — the stored value is still that id,
       // and the server falls back from it wherever it is used.
       const missing =
-        selected !== null && !folderOptions.some((option) => option.id === selected);
+        selected !== null &&
+        !folderOptions.some((option) => option.id === selected);
 
       return (
         <FolderPicker
@@ -216,7 +209,14 @@ function FieldControl({
             {
               id: "own",
               folders: missing
-                ? [{ id: selected, name: "Unavailable folder", parentId: null }, ...folderOptions]
+                ? [
+                    {
+                      id: selected,
+                      name: "Unavailable folder",
+                      parentId: null,
+                    },
+                    ...folderOptions,
+                  ]
                 : folderOptions,
             },
           ]}
@@ -228,14 +228,20 @@ function FieldControl({
     }
     case "document": {
       const selected = typeof value === "string" ? value : "";
-      const missing = selected && !documentOptions.some((option) => option.id === selected);
+      const missing =
+        selected && !documentOptions.some((option) => option.id === selected);
       return (
         <SelectControl
+          wide
           value={selected}
           options={[
             ["", field.emptyLabel],
-            ...(missing ? ([[selected, "Unavailable document"]] as [string, string][]) : []),
-            ...documentOptions.map((option) => [option.id, option.title] as [string, string]),
+            ...(missing
+              ? ([[selected, "Unavailable document"]] as [string, string][])
+              : []),
+            ...documentOptions.map(
+              (option) => [option.id, option.title] as [string, string],
+            ),
           ]}
           onChange={(next) => onChange(next || null)}
         />
@@ -246,10 +252,12 @@ function FieldControl({
 
 /** Text saves when the field is left, not per keystroke. */
 function TextFieldControl({
+  label,
   value,
   placeholder,
   onCommit,
 }: {
+  label: string;
   value: string;
   placeholder?: string;
   onCommit: (value: string) => void;
@@ -258,6 +266,7 @@ function TextFieldControl({
 
   return (
     <Input
+      aria-label={label}
       value={draft}
       placeholder={placeholder}
       onChange={(event) => setDraft(event.target.value)}

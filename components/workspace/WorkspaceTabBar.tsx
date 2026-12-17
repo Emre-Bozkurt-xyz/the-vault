@@ -432,7 +432,7 @@ export function WorkspaceTabBar({
       // its empty background drags the window and double-click maximizes.
       // Tabs and buttons never carry the attribute, so they stay clickable.
       data-tauri-drag-region=""
-      className="flex h-10 shrink-0 min-w-0 items-end overflow-x-auto border-b border-border/70 bg-background/95"
+      className="flex h-11 shrink-0 min-w-0 items-center overflow-x-auto border-b border-border/50 bg-sidebar"
     >
       <DndContext
         // Without an explicit id, dnd-kit derives `aria-describedby` from a
@@ -453,7 +453,7 @@ export function WorkspaceTabBar({
         <div
           data-tab-scroll
           data-tauri-drag-region=""
-          className="vault-tab-scroll flex min-w-max items-end pl-1"
+          className="vault-tab-scroll flex min-w-max items-center gap-1 px-1.5"
         >
           <SortableContext
             items={tabs.map((tab) => tab.href)}
@@ -482,7 +482,7 @@ export function WorkspaceTabBar({
         <Link
           href="/workspace"
           aria-label="Open new tab"
-          className="mr-1 flex h-9 w-9 flex-none items-center justify-center border-r border-border/60 text-muted-foreground transition hover:bg-muted/40 hover:text-foreground"
+          className="mr-1 flex size-8 flex-none items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-sidebar-accent hover:text-foreground"
         >
           <Plus className="size-4" />
         </Link>
@@ -571,10 +571,10 @@ function SortableTab({
       // a reorder. `select-none` + no-callout stop text selection / the mobile
       // link menu that a long-press on the inner <a> would otherwise trigger.
       className={cn(
-        "group relative flex h-9 min-w-36 max-w-56 flex-none touch-pan-x cursor-grab select-none items-center gap-2 border-r border-border/60 px-3 text-sm [-webkit-touch-callout:none] active:cursor-grabbing sm:min-w-44",
+        "group relative flex h-9 min-w-32 max-w-56 flex-none touch-pan-x cursor-grab select-none items-center gap-2 rounded-md px-2.5 text-[0.8125rem] [-webkit-touch-callout:none] active:cursor-grabbing sm:h-8 sm:min-w-36",
         isActive
-          ? "border-t border-t-border bg-card text-foreground"
-          : "bg-background/60 text-muted-foreground hover:bg-muted/40 hover:text-foreground",
+          ? "bg-sidebar-accent font-medium text-sidebar-accent-foreground [&_a>svg]:text-vault-caret"
+          : "text-muted-foreground hover:bg-sidebar-accent/60 hover:text-foreground",
         isDragging ? "z-10 opacity-95 shadow-lg shadow-black/30" : null,
       )}
       onPointerDownCapture={() => {
@@ -593,6 +593,7 @@ function SortableTab({
     >
       <Link
         href={tab.href}
+        aria-current={isActive ? "page" : undefined}
         draggable={false}
         // Two tabs can carry the same title from different folders, so the
         // hover hint is the full path when there is one.
@@ -638,8 +639,8 @@ function SortableTab({
         onTouchStart={(event) => event.stopPropagation()}
         onClick={() => onClose(tab)}
         className={cn(
-          "rounded-sm p-0.5 text-muted-foreground opacity-70 transition hover:bg-muted hover:text-foreground",
-          isActive ? "opacity-100" : "group-hover:opacity-100",
+          "rounded-sm p-1 text-muted-foreground transition hover:bg-foreground/10 hover:text-foreground",
+          isActive ? "opacity-100" : "pointer-fine:opacity-0 group-hover:opacity-100 group-focus-within:opacity-100",
         )}
       >
         <X className="size-3.5" />
@@ -697,6 +698,11 @@ function canonicalWorkspaceTabHref(href: string, type: WorkspacePageType) {
   }
 
   if (type === "tasks" && pathname === "/tasks") {
+    return pathname;
+  }
+
+  // A section or account notice selects content within the same Settings tab.
+  if (type === "settings" && pathname === "/dashboard/settings") {
     return pathname;
   }
 

@@ -22,7 +22,7 @@ import type { AgendaTask } from "@/server/tasks-data";
 
 /**
  * The home page's "Today" section (plan §6.4): what is overdue and due today,
- * tickable in place, above the recent documents. Renders nothing when there is
+ * tickable in place, below the recent documents. Renders nothing when there is
  * nothing to show, so the new-tab page stays quiet on a clear day. Same row
  * pipeline as the sidebar: live editor tasks, then pending writes.
  */
@@ -78,9 +78,9 @@ export function HomeTodayTasks() {
   const open = tasks.filter((task) => task.status !== "done").length;
 
   return (
-    <div className="mt-9 sm:mt-12">
+    <div className="mt-6 border-t border-border/60 pt-5">
       <div className="flex items-center justify-between gap-3">
-        <h2 className="text-[0.68rem] font-semibold uppercase tracking-[0.16em] text-muted-foreground sm:text-xs sm:tracking-[0.18em]">
+        <h2 className="text-sm font-medium text-foreground/65">
           Today
         </h2>
         <Link
@@ -90,12 +90,15 @@ export function HomeTodayTasks() {
           {open} open <ArrowUpRight className="size-3" />
         </Link>
       </div>
-      <ul className="mt-4 grid gap-0.5 sm:mt-5 sm:gap-1">
+      <ul className="mt-2 grid grid-cols-1">
         {tasks.map((task) => {
           const done = task.status === "done";
           const overdue = !done && task.dueDay !== null && task.dueDay < result.today;
+          const due = [overdue && task.dueDay ? formatDueLabel(task.dueDay, result.today) : null, task.dueTime]
+            .filter(Boolean)
+            .join(" · ");
           return (
-            <li key={taskKey(task)} className="flex min-w-0 items-center gap-3 py-1.5 sm:py-2">
+            <li key={taskKey(task)} className="flex min-w-0 items-center min-h-11 gap-3 py-1.5">
               <button
                 type="button"
                 role="checkbox"
@@ -112,17 +115,16 @@ export function HomeTodayTasks() {
                   requestEditorJump({ documentId: task.documentId, line: task.line, text: task.rawLine })
                 }
                 className={cn(
-                  "min-w-0 flex-1 truncate text-sm transition hover:text-foreground sm:text-lg",
+                  "min-w-0 flex-1 truncate text-[0.9375rem] transition hover:text-foreground",
                   done ? "text-muted-foreground line-through" : "text-foreground/90",
                 )}
               >
                 {plainTaskText(task.text) || "Untitled task"}
               </Link>
               <TaskPriorityBadge priority={task.priority} /> <TaskRepeatBadge repeat={task.repeat} />
-              <span className={cn("shrink-0 text-xs text-muted-foreground", overdue && "text-destructive")}>
-                {task.documentTitle}
-                {overdue && task.dueDay ? ` · ${formatDueLabel(task.dueDay, result.today)}` : ""}
-                {task.dueTime ? ` · ${task.dueTime}` : ""}
+              <span className="flex max-w-[40%] items-center gap-2 text-xs text-muted-foreground">
+                <span className="hidden truncate @sm:block">{task.documentTitle}</span>
+                {due ? <span className={cn("truncate", overdue && "text-destructive")}>{due}</span> : null}
               </span>
             </li>
           );

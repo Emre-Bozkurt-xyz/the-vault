@@ -1,8 +1,6 @@
 # Settings Modal and Extension Browser Plan
 
-> **State, 2026-12-06:** In progress. What is left is in "Open steps" at the end
-> of this file, which is the only record of this plan's progress. Status text
-> elsewhere in this plan is older.
+> **State, 2026-12-16:** Done. See [the workspace reference](reference/workspace-ui.md) for the current controls.
 
 ## 1. Goal
 
@@ -264,48 +262,10 @@ content.
 
 ## 7. Settings Modal UX
 
-Component target:
-
-```txt
-components/settings/SettingsModal.tsx
-components/settings/SettingsNav.tsx
-components/settings/sections/AccountSettings.tsx
-components/settings/sections/WorkspaceSettings.tsx
-components/settings/sections/EditorSettings.tsx
-components/settings/sections/AppearanceSettings.tsx
-components/settings/sections/FilesAssetsSettings.tsx
-components/settings/sections/HotkeysSettings.tsx
-components/settings/sections/CoreFeaturesSettings.tsx
-components/settings/sections/ExtensionBrowserSettings.tsx
-components/settings/sections/InstalledExtensionsSettings.tsx
-components/settings/sections/AdvancedSettings.tsx
-```
-
-Modal behavior:
-
-- Large desktop dialog, about `min(72rem, calc(100vw - 2rem))` wide.
-- `80vh` max height.
-- Internal left nav and main pane scroll areas.
-- Escape closes.
-- Focus trap.
-- Search input at top of nav or header.
-- Deep section state in query param:
-
-```txt
-?settings=appearance
-?settings=extension:vault.stickers
-```
-
-Route compatibility:
-
-```txt
-/dashboard/settings
-  loads workspace shell
-  opens SettingsModal with account section
-```
-
-Existing account/profile/OAuth controls should be extracted from
-`app/(workspace)/dashboard/settings/page.tsx` rather than rewritten.
+The modal opens over the workspace or from a direct link. The [workspace
+reference](reference/workspace-ui.md) describes navigation, section links,
+phone controls and theme previews. The dialog keeps focus inside while open
+and closes on Escape.
 
 ## 8. Extension Browser UX
 
@@ -314,7 +274,7 @@ Existing account/profile/OAuth controls should be extracted from
 First checkpoint browser only lists local built-in extensions shipped with
 Vault.
 
-Card fields:
+Each row includes the following fields.
 
 ```txt
 Name
@@ -328,31 +288,10 @@ Contributes: document overlay, workspace panel, command, Markdown block
 Settings button if settings schema exists
 ```
 
-Search/filter:
-
-```txt
-All
-Enabled
-Disabled
-Document
-Workspace
-Visual
-Assets
-```
-
-The browser should make extension capability clear before enabling it.
-
-### Installed Extensions
-
-Installed is just enabled/known built-ins for now.
-
-Controls:
-
-- Enable/disable.
-- Open settings.
-- View commands.
-- Reset extension settings.
-- Later: clear extension document state.
+The single Extensions page lists enabled and disabled built-ins together.
+Permissions and contributions remain visible before enabling an extension.
+Enabled extensions with settings have a Settings button and a page in the
+sidebar where their defaults can be restored.
 
 ### Future Verified Extensions
 
@@ -667,9 +606,5 @@ When implementing the slices:
 
 ## Open steps
 
-Moved here from the progress tracker on 2026-12-06. Update this table as
-steps move: `[ ]` not started, `[~]` in progress, `[x]` done.
-
 | State | Step | Notes |
 |---|---|---|
-| [ ] | Browser pass over the new settings modal | Needs a signed-in browser session; the routes compile and build clean, but no page has been clicked through |

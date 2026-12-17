@@ -516,10 +516,10 @@ export function WorkspaceFileBrowser({
         <div className="min-h-0 flex-1 overflow-y-auto px-2 py-2">
           {pinnedDocs.length > 0 ? (
             <section className="mb-3" aria-label="Pinned">
-              <div className="flex h-7 items-center px-2 text-[0.66rem] font-semibold uppercase tracking-[0.16em] text-muted-foreground">
+              <div className="flex h-7 items-center px-2 text-xs font-medium text-muted-foreground">
                 <span>Pinned</span>
               </div>
-              <div className="grid gap-0.5">
+              <div className="grid grid-cols-1 gap-0.5">
                 {pinnedDocs.map((doc) => (
                   <DocRow key={doc.id} doc={doc} depth={0} activeHref={activeHref} draggable={false} />
                 ))}
@@ -550,7 +550,7 @@ export function WorkspaceFileBrowser({
               dropTarget === ROOT && "bg-primary/10 ring-1 ring-primary/30",
             )}
           >
-            <div className="flex h-7 items-center justify-between px-2 text-[0.66rem] font-semibold uppercase tracking-[0.16em] text-muted-foreground">
+            <div className="flex h-7 items-center justify-between px-2 text-xs font-medium text-muted-foreground">
               <span>Your documents</span>
             </div>
 
@@ -574,7 +574,7 @@ export function WorkspaceFileBrowser({
               </p>
             ) : null}
 
-            <div className="grid gap-0.5">
+            <div className="grid grid-cols-1 gap-0.5">
               {rootFolders.map((folder) => (
                 <FolderNode
                   key={folder.id}
@@ -640,7 +640,6 @@ export function WorkspaceFileBrowser({
             items={published}
             icon={Globe2}
             activeHref={activeHref}
-            emptyText="No published documents"
           />
           <BinSection items={archived} retentionDays={binRetentionDays} />
         </div>
@@ -1031,7 +1030,7 @@ function DocRow({
     <div
       onContextMenu={onContextMenu}
       className={cn(
-        "group flex min-w-0 items-center rounded-[5px] pr-1 text-sm text-muted-foreground transition hover:bg-sidebar-accent hover:text-sidebar-accent-foreground",
+        "group flex min-w-0 items-center rounded-[5px] pr-1 text-sm text-foreground/75 transition hover:bg-sidebar-accent hover:text-sidebar-accent-foreground",
         navPendingRowClass,
         activeHref === doc.href &&
           "bg-sidebar-accent text-sidebar-accent-foreground",
@@ -1039,6 +1038,7 @@ function DocRow({
     >
       <Link
         href={doc.href}
+        aria-current={activeHref === doc.href ? "page" : undefined}
         draggable={draggable}
         onDragStart={
           draggable
@@ -1192,44 +1192,40 @@ function FlatSection({
   items,
   icon: Icon,
   activeHref,
-  emptyText,
 }: {
   title: string;
   items: WorkspaceDocumentItem[];
   icon: typeof FileText;
   activeHref?: string;
-  emptyText: string;
 }) {
+  if (!items.length) return null;
+
   return (
     <section className="mb-3">
-      <div className="flex h-7 items-center justify-between px-2 text-[0.66rem] font-semibold uppercase tracking-[0.16em] text-muted-foreground">
+      <div className="flex h-7 items-center justify-between px-2 text-xs font-medium text-muted-foreground">
         <span>{title}</span>
         <span>{items.length}</span>
       </div>
-      <div className="grid gap-0.5">
-        {items.length > 0 ? (
-          items.map((item) => (
-            <Link
-              key={`${title}-${item.id}`}
-              href={item.href}
-              className={cn(
-                "group flex min-w-0 items-center gap-2 rounded-[5px] px-2 py-1.5 text-sm text-muted-foreground transition hover:bg-sidebar-accent hover:text-sidebar-accent-foreground",
-                navPendingRowClass,
-                activeHref === item.href &&
-                  "bg-sidebar-accent text-sidebar-accent-foreground",
-              )}
-            >
-              <Icon className="size-3.5 shrink-0 opacity-70" />
-              <span className="min-w-0 flex-1 truncate">{item.title}</span>
-              {item.visibility === "public" ? (
-                <Globe2 className="size-3 shrink-0 opacity-60" />
-              ) : null}
-              <NavPendingMarker />
-            </Link>
-          ))
-        ) : (
-          <p className="px-2 py-1 text-xs text-muted-foreground/70">{emptyText}</p>
-        )}
+      <div className="grid grid-cols-1 gap-0.5">
+        {items.map((item) => (
+          <Link
+            key={`${title}-${item.id}`}
+            href={item.href}
+            className={cn(
+              "group flex min-w-0 items-center gap-2 rounded-[5px] px-2 py-1.5 text-sm text-muted-foreground transition hover:bg-sidebar-accent hover:text-sidebar-accent-foreground",
+              navPendingRowClass,
+              activeHref === item.href &&
+                "bg-sidebar-accent text-sidebar-accent-foreground",
+            )}
+          >
+            <Icon className="size-3.5 shrink-0 opacity-70" />
+            <span className="min-w-0 flex-1 truncate">{item.title}</span>
+            {item.visibility === "public" ? (
+              <Globe2 className="size-3 shrink-0 opacity-60" />
+            ) : null}
+            <NavPendingMarker />
+          </Link>
+        ))}
       </div>
     </section>
   );
@@ -1261,7 +1257,7 @@ function BinSection({
       <button
         type="button"
         onClick={() => setOpen((current) => !current)}
-        className="flex h-7 w-full items-center gap-1.5 px-2 text-[0.66rem] font-semibold uppercase tracking-[0.16em] text-muted-foreground transition hover:text-foreground"
+        className="flex h-7 w-full items-center gap-1.5 px-2 text-xs font-medium text-muted-foreground transition hover:text-foreground"
       >
         <ChevronRight
           className={cn("size-3.5 shrink-0 transition", open && "rotate-90")}
@@ -1272,7 +1268,7 @@ function BinSection({
       </button>
 
       {open ? (
-        <div className="grid gap-0.5">
+        <div className="grid grid-cols-1 gap-0.5">
           {items.length > 0 ? (
             items.map((item) => (
               <div
@@ -1368,7 +1364,7 @@ function ServicesSection({
 
   return (
     <section className="mb-3">
-      <div className="flex h-7 items-center justify-between px-2 text-[0.66rem] font-semibold uppercase tracking-[0.16em] text-muted-foreground">
+      <div className="flex h-7 items-center justify-between px-2 text-xs font-medium text-muted-foreground">
         <span>Services</span>
         <span>{totalDocuments}</span>
       </div>
@@ -1387,7 +1383,7 @@ function ServicesSection({
               </span>
             </div>
 
-            <div className="grid gap-0.5">
+            <div className="grid grid-cols-1 gap-0.5">
               {service.groups.map((group) => {
                 const isOpen = expandedGroups.has(group.id);
 
@@ -1580,59 +1576,55 @@ function SharedSection({
         sharedFolders.some((folder) => folder.id === doc.folderId),
     ).length;
 
+  if (!model.ownerKeys.length) return null;
+
   return (
     <section className="mb-3">
-      <div className="flex h-7 items-center justify-between px-2 text-[0.66rem] font-semibold uppercase tracking-[0.16em] text-muted-foreground">
+      <div className="flex h-7 items-center justify-between px-2 text-xs font-medium text-muted-foreground">
         <span>Shared with me</span>
         <span>{totalCount}</span>
       </div>
 
-      {model.ownerKeys.length === 0 ? (
-        <p className="px-2 py-1 text-xs text-muted-foreground/70">
-          No shared documents
-        </p>
-      ) : (
-        <div className="grid gap-2">
-          {model.ownerKeys.map((ownerKey) => (
-            <div key={ownerKey}>
-              <div className="flex items-center gap-1.5 px-2 py-1 text-xs text-muted-foreground">
-                <Users className="size-3.5 shrink-0 opacity-70" />
-                <span className="min-w-0 flex-1 truncate font-medium">
-                  {model.ownerLabels.get(ownerKey)}
-                </span>
-              </div>
-              <div className="grid gap-0.5">
-                {(model.topFoldersByOwner.get(ownerKey) ?? []).map((folder) => (
-                  <SharedFolderNode
-                    key={folder.id}
-                    folder={folder}
-                    depth={0}
-                    expanded={expanded}
-                    childFolders={model.childFolders}
-                    docsByFolder={model.docsByFolder}
-                    dropTarget={dropTarget}
-                    setDropTarget={setDropTarget}
-                    onToggle={onToggle}
-                    onNewDoc={onNewDoc}
-                    onEditTemplate={onEditTemplate}
-                    onDropOn={onDropOn}
-                    activeHref={activeHref}
-                  />
-                ))}
-                {(model.looseDocsByOwner.get(ownerKey) ?? []).map((doc) => (
-                  <DocRow
-                    key={`shared-${doc.id}`}
-                    doc={doc}
-                    depth={0}
-                    activeHref={activeHref}
-                    draggable={false}
-                  />
-                ))}
-              </div>
+      <div className="grid gap-2">
+        {model.ownerKeys.map((ownerKey) => (
+          <div key={ownerKey}>
+            <div className="flex items-center gap-1.5 px-2 py-1 text-xs text-muted-foreground">
+              <Users className="size-3.5 shrink-0 opacity-70" />
+              <span className="min-w-0 flex-1 truncate font-medium">
+                {model.ownerLabels.get(ownerKey)}
+              </span>
             </div>
-          ))}
-        </div>
-      )}
+            <div className="grid grid-cols-1 gap-0.5">
+              {(model.topFoldersByOwner.get(ownerKey) ?? []).map((folder) => (
+                <SharedFolderNode
+                  key={folder.id}
+                  folder={folder}
+                  depth={0}
+                  expanded={expanded}
+                  childFolders={model.childFolders}
+                  docsByFolder={model.docsByFolder}
+                  dropTarget={dropTarget}
+                  setDropTarget={setDropTarget}
+                  onToggle={onToggle}
+                  onNewDoc={onNewDoc}
+                  onEditTemplate={onEditTemplate}
+                  onDropOn={onDropOn}
+                  activeHref={activeHref}
+                />
+              ))}
+              {(model.looseDocsByOwner.get(ownerKey) ?? []).map((doc) => (
+                <DocRow
+                  key={`shared-${doc.id}`}
+                  doc={doc}
+                  depth={0}
+                  activeHref={activeHref}
+                  draggable={false}
+                />
+              ))}
+            </div>
+          </div>
+        ))}
+      </div>
     </section>
   );
 }

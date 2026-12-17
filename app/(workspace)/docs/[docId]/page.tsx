@@ -312,7 +312,7 @@ export default async function DocumentPage({
             <div className="grid gap-2">
               <DocumentPageArt documentId={document.id} icon={pageArt.icon} coverAssetId={pageArt.coverAssetId} />
               <DocumentFolderPath path={folderPath} />
-              <h1 className="text-4xl font-semibold tracking-tight vault-display sm:text-5xl">
+              <h1 className="text-4xl font-normal leading-tight vault-display sm:text-5xl">
                 {document.title}
               </h1>
             </div>

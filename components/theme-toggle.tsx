@@ -4,26 +4,37 @@ import { Moon, Sun } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { useVaultTheme } from "@/components/theme-provider";
+import { cn } from "@/lib/utils";
 
-export function ThemeToggle() {
-  const { resolvedTheme, setTheme } = useVaultTheme();
-  const nextTheme = resolvedTheme === "dark" ? "light" : "dark";
+export function ThemeToggle({
+  className,
+  variant = "outline",
+}: {
+  className?: string;
+  variant?: "outline" | "ghost";
+}) {
+  const { setTheme } = useVaultTheme();
 
   return (
     <Button
       type="button"
-      variant="outline"
+      variant={variant}
       size="icon"
       aria-label="Toggle theme"
       title="Toggle theme"
-      onClick={() => setTheme(nextTheme)}
-      // `relative` anchors the absolutely-positioned Moon icon below to this
-      // button; without it the moon escapes to the nearest positioned ancestor
-      // (or the viewport) and appears pinned to a screen spot while scrolling.
-      className="relative"
+      onClick={() => {
+        // The applied class also covers Graphite, Midnight and the system preference.
+        setTheme(
+          document.documentElement.classList.contains("dark")
+            ? "light"
+            : "dark",
+        );
+      }}
+      // Anchor the overlaid icon to the button even when the page scrolls.
+      className={cn("relative", className)}
     >
-      <Sun className="size-4 scale-100 rotate-0 transition-transform dark:scale-0 dark:-rotate-90" />
-      <Moon className="absolute size-4 scale-0 rotate-90 transition-transform dark:scale-100 dark:rotate-0" />
+      <Moon className="scale-100 rotate-0 motion-safe:transition-transform dark:scale-0 dark:-rotate-90" />
+      <Sun className="absolute scale-0 rotate-90 motion-safe:transition-transform dark:scale-100 dark:rotate-0" />
     </Button>
   );
 }

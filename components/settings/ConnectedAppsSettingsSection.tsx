@@ -6,7 +6,6 @@ import {
   Globe,
   Laptop,
   Loader2,
-  Plug,
   RefreshCw,
   Unplug,
 } from "lucide-react";
@@ -94,15 +93,12 @@ export function ConnectedAppsSettingsSection({
 
   return (
     <div className="grid gap-4">
-      <section className="border border-border/60 bg-card/45 p-4 text-card-foreground sm:p-5">
+      <section className="min-w-0 border-t border-border/60 pt-5">
         <div className="flex flex-wrap items-start justify-between gap-3">
-          <div className="min-w-0">
-            <Plug className="mb-4 size-6 text-primary" aria-hidden />
-            <h2 className="text-lg font-semibold">Connected apps</h2>
-            <p className="mt-2 max-w-prose text-sm leading-6 text-muted-foreground">
-              Apps you have approved to read and edit your documents, such as
-              an AI assistant connected through MCP. Revoking one ends its
-              access on its next request.
+          <div className="min-w-0 flex-1 basis-48">
+            <h3 className="text-sm font-medium">Authorized apps</h3>
+            <p className="mt-1 text-[0.8125rem] leading-5 text-muted-foreground">
+              Revoking an app blocks its next request.
             </p>
           </div>
           <Button
@@ -131,12 +127,12 @@ export function ConnectedAppsSettingsSection({
         ) : null}
 
         {apps.length === 0 ? (
-          <div className="mt-5 border border-dashed border-border/70 px-4 py-6 text-center text-sm text-muted-foreground">
+          <div className="mt-5 rounded-md bg-muted/45 px-4 py-5 text-[0.8125rem] leading-5 text-muted-foreground">
             No apps are connected. When you add Vault as a connector in an AI
             assistant and approve it, it shows up here.
           </div>
         ) : (
-          <ul className="mt-5 grid gap-3">
+          <ul className="mt-5 divide-y divide-border/60">
             {apps.map((app) => (
               <ConnectedAppRow
                 key={app.clientId}
@@ -188,7 +184,7 @@ function ConnectedAppRow({
   const usage = app.usage;
 
   return (
-    <li className="border border-border/60 bg-background/50 px-4 py-3">
+    <li className="py-4">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-2">

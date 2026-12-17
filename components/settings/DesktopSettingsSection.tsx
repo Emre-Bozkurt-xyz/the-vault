@@ -38,8 +38,8 @@ export function DesktopSettingsSection() {
   );
 
   return (
-    <div className="grid gap-4">
-      <Card>
+    <div className="grid grid-cols-1">
+      <section>
         {state.status === "ready" ? (
           <ShellSettingsRows settings={state.settings} />
         ) : (
@@ -49,22 +49,14 @@ export function DesktopSettingsSection() {
               : "Update the desktop app to change these settings."}
           </p>
         )}
-      </Card>
-      <Card>
+      </section>
+      <section>
         <SnapLayoutsRow />
-      </Card>
-      <Card>
+      </section>
+      <section>
         <AboutRows />
-      </Card>
+      </section>
     </div>
-  );
-}
-
-function Card({ children }: { children: ReactNode }) {
-  return (
-    <section className="overflow-hidden rounded-[8px] border border-border/70 bg-card/45">
-      {children}
-    </section>
   );
 }
 
@@ -81,22 +73,22 @@ function Row({
   children: ReactNode;
 }) {
   return (
-    <div className="border-b border-border/70 last:border-b-0">
-      <div className="grid gap-2.5 px-4 py-3.5 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center sm:gap-3">
+    <div className="border-t border-border/60">
+      <div className="grid grid-cols-1 items-center gap-3 py-3.5 @lg:grid-cols-[minmax(0,1fr)_auto]">
         <div className="min-w-0">
-          <p className="text-sm font-medium sm:text-base">{title}</p>
+          <p className="text-sm font-medium">{title}</p>
           {description ? (
-            <p className="mt-1 max-w-2xl text-xs leading-5 text-muted-foreground sm:text-sm">
+            <p className="mt-0.5 text-[0.8125rem] leading-5 text-muted-foreground">
               {description}
             </p>
           ) : null}
         </div>
-        <div className="flex min-w-0 flex-wrap items-center justify-start gap-2 sm:justify-end">
+        <div className="flex min-w-0 flex-wrap items-center justify-start gap-2 @lg:justify-end">
           {children}
         </div>
       </div>
       {note ? (
-        <p className="flex items-start gap-2 px-4 pb-3.5 text-xs leading-5 text-muted-foreground sm:text-sm">
+        <p className="flex items-start gap-2 pb-3.5 text-xs leading-5 text-muted-foreground sm:text-sm">
           <AlertTriangle className="mt-0.5 size-3.5 shrink-0 text-amber-500" aria-hidden />
           <span>{note}</span>
         </p>
