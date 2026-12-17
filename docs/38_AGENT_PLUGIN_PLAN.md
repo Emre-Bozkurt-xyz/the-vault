@@ -78,7 +78,7 @@ vault-plugin/
 ├── scripts/check.mjs             # drift, skill rules, size budgets
 ├── .claude-plugin/marketplace.json      (gen)
 ├── .agents/plugins/marketplace.json     (gen, Codex)
-├── plugins/ems-vault/
+├── plugins/vault/
 │   ├── plugin.json               (gen, Agent Plugins 1.0.0: Codex, Cursor, Copilot, VS Code)
 │   ├── mcp.json                  (gen)
 │   ├── .claude-plugin/plugin.json       (gen)
@@ -183,12 +183,12 @@ Considered and left out:
 
    ```text
    claude plugin marketplace add Emre-Bozkurt-xyz/vault-plugin
-   claude plugin install ems-vault@ems-place
+   claude plugin install vault@ems-place
 
    codex plugin marketplace add Emre-Bozkurt-xyz/vault-plugin
-   codex plugin add ems-vault@ems-place
+   codex plugin add vault@ems-place
 
-   agy plugin install https://github.com/Emre-Bozkurt-xyz/vault-plugin/tree/main/plugins/ems-vault
+   agy plugin install https://github.com/Emre-Bozkurt-xyz/vault-plugin/tree/main/plugins/vault
    ```
 
 2. **From Vault:** a "Connect an agent" panel in Settings → Connected apps with
@@ -201,11 +201,12 @@ Considered and left out:
 
 ## 9. Questions for the user
 
-The user agreed to all four recommendations on 2026-12-17.
+The user agreed to all four recommendations on 2026-12-17, then changed the first
+the same day.
 
 | # | Question | Recommendation |
 |---|---|---|
-| 1 | Plugin id. It is permanent: renaming breaks installs | `ems-vault`, shown as "Vault". Plain `vault` invites confusion with HashiCorp Vault |
+| 1 | Plugin id. It is permanent: renaming breaks installs | `vault`, so `vault@ems-place` (the user, 2026-12-17; the recommendation was `ems-vault`) |
 | 2 | Is one quiet hook enough? | Yes; add others only when evals show a gap |
 | 3 | Go ahead with the three server changes in §5? | Yes, before the skills |
 | 4 | Public directories now or later? | Later, after using the GitHub install for a while |
