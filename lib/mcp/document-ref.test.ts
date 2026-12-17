@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { documentAtPath, idOfReference } from "@/lib/mcp/document-ref";
+import { documentAtPath, idOfReference, splitDocumentPath } from "@/lib/mcp/document-ref";
 
 const id = "2f164ba1-06f7-4934-9364-541400d19479";
 const other = "ffb5c2d1-ce90-4f83-9a5f-4af0a80097f9";
@@ -15,6 +15,14 @@ describe("idOfReference", () => {
   it("leaves a path alone", () => {
     expect(idOfReference("Courses/CS101/Todo")).toBeNull();
     expect(idOfReference(`Notes/${id}`)).toBeNull();
+  });
+});
+
+describe("splitDocumentPath", () => {
+  it("takes the title off the end", () => {
+    expect(splitDocumentPath("Courses/CS101/Todo")).toEqual({ title: "Todo", folder: "Courses/CS101" });
+    expect(splitDocumentPath(" /Todo/ ")).toEqual({ title: "Todo", folder: undefined });
+    expect(() => splitDocumentPath(" / ")).toThrow(/needs a title/);
   });
 });
 

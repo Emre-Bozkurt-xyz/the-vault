@@ -39,7 +39,7 @@ clear it with the date picker's own clear button.
 
 ### Priority
 
-Use a task's **? ? Priority** menu to choose **High**, **Medium**, **Low**,
+Use a task's **⋯ → Priority** menu to choose **High**, **Medium**, **Low**,
 or **No priority**. You can also write it directly:
 
 ```md
@@ -52,7 +52,7 @@ low, then tasks without priority. A priority does not give an undated task a dat
 
 ### Repeating tasks
 
-Choose **? ? Repeat** for daily, weekly, monthly, yearly or every two weeks.
+Choose **⋯ → Repeat** for daily, weekly, monthly, yearly or every two weeks.
 You can also write a custom interval in Source, with a number from 1 to 365:
 
 ```md

@@ -99,6 +99,30 @@ function scanReferences(markdown: string): LinkReference[] {
   return references;
 }
 
+/**
+ * Links this write added that name a document by its path. Tools take paths, so
+ * agents write `[[Folder/Title]]` too, which links nowhere: links go by id or
+ * title. Returns what to write instead, for those that match a document.
+ */
+export function pathLinkWarnings(
+  markdown: string,
+  before: string,
+  documents: ReadonlyArray<{ id: string; path: string }>,
+): string[] {
+  const added = (text: string) =>
+    new Set(scanReferences(text).map(({ target }) => target).filter((target) => target.includes("/")));
+  const old = added(before);
+  const key = (path: string) => path.split("/").map((part) => part.trim()).filter(Boolean).join("/").toLowerCase();
+
+  return [...added(markdown)].flatMap((target) => {
+    if (old.has(target)) return [];
+    const match = documents.find((document) => key(document.path) === key(target));
+    return match
+      ? [`[[${target}]] links nowhere, because links do not take a path. Write [[doc:${match.id}|${match.path.split("/").at(-1)}]].`]
+      : [];
+  });
+}
+
 type Resolution =
   | { kind: "document"; id: string }
   | { kind: "unresolved" };

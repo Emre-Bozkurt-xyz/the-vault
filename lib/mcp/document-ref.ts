@@ -56,3 +56,12 @@ export function documentAtPath<D extends { id: string; path: string }>(
       .join(", ")}`,
   );
 }
+
+/** A new document's title and folder from its path; no folder at the root. */
+export function splitDocumentPath(path: string): { title: string; folder: string | undefined } {
+  const segments = path.split("/").map((segment) => segment.trim()).filter(Boolean);
+  const title = segments.pop();
+  if (!title) throw new Error("The path needs a title at its end, e.g. 'Courses/CS101/Todo'.");
+  if (title.length > 200) throw new Error("The title at the end of the path is over 200 characters.");
+  return { title, folder: segments.length > 0 ? segments.join("/") : undefined };
+}

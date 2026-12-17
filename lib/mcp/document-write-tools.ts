@@ -33,10 +33,11 @@ import {
   replaceYTextMinimal,
 } from "@/lib/mcp/document-edits";
 import { ADDS, CHANGES } from "@/lib/mcp/annotations";
-import { DOCUMENT_NOT_FOUND, isId } from "@/lib/mcp/document-ref";
+import { pathLinkWarnings } from "@/lib/mcp/document-links";
+import { DOCUMENT_NOT_FOUND, isId, splitDocumentPath } from "@/lib/mcp/document-ref";
 import { documentIdInput, tagsFromList } from "@/lib/mcp/inputs";
 import { failure, json, runTool } from "@/lib/mcp/tool-result";
-import { describeDocumentLocation, resolveDocumentId } from "@/lib/mcp/workspace-context";
+import { describeDocumentLocation, listReadablePaths, resolveDocumentId } from "@/lib/mcp/workspace-context";
 import { documentPath } from "@/lib/mcp/workspace-index";
 import { extensionFenceWarnings } from "@/lib/extension-host/server";
 import { newDrawnFences, visualWarnings } from "@/lib/visuals/check";
@@ -77,6 +78,18 @@ async function visualFields(markdown: string, before?: string) {
   return warnings.length > 0 ? { visualWarnings: warnings } : {};
 }
 
+/** What the agent should put right in the text it just wrote. */
+async function warningFields(userId: string, markdown: string, before = "") {
+  // The listing is only worth its query when a link could be a path.
+  const linkWarnings = /\[\[[^\]\n|]*\//.test(markdown)
+    ? pathLinkWarnings(markdown, before, await listReadablePaths(userId))
+    : [];
+  return {
+    ...(await visualFields(markdown, before)),
+    ...(linkWarnings.length > 0 ? { linkWarnings } : {}),
+  };
+}
+
 /**
  * Registers the Phase 2 (write) Vault document tools. Writes go through the
  * collaboration server as a Yjs participant (see {@link withLiveDocumentText}),
@@ -99,6 +112,13 @@ export function registerVaultDocumentWriteTools(server: McpServer): void {
           .max(200)
           .optional()
           .describe("Defaults to 'Untitled document'."),
+        path: z
+          .string()
+          .trim()
+          .min(1)
+          .max(2_000)
+          .optional()
+          .describe("Instead of title and folder: both in one, e.g. 'Courses/CS101/Todo'."),
         markdown: z
           .string()
           .max(maxMarkdownLength)
@@ -121,9 +141,14 @@ export function registerVaultDocumentWriteTools(server: McpServer): void {
           ),
       },
     },
-    async ({ title, markdown, folder, now }, extra) =>
+    async ({ title: givenTitle, path, markdown, folder: givenFolder, now }, extra) =>
       runTool(async () => {
         const userId = resolveMcpUserId(extra);
+        if (path !== undefined && (givenTitle !== undefined || givenFolder !== undefined)) {
+          return failure("Pass either path, or title and folder.");
+        }
+        const { title, folder } =
+          path === undefined ? { title: givenTitle, folder: givenFolder } : splitDocumentPath(path);
         const target = folder ? await resolveFolderForUser(userId, folder) : null;
 
         if (target && target.access === "viewer") {
@@ -151,7 +176,7 @@ export function registerVaultDocumentWriteTools(server: McpServer): void {
           id,
           path: documentPath(target?.path ?? null, createdTitle),
           ...templateResultFields(plan),
-          ...(await visualFields(plan.markdown ?? "")),
+          ...(await warningFields(userId, plan.markdown ?? "")),
         });
       }),
   );
@@ -573,7 +598,7 @@ export function registerVaultDocumentWriteTools(server: McpServer): void {
           },
         );
 
-        return json({ ok: true, applied, length: markdown.length, ...(await visualFields(markdown, before)) });
+        return json({ ok: true, applied, length: markdown.length, ...(await warningFields(userId, markdown, before)) });
       }),
   );
 
@@ -603,7 +628,7 @@ export function registerVaultDocumentWriteTools(server: McpServer): void {
           },
         );
 
-        return json({ ok: true, length: result.markdown.length, ...(await visualFields(result.markdown, before)) });
+        return json({ ok: true, length: result.markdown.length, ...(await warningFields(userId, result.markdown, before)) });
       }),
   );
 
@@ -650,7 +675,7 @@ export function registerVaultDocumentWriteTools(server: McpServer): void {
           return failure(`No heading matching "${heading}" was found.`);
         }
 
-        return json({ ok: true, length: result.markdown.length, ...(await visualFields(result.markdown, before)) });
+        return json({ ok: true, length: result.markdown.length, ...(await warningFields(userId, result.markdown, before)) });
       }),
   );
 }

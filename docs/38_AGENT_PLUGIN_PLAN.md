@@ -1,8 +1,8 @@
 # Agent Plugin Plan
 
 > **State, 2026-12-17:** Agreed (§9). The server changes (§5) are live
-> (`e4cfb87`). The plugin repo exists at `C:\Things\vault-plugin`, not yet on
-> GitHub; what each app was seen to do is in its `docs/CLIENTS.md`. "Open steps" at the end is
+> (`e4cfb87`). The plugin repo is `C:\Things\vault-plugin`, public on GitHub;
+> what each app was seen to do is in its `docs/CLIENTS.md`. "Open steps" at the end is
 > the only record of progress.
 
 ## 1. Goal
@@ -168,8 +168,10 @@ Considered and left out:
   budgets; `claude plugin validate --strict`; an install into an empty Codex
   home; `agy plugin validate`, ignoring its expected warnings about other
   tools' files.
-- **Evals:** `claude plugin eval` runs each case with and without the plugin, so
-  it shows what the plugin adds. They run against a local Vault, where
+- **Evals:** each case runs with the plugin and with only its connection to
+  Vault (2026-12-17: the eval tool's own baseline drops the connection too, so
+  the repo has a runner of its own around it), so it shows what the skills add.
+  They run against a local Vault, where
   `MCP_DEV_USER_ID` removes the need to sign in, with seeded scratch data and
   never production. Every skill gets prompts that should and should not trigger
   it. A skill that does not beat no-plugin is cut or rewritten.
@@ -218,9 +220,9 @@ the same day.
 | State | Step | Done when |
 |---|---|---|
 | [x] | 0. Answers to §9 | Recorded in `DECISIONS.md` 2026-12-17 |
-| [~] | 1. Skeleton repo with build script, MCP config, hook and one stub skill. Built 2026-12-17 with a first draft of `take-the-tour`. Left: publish it, sign in once from each app, see the hook in Antigravity | Sign-in, a Vault read and the hook each seen working in Claude Code, Codex and Antigravity |
+| [~] | 1. Skeleton repo with build script, MCP config, hook and one stub skill. Public since 2026-12-17 (`github.com/Emre-Bozkurt-xyz/vault-plugin`), CI green, the hook seen in all three apps. Left: sign in to Vault once from each app | Sign-in, a Vault read and the hook each seen working in Claude Code, Codex and Antigravity |
 | [x] | 2. Server changes (§5), in this repo | Deployed 2026-12-17 (`e4cfb87`) and used the same day from a Claude Code session on production |
-| [ ] | 3. `take-the-tour` and `write-notes`, with the eval setup | Both beat the no-plugin baseline |
+| [~] | 3. `take-the-tour` and `write-notes`, with the eval setup. The evals compare with the connection alone, not with nothing, against a local Vault. `write-notes` is written and measured (2026-12-17); the tour is a draft without cases | Both beat the no-plugin baseline |
 | [ ] | 4. The other four skills | Same bar; description budget met |
 | [ ] | 5. CI, README, icon, "Connect an agent" panel, user guide | 0.1.0 tagged; installs from GitHub in all three on a clean profile |
 | [ ] | 6. Directory submissions | Only if chosen in §9 |

@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import fs from "node:fs";
 
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import type { ZodObject } from "zod";
 
 /**
  * What the MCP tools cost an agent: the tool list and instructions every
@@ -24,7 +25,7 @@ const CORPUS_REF = "d626b16";
 
 type ToolResult = { content: { type: string; text?: string }[]; isError?: boolean };
 type Handler = (args: Record<string, unknown>, extra: unknown) => Promise<ToolResult>;
-type ToolConfig = { inputSchema?: Record<string, never> };
+type ToolConfig = { inputSchema: ZodObject };
 
 const git = (...args: string[]) =>
   execFileSync("git", args, { encoding: "utf8", maxBuffer: 1e8 });
@@ -120,10 +121,9 @@ describe.skipIf(!databaseUrl)("MCP answer sizes (database)", () => {
 
   /** Calls a tool with its defaults applied, as the MCP server does. */
   async function call(name: string, args: Record<string, unknown>) {
-    const { z } = await import("zod");
     const tool = handlers.get(name);
     if (!tool) return null;
-    const parsed = z.object(tool.config.inputSchema ?? {}).parse(args);
+    const parsed = tool.config.inputSchema.parse(args);
     return tool.handler(parsed, { authInfo: { extra: { userId: user } } });
   }
 

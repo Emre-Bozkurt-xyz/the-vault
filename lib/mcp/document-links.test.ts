@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
   buildDocumentLinks,
   type LinkableDocument,
+  pathLinkWarnings,
 } from "@/lib/mcp/document-links";
 
 const ids = {
@@ -196,5 +197,21 @@ describe("buildDocumentLinks", () => {
     expect(links.unresolved).toHaveLength(2);
     expect(links.total).toEqual({ outbound: 5, backlinks: 5, unresolved: 3 });
     expect(links.backlinks[0].path).toBe(".kb/S4");
+  });
+});
+
+describe("pathLinkWarnings", () => {
+  const documents = [{ id: "2f164ba1-06f7-4934-9364-541400d19479", path: "Gallery/Budget" }];
+
+  it("says how to write a link that names a path", () => {
+    expect(pathLinkWarnings("See [[gallery/Budget|the budget]].", "", documents)).toEqual([
+      expect.stringContaining("Write [[doc:2f164ba1-06f7-4934-9364-541400d19479|Budget]]"),
+    ]);
+  });
+
+  it("keeps quiet about links that work, were there before, or name nothing", () => {
+    const text = "[[Budget]] [[doc:2f164ba1-06f7-4934-9364-541400d19479|x]] [[Either/or]] `[[Gallery/Budget]]` ![[asset:1|a/b.png]]";
+    expect(pathLinkWarnings(text, "", documents)).toEqual([]);
+    expect(pathLinkWarnings("[[Gallery/Budget]] more", "[[Gallery/Budget]]", documents)).toEqual([]);
   });
 });

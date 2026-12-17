@@ -16,6 +16,7 @@ import {
   AGENT_IMAGE_MAX_DIMENSION,
 } from "@/lib/mcp/asset-image";
 import { readAssetForAgent } from "@/lib/mcp/read-asset";
+import { isFolderTemplateTitle } from "@/lib/folder-templates";
 import { READS } from "@/lib/mcp/annotations";
 import { DOCUMENT_NOT_FOUND } from "@/lib/mcp/document-ref";
 import { documentIdInput, tagsFromList } from "@/lib/mcp/inputs";
@@ -259,7 +260,7 @@ export function registerVaultDocumentTools(server: McpServer): void {
     {
       title: "List folders",
       description:
-        "The folders the user can open, as paths like 'Courses/CS101/Week 3' with how many documents each holds. Start here when a request names a place ('the CS101 todo', 'my work notes'): titles repeat across folders. With includeDocuments, also the titles in each, i.e. the whole tree. A path works wherever a tool asks for a folder or document.",
+        "The folders the user can open, as paths like 'Courses/CS101/Week 3' with how many documents each holds. Start here when a request names a place ('the CS101 todo', 'my work notes'): titles repeat across folders. `template` marks a folder whose new documents follow a template. With includeDocuments, also the titles in each, i.e. the whole tree. A path works wherever a tool asks for a folder or document.",
       annotations: READS,
       inputSchema: {
         folder: folderInput.describe("Only this folder and what is under it, by path or id."),
@@ -327,6 +328,11 @@ export function registerVaultDocumentTools(server: McpServer): void {
               ...(entry.access !== "owner" ? { access: entry.access } : {}),
               ...(entry.ownerUsername ? { owner: entry.ownerUsername } : {}),
               ...holds(byFolder.get(entry.id) ?? []),
+              // New documents here should follow it, so it is worth seeing
+              // while choosing where one goes.
+              ...((byFolder.get(entry.id) ?? []).some((document) => isFolderTemplateTitle(document.title))
+                ? { template: true }
+                : {}),
             })),
           ...(scope ? {} : { root: holds(atRoot) }),
         });

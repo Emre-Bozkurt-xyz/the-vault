@@ -172,6 +172,11 @@ docs as notes):
   case is answered with the text that is there; an ambiguous one with its lines.
 - *Effects declared.* `lib/mcp/annotations.ts`; `server/mcp-tools.test.ts` holds
   them to the rate limiter's list of writes, and caps the tool list's size.
+- *Nothing fails in silence* (2026-12-17, found by the plugin's evals). A tool
+  refuses arguments it does not have (`lib/mcp/register.ts`); `path` given to
+  `create_document` used to make an untitled document in the root. It now takes
+  `path` for folder and title in one. `linkWarnings` says when a new link names
+  a path, which links nowhere. `list_folders` marks folders with a template.
 - Fixed with it: a two-word tag became two tags, and `list_versions` sent
   collaborators' email addresses.
 

@@ -151,9 +151,13 @@ export function resolveFolderScope(
  * checks access to it anyway; a path is only looked up among readable ones.
  */
 export async function resolveDocumentId(userId: string, ref: string): Promise<string> {
-  const id = idOfReference(ref);
-  if (id) return id;
+  return idOfReference(ref) ?? documentAtPath(await listReadablePaths(userId), ref).id;
+}
 
+/** The id and path of every document the user can open, without their text. */
+export async function listReadablePaths(
+  userId: string,
+): Promise<Array<{ id: string; path: string }>> {
   const [folders, owned, shared, foreign] = await Promise.all([
     listAccessibleFoldersForUser(userId),
     listDocumentSummariesForUser(userId),
@@ -174,7 +178,7 @@ export async function resolveDocumentId(userId: string, ref: string): Promise<st
     ]),
   );
 
-  return documentAtPath([...readable.values()], ref).id;
+  return [...readable.values()];
 }
 
 /**

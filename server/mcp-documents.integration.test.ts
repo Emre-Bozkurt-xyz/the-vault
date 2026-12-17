@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import type { ZodObject } from "zod";
 
 /**
  * The MCP document tools against a real Postgres, as the owner, someone a
@@ -23,8 +24,7 @@ describe.skipIf(!databaseUrl)("MCP document tools (database)", () => {
   let client: (typeof import("@/db"))["client"];
   let schema: typeof import("@/db/schema");
   let orm: typeof import("drizzle-orm");
-  let zod: typeof import("zod");
-  const tools = new Map<string, { inputSchema: Record<string, never>; handler: Handler }>();
+  const tools = new Map<string, { inputSchema: ZodObject; handler: Handler }>();
 
   const owner = randomUUID();
   const reader = randomUUID();
@@ -35,7 +35,7 @@ describe.skipIf(!databaseUrl)("MCP document tools (database)", () => {
   /** Calls a tool as the server does: input parsed, defaults filled in. */
   async function call(userId: string, name: string, args: Record<string, unknown> = {}) {
     const tool = tools.get(name)!;
-    const input = zod.z.object(tool.inputSchema).parse(args);
+    const input = tool.inputSchema.parse(args);
     const result = await tool.handler(input, { authInfo: { extra: { userId } } });
     const first = result.content[0]?.text ?? "";
     return {
@@ -51,11 +51,10 @@ describe.skipIf(!databaseUrl)("MCP document tools (database)", () => {
     ({ db, client } = await import("@/db"));
     schema = await import("@/db/schema");
     orm = await import("drizzle-orm");
-    zod = await import("zod");
     const { registerVaultTools } = await import("@/lib/mcp/register");
     registerVaultTools({
-      registerTool: (name: string, config: { inputSchema?: Record<string, never> }, handler: Handler) =>
-        tools.set(name, { inputSchema: config.inputSchema ?? {}, handler }),
+      registerTool: (name: string, config: { inputSchema: ZodObject }, handler: Handler) =>
+        tools.set(name, { inputSchema: config.inputSchema, handler }),
     } as never);
 
     await db
@@ -224,6 +223,20 @@ describe.skipIf(!databaseUrl)("MCP document tools (database)", () => {
     const renamed = await call(owner, "update_document", { documentId: "Courses/CS101/Links", title: "Where to" });
     expect(renamed.data).toMatchObject({ updated: ["title"], path: "Courses/CS101/Where to" });
     expect((await call(reader, "move_document", { documentId: "Todo", folder: null })).error).toMatch(/cannot edit/);
+  });
+
+  it("creates a document from a path, and refuses arguments it does not have", async () => {
+    const made = await call(owner, "create_document", { path: "courses/CS102/Reading list", markdown: "- Knuth" });
+    expect(made.data).toMatchObject({ ok: true, path: "Courses/CS102/Reading list" });
+    const linked = await call(owner, "create_document", { path: "Linked", markdown: "See [[Courses/CS101/Todo]]." });
+    expect(linked.data.linkWarnings).toEqual([expect.stringContaining(`[[doc:${ids.todo101}|Todo]]`)]);
+    await call(owner, "create_document", { path: "Courses/CS102/.template", markdown: "# {{title}}" });
+    const folders = (await call(owner, "list_folders", { folder: "Courses" })).data.folders;
+    expect(folders.filter((folder: { template?: boolean }) => folder.template).map((folder: { path: string }) => folder.path)).toEqual(["Courses/CS102"]);
+    expect((await call(owner, "create_document", { path: "Nowhere/Todo" })).error).toMatch(/Nowhere/);
+    expect((await call(owner, "create_document", { path: "A", title: "B" })).error).toMatch(/either path/);
+    await expect(call(owner, "create_document", { name: "Oops" })).rejects.toThrow(/name/);
+    await expect(call(owner, "read_document", { documentId: "Long", lines: 5 })).rejects.toThrow(/lines/);
   });
 
   it("runs an extension action with short rows, and explains a bad input", async () => {

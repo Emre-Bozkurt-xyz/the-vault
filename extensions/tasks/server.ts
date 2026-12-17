@@ -15,7 +15,7 @@ const today = day.describe("The user's local date, YYYY-MM-DD");
 const taskRef = { documentId: z.string().uuid(), ordinal: z.number().int().min(0), today };
 
 export default defineServer(manifest, {
-  agentGuide: `A task is a "- [ ] text" line in a document, with an optional :due[YYYY-MM-DD]. Use these actions rather than editing the line: they keep dates, repeats and subtasks right.
+  agentGuide: `A task is a "- [ ] text" line in a document, with an optional :due[YYYY-MM-DD]. Writing or rewriting a document, just write its task lines in it. These actions are for tasks on their own and for changing ones that exist: they keep dates, repeats and subtasks right.
 Start with listTasks (narrow it with folder, text or dates), then change a task by its documentId and ordinal. After a delete or move, list again, because later ordinals shift.
 addTask without a documentId puts the task in the user's Inbox.`,
   actions: [
