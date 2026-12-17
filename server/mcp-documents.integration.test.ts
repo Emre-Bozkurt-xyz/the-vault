@@ -258,7 +258,9 @@ describe.skipIf(!databaseUrl)("MCP document tools (database)", () => {
   });
 
   it("lists the guides and reads one", async () => {
-    expect((await call(owner, "read_guide")).text).toMatch(/callouts/);
+    expect((await call(owner, "read_guide")).text).toMatch(/For agents: writing-notes[\s\S]*callouts/);
+    // Whole, in one read: it is asked for before the first write.
+    expect((await call(owner, "read_guide", { guide: "writing-notes" })).text).toMatch(/^# Writing notes[\s\S]*## Before you finish/);
     expect((await call(owner, "read_guide", { guide: "Callouts" })).text).toMatch(/^# Callouts/);
     expect((await call(owner, "read_guide", { guide: "nope" })).error).toMatch(/There are: .*callouts/);
     expect((await call(owner, "read_guide", { guide: "callouts", section: "Fold markers" })).text).toMatch(/^## Fold markers/);

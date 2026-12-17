@@ -102,7 +102,7 @@ export function registerVaultDocumentWriteTools(server: McpServer): void {
     {
       title: "Create a document",
       description:
-        "Create a document owned by the user. A folder can have a template (a document named '.template' in it or above it): omit `markdown` to start from it, filled in. When you write the text yourself the result still names the template, so you can follow its structure.",
+        "Create a document owned by the user. Read the guide 'writing-notes' first, once per conversation. A folder can have a template (a document named '.template' in it or above it): omit `markdown` to start from it, filled in. When you write the text yourself the result still names the template, so you can follow its structure.",
       annotations: ADDS,
       inputSchema: {
         title: z
@@ -559,7 +559,7 @@ export function registerVaultDocumentWriteTools(server: McpServer): void {
     {
       title: "Edit a document",
       description:
-        "Replace exact pieces of a document's text. Each `old_string` must be found exactly once, so read that part first and include enough around it. All edits apply together or not at all, and merge with anyone typing.",
+        "Replace exact pieces of a document's text. Read the guide 'writing-notes' first, once per conversation. Each `old_string` must be found exactly once, so read that part first and include enough around it. All edits apply together or not at all, and merge with anyone typing.",
       annotations: CHANGES,
       inputSchema: {
         documentId: documentIdInput,
@@ -607,7 +607,7 @@ export function registerVaultDocumentWriteTools(server: McpServer): void {
     {
       title: "Append to a document",
       description:
-        "Add Markdown at the end of a document, as its own block.",
+        "Add Markdown at the end of a document, as its own block. Read the guide 'writing-notes' first, once per conversation.",
       annotations: ADDS,
       inputSchema: {
         documentId: documentIdInput,

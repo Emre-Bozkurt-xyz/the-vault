@@ -177,6 +177,12 @@ docs as notes):
   `create_document` used to make an untitled document in the root. It now takes
   `path` for folder and title in one. `linkWarnings` says when a new link names
   a path, which links nowhere. `list_folders` marks folders with a template.
+- *How to write a good note* (2026-12-17). `read_guide` also serves guides for
+  agents from `content/agents`, not shown on the site. `writing-notes` is the
+  plugin's `write-notes` skill, generated from it (`npm run server-guide` there;
+  never edit it here). The instructions and the writing tools ask for it before
+  the first write, so apps that cannot install the plugin get it too: with only
+  the connection, the plugin's evals went from 62 to 71 of 72 checks.
 - Fixed with it: a two-word tag became two tags, and `list_versions` sent
   collaborators' email addresses.
 

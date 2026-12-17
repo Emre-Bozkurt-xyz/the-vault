@@ -1,7 +1,7 @@
 import { failure, text, type ToolResult } from "@/lib/mcp/tool-result";
 import { sliceMarkdownByHeading } from "@/lib/mcp/markdown-slice";
 import { outlineWithLines } from "@/lib/mcp/workspace-index";
-import { getRepoDocBySlug, listRepoDocs } from "@/lib/repo-docs";
+import { listAgentGuides, listRepoDocs } from "@/lib/repo-docs";
 import { slugify } from "@/lib/slug";
 
 /**
@@ -10,13 +10,19 @@ import { slugify } from "@/lib/slug";
  * description or a skill.
  */
 
+/** The user guides, and the few written for agents (`content/agents`). */
+async function allGuides() {
+  const [agents, docs] = await Promise.all([listAgentGuides(), listRepoDocs()]);
+  return [...agents, ...docs];
+}
+
 /** A guide up to this long is sent whole; a longer one by its sections. */
 const WHOLE_GUIDE_CHARS = 10_000;
 
 /** Every guide's name, grouped, to choose one from. */
 export async function guideList(): Promise<ToolResult> {
   const byCategory = new Map<string, string[]>();
-  for (const guide of await listRepoDocs()) {
+  for (const guide of await allGuides()) {
     const names = byCategory.get(guide.category) ?? [];
     names.push(guide.title.toLowerCase() === guide.slug.replace(/-/g, " ") ? guide.slug : `${guide.slug} (${guide.title})`);
     byCategory.set(guide.category, names);
@@ -30,10 +36,13 @@ export async function guideList(): Promise<ToolResult> {
 }
 
 async function findGuide(name: string) {
-  const bySlug = (await getRepoDocBySlug(name.trim())) ?? (await getRepoDocBySlug(slugify(name)));
-  if (bySlug) return bySlug;
+  const guides = await allGuides();
   const wanted = name.trim().toLowerCase();
-  return (await listRepoDocs()).find((guide) => guide.title.toLowerCase() === wanted) ?? null;
+  return (
+    guides.find((guide) => guide.slug === wanted || guide.slug === slugify(name)) ??
+    guides.find((guide) => guide.title.toLowerCase() === wanted) ??
+    null
+  );
 }
 
 /**
@@ -46,7 +55,7 @@ export async function guideResult(
 ): Promise<ToolResult> {
   const guide = await findGuide(name);
   if (!guide) {
-    const names = (await listRepoDocs()).map((entry) => entry.slug).join(", ");
+    const names = (await allGuides()).map((entry) => entry.slug).join(", ");
     return failure(`No guide "${name}". There are: ${names}.`);
   }
 

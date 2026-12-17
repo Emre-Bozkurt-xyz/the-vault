@@ -25,6 +25,7 @@ that changes with it.
 | MCP tool descriptions | What a tool does, its inputs, its errors | Every deploy |
 | MCP guides (§5) | Exact syntax: callouts, boards, templates, tasks, visuals, snippet CSS | Every deploy |
 | MCP `instructions` | The few lines every client needs, plugin or not | Rarely |
+| MCP guides for agents (`content/agents`) | A skill's advice for apps without the plugin, generated from the skill | With the skill |
 | Plugin skills | What is possible, what good looks like, which approach fits, when to ask | Per plugin release |
 | Plugin hook | What only the local machine knows (which project is open) | Almost never |
 | `.kb/README` in a user's vault | That user's own rules; they win over the skills | By the user |

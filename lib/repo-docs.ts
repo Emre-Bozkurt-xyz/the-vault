@@ -26,11 +26,21 @@ export type RepoMarkdownPage = {
 };
 
 const docsRoot = path.join(process.cwd(), "content", "docs");
+const agentRoot = path.join(process.cwd(), "content", "agents");
 const legalRoot = path.join(process.cwd(), "content", "legal");
 
 export async function listRepoDocs(): Promise<RepoDoc[]> {
-  const files = await listMarkdownFiles(docsRoot);
-  const docs = await Promise.all(files.map(readRepoDocFile));
+  return listDocsIn(docsRoot);
+}
+
+/** Guides written for agents (`content/agents`): served over MCP, not on the site. */
+export async function listAgentGuides(): Promise<RepoDoc[]> {
+  return listDocsIn(agentRoot);
+}
+
+async function listDocsIn(root: string): Promise<RepoDoc[]> {
+  const files = await listMarkdownFiles(root);
+  const docs = await Promise.all(files.map((file) => readRepoDocFile(root, file)));
 
   return docs
     .filter((doc): doc is RepoDoc => Boolean(doc))
@@ -80,7 +90,7 @@ async function getLegalMarkdownPage(
   }
 }
 
-async function readRepoDocFile(filePath: string): Promise<RepoDoc | null> {
+async function readRepoDocFile(root: string, filePath: string): Promise<RepoDoc | null> {
   const [raw, metadata] = await Promise.all([readFile(filePath, "utf8"), stat(filePath)]);
   const { frontmatter, body } = parseFrontmatter(raw);
 
@@ -88,7 +98,7 @@ async function readRepoDocFile(filePath: string): Promise<RepoDoc | null> {
     return null;
   }
 
-  const relativePath = path.relative(docsRoot, filePath);
+  const relativePath = path.relative(root, filePath);
   const slug =
     frontmatter.slug ??
     slugify(
