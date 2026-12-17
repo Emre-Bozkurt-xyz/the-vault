@@ -119,6 +119,10 @@ behave now is in `15_MCP_INTEGRATION_PLAN.md`, "Answers an agent can afford".
 
 ## 6. Contents
 
+Since 2026-12-17 advice goes on the server first, as a guide generated from the
+skill, because the user mostly works in chats that cannot all take a plugin. The
+plugin keeps the original, one-step setup, the hook, and skills by name.
+
 ### Skills
 
 Six, each tied to something a person wants. Names avoid generic words because

@@ -76,6 +76,12 @@ must not read as if they already do.
   thing that must not be missed. Otherwise plain sentences and short lists. Read
   the guide before using a block you have not used here.
 
+## Ask before acting on news
+
+When they ask for a change, make it. When they only mention something that makes
+a note wrong, find the note and offer: name it, say what you would change, and
+wait for a yes. Say nothing about it when no note is affected.
+
 ## Change as little as the request needs
 
 A changed fact is a small edit, not a rewrite. When they ask you to tidy a note,

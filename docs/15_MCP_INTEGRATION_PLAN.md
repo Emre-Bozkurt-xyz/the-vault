@@ -183,6 +183,9 @@ docs as notes):
   never edit it here). The instructions and the writing tools ask for it before
   the first write, so apps that cannot install the plugin get it too: with only
   the connection, the plugin's evals went from 62 to 71 of 72 checks.
+- *News in passing* (2026-12-17): told of something a note records, an agent
+  finds the note and offers to update it. In the plugin's evals it did so 10
+  times of 10; 9 of 10 replies to small talk said nothing about notes.
 - Fixed with it: a two-word tag became two tags, and `list_versions` sent
   collaborators' email addresses.
 
