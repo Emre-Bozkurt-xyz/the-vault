@@ -1,7 +1,8 @@
 # Agent Plugin Plan
 
-> **State, 2026-12-17:** Agreed (§9). The server changes (§5) are built and
-> tested, not yet deployed; the plugin repo is next. "Open steps" at the end is
+> **State, 2026-12-17:** Agreed (§9). The server changes (§5) are live
+> (`e4cfb87`). The plugin repo exists at `C:\Things\vault-plugin`, not yet on
+> GitHub; what each app was seen to do is in its `docs/CLIENTS.md`. "Open steps" at the end is
 > the only record of progress.
 
 ## 1. Goal
@@ -59,8 +60,12 @@ From the providers' docs, not tested:
 - Claude Code skips MCP-calling hooks at session launch, so a hook cannot load
   the knowledge base then.
 
-Not yet proven anywhere: signing in to Vault from Codex and Antigravity, and the
-hook firing in each client. That is step 1.
+Found while building (2026-12-17): Codex finds the hooks file only when the
+manifest names it, and by default shows the model a skill's name without its
+description, so names must carry the meaning. The repo's `npm run seen` records
+what reaches a model; it shows the hook, the skill and Vault's tools arriving in
+Claude Code and Codex. Not yet seen: Vault's sign-in from any of the three, and
+the hook's text in Antigravity.
 
 ## 4. The repo
 
@@ -212,8 +217,8 @@ The user agreed to all four recommendations on 2026-12-17.
 | State | Step | Done when |
 |---|---|---|
 | [x] | 0. Answers to §9 | Recorded in `DECISIONS.md` 2026-12-17 |
-| [ ] | 1. Skeleton repo with build script, MCP config, hook and one stub skill | Sign-in, a Vault read and the hook each seen working in Claude Code, Codex and Antigravity |
-| [~] | 2. Server changes (§5), in this repo | Built and tested 2026-12-17, through the real endpoint too. Left: deploy, reconnect a real client, and say in the user's `.kb/README` that `get_context` gives the Index's matching lines, not all of it |
+| [~] | 1. Skeleton repo with build script, MCP config, hook and one stub skill. Built 2026-12-17 with a first draft of `take-the-tour`. Left: publish it, sign in once from each app, see the hook in Antigravity | Sign-in, a Vault read and the hook each seen working in Claude Code, Codex and Antigravity |
+| [x] | 2. Server changes (§5), in this repo | Deployed 2026-12-17 (`e4cfb87`) and used the same day from a Claude Code session on production |
 | [ ] | 3. `take-the-tour` and `write-notes`, with the eval setup | Both beat the no-plugin baseline |
 | [ ] | 4. The other four skills | Same bar; description budget met |
 | [ ] | 5. CI, README, icon, "Connect an agent" panel, user guide | 0.1.0 tagged; installs from GitHub in all three on a clean profile |
