@@ -17,7 +17,7 @@ export default async function BannedPage() {
   const user = await getCurrentUserForAccess();
 
   if (!isUserBanActive(user)) {
-    redirect("/dashboard");
+    redirect("/workspace");
   }
 
   return (

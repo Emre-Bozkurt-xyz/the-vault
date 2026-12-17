@@ -82,10 +82,16 @@ export async function listConnectedAuthProviders(): Promise<ConnectedAuthProvide
 export async function completeProfileAction(formData: FormData) {
   const user = await requireActiveUser();
 
-  const input = completeProfileSchema.parse({
+  const parsed = completeProfileSchema.safeParse({
     username: formData.get("username"),
     nickname: formData.get("nickname"),
   });
+
+  if (!parsed.success) {
+    redirect("/onboarding?error=invalid-input");
+  }
+
+  const input = parsed.data;
 
   const [existing] = await db
     .select({ id: users.id })
@@ -115,7 +121,7 @@ export async function completeProfileAction(formData: FormData) {
     throw error;
   }
 
-  redirect("/dashboard");
+  redirect("/workspace");
 }
 
 export async function updateProfileAction(formData: FormData) {

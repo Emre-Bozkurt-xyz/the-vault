@@ -20,7 +20,7 @@ export default async function OnboardingPage({
   const user = await getCurrentUserProfile();
 
   if (user.profileCompletedAt && user.username && user.nickname) {
-    redirect("/dashboard");
+    redirect("/workspace");
   }
 
   const { error } = await searchParams;
@@ -48,6 +48,11 @@ export default async function OnboardingPage({
             <div className="mt-5 rounded-2xl border border-destructive/40 bg-destructive/10 px-4 py-3 text-sm text-destructive">
               That username is already taken.
             </div>
+          ) : error === "invalid-input" ? (
+            <div className="mt-5 rounded-2xl border border-destructive/40 bg-destructive/10 px-4 py-3 text-sm text-destructive">
+              Enter a nickname and a username of 3 to 30 lowercase letters,
+              numbers, or underscores.
+            </div>
           ) : null}
 
           <form action={completeProfileAction} className="mt-6 grid gap-4">
@@ -61,6 +66,9 @@ export default async function OnboardingPage({
                 minLength={3}
                 maxLength={30}
                 pattern="[a-z0-9_]+"
+                autoCapitalize="none"
+                autoCorrect="off"
+                spellCheck={false}
               />
               <span className="text-xs font-normal text-muted-foreground">
                 Lowercase letters, numbers, and underscores only.
