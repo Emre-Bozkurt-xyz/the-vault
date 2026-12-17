@@ -72,7 +72,7 @@ Live lines and blocks are measured since CodeMirror's gap patch
 
 | Class | Element |
 |---|---|
-| `.vault-md-h1` … `.vault-md-h6` | headings (auto-assigned `id` slugs) |
+| `.vault-md-h1` … `.vault-md-h6` | headings (auto-assigned `id` slugs). Levels 1-3 use `--font-heading` at weight 600 with `font-synthesis-weight: none` (the default serif has no bold, so it shows regular; a snippet font with a real bold shows it); levels 4-6 use `--font-sans` (the body font) at a real 600 (2026-12-17) |
 | `.vault-md-p` | paragraphs |
 | `.vault-md-ul` / `.vault-md-ol` / `.vault-md-li` | lists / items |
 | `.vault-md-blockquote` | blockquotes (non-callout) |

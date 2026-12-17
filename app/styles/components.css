@@ -171,11 +171,21 @@
     margin-top: 0.5rem;
   }
 
+  /* The top three levels are the serif display face, which ships only weight
+     400: no faked bold, but a snippet font with a real bold still shows it.
+     Levels 4-6 are small enough to read as labels, so they take the
+     body font (`--font-sans`) at a real semibold. */
   .vault-md-h1,
   .vault-md-h2,
-  .vault-md-h3,
-  .vault-md-h4 {
+  .vault-md-h3 {
     font-family: var(--font-heading);
+    font-weight: 600;
+    font-synthesis-weight: none;
+    color: var(--foreground);
+  }
+
+  .vault-md-h4 {
+    font-family: var(--font-sans);
     font-weight: 600;
     color: var(--foreground);
   }
@@ -203,7 +213,7 @@
   }
 
   .vault-md-h5 {
-    font-family: var(--font-heading);
+    font-family: var(--font-sans);
     font-size: 0.95rem;
     line-height: 1.4;
     font-weight: 600;
@@ -211,7 +221,7 @@
   }
 
   .vault-md-h6 {
-    font-family: var(--font-heading);
+    font-family: var(--font-sans);
     font-size: 0.9rem;
     line-height: 1.45;
     font-weight: 600;
