@@ -8,6 +8,7 @@ import { parseMediaLibraryPrefs } from "@/lib/media-library";
 import {
   listBinFoldersForUser,
   listFoldersForUser,
+  listSharedLibrary,
 } from "@/server/asset-folders";
 import {
   getUserStorageSummary,
@@ -43,12 +44,13 @@ export default async function AssetsPage({ searchParams }: AssetsPageProps) {
     );
   }
 
-  const [assets, folders, storage, viewSetting, shared] = await Promise.all([
+  const [assets, folders, storage, viewSetting, shared, sharedWithMe] = await Promise.all([
     listAssetsForUser(session.user.id),
     listFoldersForUser(session.user.id),
     getUserStorageSummary(session.user.id),
     getUserSetting({ userId: session.user.id, namespace: "files-assets", key: "media-library" }),
     listSharedTargetsForUser(session.user.id),
+    listSharedLibrary(session.user.id),
   ]);
 
   return (
@@ -56,8 +58,8 @@ export default async function AssetsPage({ searchParams }: AssetsPageProps) {
       {/* AssetLibraryClient registers the page itself: it owns the right panel. */}
       <WorkspacePage width="full" className="max-w-[96rem]">
         <AssetLibraryClient
-          initialAssets={assets}
-          initialFolders={folders}
+          initialAssets={[...assets, ...sharedWithMe.assets]}
+          initialFolders={[...folders, ...sharedWithMe.folders]}
           initialPrefs={parseMediaLibraryPrefs(viewSetting?.value)}
           initialShared={shared}
           storageUsedBytes={storage.usedBytes}

@@ -344,9 +344,9 @@ The suite today is pure unit tests (vitest, no database). This plan adds:
 
 - Unifying the media and document trees.
 - Members-only or password-protected links.
-- HEIC/RAW decoding (needs a sharp build with libheif/libraw); stored as files.
+- RAW decoding; stored as files. (HEIC: done in docs/39, through ffmpeg.)
 - Server-side video transcoding.
-- Shared folders with *edit* rights (others uploading into your folder).
+- Shared folders with *edit* rights: done in docs/39.
 
 ---
 

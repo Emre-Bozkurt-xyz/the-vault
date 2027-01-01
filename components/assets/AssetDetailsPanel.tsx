@@ -36,7 +36,9 @@ type AssetFields = Pick<
 export function AssetDetails({
   asset,
   folderName,
-  linked,
+  sharing,
+  canEdit = true,
+  own = true,
   menu,
   onView,
   onOpenFolder,
@@ -48,8 +50,12 @@ export function AssetDetails({
   asset: AssetLibraryItem;
   /** Where it lives; null = the library root. */
   folderName: string | null;
-  /** Has a working share link. */
-  linked: boolean;
+  /** Who can see it, in a few words. */
+  sharing: string;
+  /** False in a folder shared for viewing only: the details are shown, not edited. */
+  canEdit?: boolean;
+  /** False for a file in someone else's folder: its sharing and uses are theirs. */
+  own?: boolean;
   /** The "⋯" menu's items. */
   menu: ReactNode;
   onView: () => void;
@@ -159,7 +165,6 @@ export function AssetDetails({
     save({ tags: next });
   }
 
-  const sharing = describeSharing(linked, asset.visibility === "public");
   const dimensions = asset.width && asset.height ? `${asset.width} × ${asset.height}` : null;
 
   return (
@@ -198,6 +203,7 @@ export function AssetDetails({
         <Input
           value={name}
           aria-label="Name"
+          readOnly={!canEdit}
           onChange={(event) => setName(event.target.value)}
           onBlur={commitName}
           onKeyDown={(event) => {
@@ -223,6 +229,7 @@ export function AssetDetails({
           asset.kind === "video" && asset.durationMs ? ["Length", formatDuration(asset.durationMs)] : null,
           asset.takenAt ? ["Taken", <span key="t" suppressHydrationWarning>{formatDay(asset.takenAt, true)}</span>] : null,
           ["Added", <span key="a" suppressHydrationWarning>{formatDay(asset.createdAt, false)}</span>],
+          asset.addedBy ? ["Added by", asset.addedBy] : null,
           [
             "Folder",
             <button key="f" type="button" onClick={onOpenFolder} className="inline-flex max-w-full items-center gap-1 truncate text-left hover:underline">
@@ -232,100 +239,116 @@ export function AssetDetails({
           ],
           [
             "Sharing",
-            <button key="s" type="button" onClick={onShare} className="text-left hover:underline">
-              {sharing}
-            </button>,
+            own ? (
+              <button key="s" type="button" onClick={onShare} className="text-left hover:underline">
+                {sharing}
+              </button>
+            ) : (
+              sharing
+            ),
           ],
         ]}
       />
 
-      <UsedIn assetId={asset.id} />
+      {own ? <UsedIn assetId={asset.id} /> : null}
 
-      <section className="grid gap-2" aria-label="Tags">
-        <h3 className="text-xs font-medium text-muted-foreground">Tags</h3>
-        {tags.length > 0 ? (
-          <ul className="flex flex-wrap gap-1.5">
-            {tags.map((tag) => (
-              <li key={tag}>
-                <span className="inline-flex items-center gap-0.5 rounded-full border border-border/70 bg-muted/40 py-0.5 pl-2.5 pr-1 text-xs">
-                  {tag}
-                  <button
-                    type="button"
-                    onClick={() => removeTag(tag)}
-                    aria-label={`Remove tag ${tag}`}
-                    className="grid size-4 place-items-center rounded-full text-muted-foreground transition hover:bg-muted hover:text-foreground"
-                  >
-                    <X className="size-3" />
-                  </button>
-                </span>
-              </li>
-            ))}
-          </ul>
-        ) : null}
-        <form
-          onSubmit={(event: FormEvent) => {
-            event.preventDefault();
-            addTags(tagDraft);
-          }}
-        >
-          <TagAutocompleteInput
-            value={tagDraft}
-            onChange={setTagDraft}
-            onCommit={addTags}
-            placeholder="Add tags…"
-            inputClassName="h-8 w-full rounded-md border border-input bg-transparent px-2.5 text-sm shadow-xs outline-none transition-[color,box-shadow] placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50"
-          />
-        </form>
-      </section>
+      {canEdit || tags.length > 0 ? (
+        <section className="grid gap-2" aria-label="Tags">
+          <h3 className="text-xs font-medium text-muted-foreground">Tags</h3>
+          {tags.length > 0 ? (
+            <ul className="flex flex-wrap gap-1.5">
+              {tags.map((tag) => (
+                <li key={tag}>
+                  <span className="inline-flex items-center gap-0.5 rounded-full border border-border/70 bg-muted/40 py-0.5 pl-2.5 pr-1 text-xs">
+                    {tag}
+                    {canEdit ? (
+                      <button
+                        type="button"
+                        onClick={() => removeTag(tag)}
+                        aria-label={`Remove tag ${tag}`}
+                        className="grid size-4 place-items-center rounded-full text-muted-foreground transition hover:bg-muted hover:text-foreground"
+                      >
+                        <X className="size-3" />
+                      </button>
+                    ) : null}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          ) : null}
+          {canEdit ? (
+            <form
+              onSubmit={(event: FormEvent) => {
+                event.preventDefault();
+                addTags(tagDraft);
+              }}
+            >
+              <TagAutocompleteInput
+                value={tagDraft}
+                onChange={setTagDraft}
+                onCommit={addTags}
+                placeholder="Add tags…"
+                inputClassName="h-8 w-full rounded-md border border-input bg-transparent px-2.5 text-sm shadow-xs outline-none transition-[color,box-shadow] placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50"
+              />
+            </form>
+          ) : null}
+        </section>
+      ) : null}
 
-      <details className="group/fold rounded-md border border-border/60 open:pb-3" open={foldStartsOpen}>
-        <summary className="flex cursor-pointer list-none items-center gap-1.5 px-3 py-2 text-xs font-medium text-muted-foreground transition hover:text-foreground [&::-webkit-details-marker]:hidden">
-          <ChevronRight className="size-3.5 transition-transform group-open/fold:rotate-90" />
-          {asset.kind === "image" ? "Alt text & description" : "Description"}
-        </summary>
-        <div className="grid gap-3 px-3">
-          {asset.kind === "image" ? (
+      {canEdit || asset.altText || asset.description ? (
+        <details className="group/fold rounded-md border border-border/60 open:pb-3" open={foldStartsOpen}>
+          <summary className="flex cursor-pointer list-none items-center gap-1.5 px-3 py-2 text-xs font-medium text-muted-foreground transition hover:text-foreground [&::-webkit-details-marker]:hidden">
+            <ChevronRight className="size-3.5 transition-transform group-open/fold:rotate-90" />
+            {asset.kind === "image" ? "Alt text & description" : "Description"}
+          </summary>
+          <div className="grid gap-3 px-3">
+            {asset.kind === "image" ? (
+              <label className="grid gap-1">
+                <span className="text-xs text-muted-foreground">Alt text, read aloud in place of the image</span>
+                <Input
+                  value={alt}
+                  readOnly={!canEdit}
+                  onChange={(event) => setAlt(event.target.value)}
+                  onBlur={() => {
+                    if (alt.trim() !== (server.current.altText ?? "")) save({ altText: alt.trim() });
+                  }}
+                  placeholder="What the picture shows"
+                  className="h-8"
+                />
+              </label>
+            ) : null}
             <label className="grid gap-1">
-              <span className="text-xs text-muted-foreground">Alt text, read aloud in place of the image</span>
-              <Input
-                value={alt}
-                onChange={(event) => setAlt(event.target.value)}
+              <span className="text-xs text-muted-foreground">Description</span>
+              <Textarea
+                value={description}
+                readOnly={!canEdit}
+                onChange={(event) => setDescription(event.target.value)}
                 onBlur={() => {
-                  if (alt.trim() !== (server.current.altText ?? "")) save({ altText: alt.trim() });
+                  if (description.trim() !== (server.current.description ?? "")) {
+                    save({ description: description.trim() });
+                  }
                 }}
-                placeholder="What the picture shows"
-                className="h-8"
+                rows={3}
+                placeholder="Optional"
               />
             </label>
-          ) : null}
-          <label className="grid gap-1">
-            <span className="text-xs text-muted-foreground">Description</span>
-            <Textarea
-              value={description}
-              onChange={(event) => setDescription(event.target.value)}
-              onBlur={() => {
-                if (description.trim() !== (server.current.description ?? "")) {
-                  save({ description: description.trim() });
-                }
-              }}
-              rows={3}
-              placeholder="Optional"
-            />
-          </label>
-        </div>
-      </details>
+          </div>
+        </details>
+      ) : null}
 
-      <p className="flex h-4 items-center gap-1.5 text-[0.7rem] text-muted-foreground" aria-live="polite">
-        {status === "saving" ? (
-          <>
-            <Loader2 className="size-3 animate-spin" /> Saving…
-          </>
-        ) : status === "saved" ? (
-          "Changes saved"
-        ) : (
-          "Edits save as you go"
-        )}
-      </p>
+      {canEdit ? (
+        <p className="flex h-4 items-center gap-1.5 text-[0.7rem] text-muted-foreground" aria-live="polite">
+          {status === "saving" ? (
+            <>
+              <Loader2 className="size-3 animate-spin" /> Saving…
+            </>
+          ) : status === "saved" ? (
+            "Changes saved"
+          ) : (
+            "Edits save as you go"
+          )}
+        </p>
+      ) : null}
     </div>
   );
 }
@@ -335,7 +358,7 @@ export function FolderDetails({
   stats,
   previews,
   location,
-  linked,
+  sharing,
   createdAt,
   extraRows = [],
   menu,
@@ -346,8 +369,8 @@ export function FolderDetails({
   previews: string[];
   /** The parent's name, or null for the root and places. */
   location?: string | null;
-  /** Has a working share link; undefined where links don't apply. */
-  linked?: boolean;
+  /** Who can see it, in a few words; undefined where sharing doesn't apply. */
+  sharing?: string;
   createdAt?: Date | string;
   extraRows?: [string, ReactNode][];
   menu?: ReactNode;
@@ -365,7 +388,7 @@ export function FolderDetails({
           ["Contains", folderSummary(stats)],
           ["Size", formatBytes(stats.bytes)],
           location !== undefined ? ["Location", location ?? "All files"] : null,
-          linked !== undefined ? ["Sharing", linked ? "Anyone with the link" : "Private"] : null,
+          sharing !== undefined ? ["Sharing", sharing] : null,
           createdAt ? ["Created", <span key="c" suppressHydrationWarning>{formatDay(createdAt, false)}</span>] : null,
           ...extraRows,
         ]}
@@ -421,7 +444,7 @@ export function SelectionDetails({
           {folderCount > 0 ? <span className="text-muted-foreground">(no folders)</span> : null}
         </button>
       ) : null}
-      <Hint>Right-click the selection, or use “⋯”, to move or bin it.</Hint>
+      <Hint>Right-click the selection, or use “⋯”, for what you can do with it.</Hint>
     </div>
   );
 }
@@ -503,13 +526,6 @@ function Hint({ children }: { children: ReactNode }) {
       <span>{children}</span>
     </p>
   );
-}
-
-export function describeSharing(linked: boolean, listed: boolean) {
-  if (linked && listed) return "Link · Public gallery";
-  if (linked) return "Anyone with the link";
-  if (listed) return "Public gallery";
-  return "Private";
 }
 
 function sameTags(a: readonly string[], b: readonly string[]) {

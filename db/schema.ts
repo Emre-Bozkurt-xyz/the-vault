@@ -840,6 +840,60 @@ export const assets = pgTable(
 );
 
 /**
+ * People a media folder is shared with (docs/39_SHARED_MEDIA_FOLDERS_PLAN.md):
+ * a role on the folder and its live subtree. Files they add belong to the
+ * folder's owner. Ask `server/asset-folder-access.ts`, never this table.
+ */
+export const assetFolderPermissions = pgTable(
+  "asset_folder_permissions",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    folderId: uuid("folder_id")
+      .notNull()
+      .references(() => assetFolders.id, { onDelete: "cascade" }),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    role: text("role").$type<FolderRole>().notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .default(sql`now()`),
+    updatedAt: timestamp("updated_at", { withTimezone: true })
+      .notNull()
+      .default(sql`now()`),
+  },
+  (table) => [
+    uniqueIndex("asset_folder_permissions_folder_user_unique").on(table.folderId, table.userId),
+    index("asset_folder_permissions_user_id_idx").on(table.userId),
+    check("asset_folder_permissions_role", sql`${table.role} in ('viewer', 'editor')`),
+  ],
+);
+
+/**
+ * A folder's join link, if it has one: a signed-in member who opens it and
+ * agrees gets an `asset_folder_permissions` row with this role. Turning it off
+ * deletes the row; a new link is a new row, so the old URL stops working. The
+ * token is derived from the id (`lib/share-token.ts`), never stored.
+ */
+export const assetFolderJoinLinks = pgTable(
+  "asset_folder_join_links",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    folderId: uuid("folder_id")
+      .notNull()
+      .references(() => assetFolders.id, { onDelete: "cascade" }),
+    role: text("role").$type<FolderRole>().notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .default(sql`now()`),
+  },
+  (table) => [
+    uniqueIndex("asset_folder_join_links_folder_unique").on(table.folderId),
+    check("asset_folder_join_links_role", sql`${table.role} in ('viewer', 'editor')`),
+  ],
+);
+
+/**
  * "Anyone with the link" access to a media folder (its live subtree) or one
  * asset (docs/26_MEDIA_LIBRARY_AND_FOLDERS_PLAN.md §4.3, §9). No token is
  * stored: the URL token is the row id plus an HMAC of it under `AUTH_SECRET`

@@ -38,9 +38,13 @@ function describe(assets: NamedAsset[], count: number) {
 
 /**
  * Moves assets to the Bin, with Undo. Resolves to the ids that moved, so the
- * caller can drop them from its list right away; never throws.
+ * caller can drop them from its list right away; never throws. `undo: false`
+ * for files in someone else's folder: only its owner can restore.
  */
-export async function moveAssetsToBin(assets: NamedAsset[]): Promise<string[]> {
+export async function moveAssetsToBin(
+  assets: NamedAsset[],
+  { undo = true }: { undo?: boolean } = {},
+): Promise<string[]> {
   if (assets.length === 0) return [];
 
   try {
@@ -54,10 +58,9 @@ export async function moveAssetsToBin(assets: NamedAsset[]): Promise<string[]> {
       const movedAssets = assets.filter((asset) => moved.includes(asset.id));
       showWorkspaceToast({
         message: `${describe(assets, moved.length)} moved to Bin.`,
-        action: {
-          label: "Undo",
-          run: () => void restoreAssets(movedAssets, { quiet: true }),
-        },
+        action: undo
+          ? { label: "Undo", run: () => void restoreAssets(movedAssets, { quiet: true }) }
+          : undefined,
         durationMs: 8000,
       });
     }

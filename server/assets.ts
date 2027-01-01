@@ -15,6 +15,7 @@ import {
   sql,
   type SQL,
 } from "drizzle-orm";
+import { alias } from "drizzle-orm/pg-core";
 import { fileTypeFromBuffer } from "file-type";
 
 import { auth } from "@/auth";
@@ -31,7 +32,7 @@ import {
   type AssetRenditionStatus,
 } from "@/db/schema";
 import { fileExtensionFromName } from "@/lib/asset-delivery";
-import { servableRenditionVersion } from "@/lib/asset-renditions";
+import { HEIC_MIME_TYPE, servableRenditionVersion } from "@/lib/asset-renditions";
 import {
   STORED_ASSET_STATUSES,
   binPurgeAt,
@@ -53,13 +54,18 @@ import { getUploadLimits } from "@/server/deployment-settings";
 import { effectiveStorageQuotaSql, effectiveUnrestrictedUploadsSql } from "@/server/user-tiers";
 import { getAssetContentStats } from "@/server/content-interactions";
 import { deleteRenditionObjects, scheduleRenditionsAfterUpload } from "@/server/asset-renditions";
+import { canEditRole, getAssetAccess, getFolderAccess, ownersSharingWith } from "@/server/asset-folder-access";
 import { publishAssetsChanged } from "@/server/asset-live";
+
+const uploaders = alias(users, "uploaders");
 
 const ALLOWED_MIME_TYPES: Record<string, { kind: AssetKind; extension: string }> = {
   "image/png": { kind: "image", extension: "png" },
   "image/jpeg": { kind: "image", extension: "jpg" },
   "image/webp": { kind: "image", extension: "webp" },
   "image/gif": { kind: "image", extension: "gif" },
+  // iPhone photos: shown as their rendered copy (docs/39).
+  [HEIC_MIME_TYPE]: { kind: "image", extension: "heic" },
   "application/pdf": { kind: "pdf", extension: "pdf" },
   // Camera and phone clips. Served inline with byte ranges, so the browser
   // plays them directly; codecs it can't decode (some HEVC MOVs) still download.
@@ -389,15 +395,48 @@ export function buildAssetRenditionUrls(
   };
 }
 
+/** Where an upload goes: the folder (null = the uploader's own root) and whose library it is. */
+export type UploadDestination = { folderId: string | null; ownerId: string };
+
+/**
+ * A file put in someone else's folder is theirs, so it can't be embedded in the
+ * uploader's document in the same step: that would show it to that document's
+ * readers, which only its owner may decide.
+ */
+export function requireOwnLibraryForDocument(input: {
+  userId: string;
+  ownerId: string;
+  documentId: string | null;
+}) {
+  if (input.documentId && input.ownerId !== input.userId) {
+    throw new AssetError("Files for a document go in your own library.", 400, "FOREIGN_FOLDER_DOCUMENT");
+  }
+}
+
+/** Reserves quota from the library's owner, naming whose storage is full. */
+export async function reserveStorageFor(ownerId: string, sizeBytes: number, uploaderId: string) {
+  try {
+    await reserveUserStorage(ownerId, sizeBytes);
+  } catch (error) {
+    if (ownerId !== uploaderId && error instanceof AssetError && error.code === "QUOTA_EXCEEDED") {
+      throw new AssetError("The folder owner's storage is full.", 413, "QUOTA_EXCEEDED");
+    }
+    throw error;
+  }
+}
+
 export async function createUploadedAsset(input: {
+  /** Whoever is uploading. */
   userId: string;
   file: File;
   documentId?: string | null;
-  /** Media library folder, already checked live and owned by the caller. */
-  folderId?: string | null;
+  /** From `requireUploadDestination`; omitted, the uploader's own root. */
+  destination?: UploadDestination;
   /** The uploader's effective "any file type" grant (override, else tier; server/user-tiers.ts). */
   allowAnyFileType?: boolean;
 }) {
+  const { ownerId, folderId } = input.destination ?? { ownerId: input.userId, folderId: null };
+  requireOwnLibraryForDocument({ userId: input.userId, ownerId, documentId: input.documentId ?? null });
   const buffer = Buffer.from(await input.file.arrayBuffer());
   const validation = await classifyAssetBytes({
     head: buffer,
@@ -409,14 +448,14 @@ export async function createUploadedAsset(input: {
   const assetId = randomUUID();
   const checksumSha256 = createHash("sha256").update(buffer).digest("hex");
   const displayName = sanitizeFilename(input.file.name) || `asset.${validation.extension}`;
-  const storageKey = buildObjectKey(input.userId, assetId, validation.extension);
+  const storageKey = buildObjectKey(ownerId, assetId, validation.extension);
 
-  await reserveUserStorage(input.userId, buffer.byteLength);
+  await reserveStorageFor(ownerId, buffer.byteLength, input.userId);
 
   try {
     await db.insert(assets).values({
       id: assetId,
-      ownerId: input.userId,
+      ownerId,
       uploaderId: input.userId,
       storageBucket: getR2Bucket(),
       storageKey,
@@ -430,7 +469,7 @@ export async function createUploadedAsset(input: {
       kind: validation.kind,
       status: "pending",
       checksumSha256,
-      folderId: input.folderId ?? null,
+      folderId,
     });
 
     await putAssetObject({
@@ -458,11 +497,11 @@ export async function createUploadedAsset(input: {
     }
   } catch (error) {
     await markAssetFailed(assetId).catch(() => undefined);
-    await releaseUserStorage(input.userId, buffer.byteLength).catch(() => undefined);
+    await releaseUserStorage(ownerId, buffer.byteLength).catch(() => undefined);
     throw error;
   }
 
-  await publishAssetsChanged({ ownerIds: [input.userId], ids: [assetId] });
+  await publishAssetsChanged({ ownerIds: [ownerId], ids: [assetId] });
 
   return {
     id: assetId,
@@ -705,6 +744,16 @@ export async function listAssetCompletionsForDocument(input: {
 }
 
 export async function listAssetsForUser(userId: string) {
+  return listLibraryAssets(userId, eq(assets.ownerId, userId));
+}
+
+/** The live files in these folders of other people's, as their members see them. */
+export async function listAssetsInSharedFolders(userId: string, folderIds: string[]) {
+  return folderIds.length === 0 ? [] : listLibraryAssets(userId, inArray(assets.folderId, folderIds));
+}
+
+/** Library rows for `viewerId`; `scope` must already limit them to what they may see. */
+async function listLibraryAssets(viewerId: string, scope: SQL) {
   const rows = await db
     .select({
       id: assets.id,
@@ -717,12 +766,13 @@ export async function listAssetsForUser(userId: string) {
       sizeBytes: assets.sizeBytes,
       visibility: assets.visibility,
       createdAt: assets.createdAt,
+      // Who put it there, when that wasn't the person looking.
+      addedBy: sql<string | null>`case when ${assets.uploaderId} <> ${viewerId} then coalesce(${uploaders.name}, ${uploaders.username}) end`,
       ...assetMediaColumns,
     })
     .from(assets)
-    .where(
-      and(eq(assets.ownerId, userId), eq(assets.status, "ready"), isNull(assets.deletedAt)),
-    )
+    .leftJoin(uploaders, eq(uploaders.id, assets.uploaderId))
+    .where(and(scope, eq(assets.status, "ready"), isNull(assets.deletedAt)))
     .orderBy(desc(assets.createdAt));
 
   const tagMap = await listTagsForAssetIds(rows.map((asset) => asset.id));
@@ -975,12 +1025,20 @@ export async function updateAssetForUser(input: {
     throw new AssetError("Display name is required.", 400, "DISPLAY_NAME_REQUIRED");
   }
 
+  const access = await requireAssetAccess(input.userId, input.assetId);
+  if (!canEditRole(access.role)) {
+    throw new AssetError("You can view this file, but not change it.", 403, "ASSET_VIEW_ONLY");
+  }
+
   // Whether the gallery listed it before this save (it must hear if it stops).
   const [before] = await db
     .select({ visibility: assets.visibility })
     .from(assets)
-    .where(and(eq(assets.id, input.assetId), eq(assets.ownerId, input.userId)))
+    .where(eq(assets.id, input.assetId))
     .limit(1);
+  if (access.role !== "owner" && before?.visibility !== input.visibility) {
+    throw new AssetError("Only the owner can change who sees this file.", 403, "ASSET_OWNER_ONLY");
+  }
 
   const [asset] = await db
     .update(assets)
@@ -996,7 +1054,11 @@ export async function updateAssetForUser(input: {
     .where(
       and(
         eq(assets.id, input.assetId),
-        eq(assets.ownerId, input.userId),
+        eq(assets.ownerId, access.ownerId),
+        // A member's right comes from the folder it was in when we looked.
+        access.role === "owner" || !access.folderId ? undefined : eq(assets.folderId, access.folderId),
+        // Nor may a member's save put back a visibility the owner just changed.
+        access.role === "owner" ? undefined : eq(assets.visibility, input.visibility),
         eq(assets.status, "ready"),
         isNull(assets.deletedAt),
       ),
@@ -1026,7 +1088,7 @@ export async function updateAssetForUser(input: {
   }
 
   await publishAssetsChanged({
-    ownerIds: [input.userId],
+    ownerIds: [access.ownerId],
     ids: [asset.id],
     publicIds:
       asset.visibility === "public" || before?.visibility === "public" ? [asset.id] : [],
@@ -1041,7 +1103,15 @@ export async function updateAssetForUser(input: {
   };
 }
 
+/** The user's role on a live file, or the 404 everyone else gets. */
+async function requireAssetAccess(userId: string, assetId: string) {
+  const access = await getAssetAccess(userId, assetId);
+  if (!access) throw new AssetError("Asset not found.", 404, "ASSET_NOT_FOUND");
+  return access;
+}
+
 export async function getAssetForUser(userId: string, assetId: string) {
+  const access = await requireAssetAccess(userId, assetId);
   const [asset] = await db
     .select({
       id: assets.id,
@@ -1059,7 +1129,7 @@ export async function getAssetForUser(userId: string, assetId: string) {
     .where(
       and(
         eq(assets.id, assetId),
-        eq(assets.ownerId, userId),
+        eq(assets.ownerId, access.ownerId),
         eq(assets.status, "ready"),
         isNull(assets.deletedAt),
       ),
@@ -1112,12 +1182,14 @@ async function listTagsForAssetIds(assetIds: string[]) {
  * Moves the user's live assets to the Bin. Bytes, quota, tags, document links
  * and stored visibility are all kept, so a restore puts everything back; while
  * binned, every `ready`-gated read path (embeds, gallery, search, completions,
- * MCP) simply stops seeing them. Ids that are not the user's live assets are
+ * MCP) simply stops seeing them. Files in folders shared with the user as an
+ * editor count too (docs/39); they go to their owner's Bin. Any other id is
  * skipped, so repeating the call is harmless.
  */
 export async function trashAssetsForUser(input: { userId: string; assetIds: string[] }) {
   if (input.assetIds.length === 0) return [];
   const now = new Date();
+  const sharedFolderIds = await editableSharedFoldersOf(input.userId, input.assetIds);
 
   const rows = await db
     .update(assets)
@@ -1125,15 +1197,41 @@ export async function trashAssetsForUser(input: { userId: string; assetIds: stri
     .where(
       and(
         inArray(assets.id, input.assetIds),
-        eq(assets.ownerId, input.userId),
+        or(
+          eq(assets.ownerId, input.userId),
+          sharedFolderIds.length > 0 ? inArray(assets.folderId, sharedFolderIds) : undefined,
+        ),
         inArray(assets.status, [...transitionSources("trash", "owner")]),
         isNull(assets.deletedAt),
       ),
     )
-    .returning({ id: assets.id, trashedAt: assets.trashedAt, visibility: assets.visibility });
+    .returning({
+      id: assets.id,
+      ownerId: assets.ownerId,
+      trashedAt: assets.trashedAt,
+      visibility: assets.visibility,
+    });
 
-  await publishLifecycleChange(input.userId, rows);
+  for (const ownerId of new Set(rows.map((row) => row.ownerId))) {
+    await publishLifecycleChange(ownerId, rows.filter((row) => row.ownerId === ownerId));
+  }
   return rows.map(({ id, trashedAt }) => ({ id, trashedAt }));
+}
+
+/** Of the folders holding these files, other people's that the user may edit. */
+async function editableSharedFoldersOf(userId: string, assetIds: string[]) {
+  const sharing = await ownersSharingWith(userId);
+  if (sharing.length === 0) return [];
+  const rows = await db
+    .selectDistinct({ folderId: assets.folderId })
+    .from(assets)
+    .where(
+      and(inArray(assets.id, assetIds), inArray(assets.ownerId, sharing), eq(assets.status, "ready")),
+    );
+  const access = await Promise.all(
+    rows.flatMap((row) => (row.folderId ? [getFolderAccess(userId, row.folderId)] : [])),
+  );
+  return access.flatMap((found) => (found && canEditRole(found.role) ? [found.folderId] : []));
 }
 
 /** Takes the user's assets back out of the Bin. No quota change: binned bytes still counted. */
@@ -1601,6 +1699,7 @@ export async function getReadableAsset(input: {
     .select({
       id: assets.id,
       ownerId: assets.ownerId,
+      folderId: assets.folderId,
       storageKey: assets.storageKey,
       displayName: assets.displayName,
       kind: assets.kind,
@@ -1635,6 +1734,12 @@ export async function getReadableAsset(input: {
 
   if (asset.visibility === "public" || isOwner) {
     return asset;
+  }
+
+  // In a media folder shared with them (docs/39), any role may look.
+  if (input.userId && asset.folderId) {
+    const access = await getFolderAccess(input.userId, asset.folderId);
+    if (access && access.ownerId === asset.ownerId) return asset;
   }
 
   if (input.documentId) {
@@ -1724,7 +1829,7 @@ export async function classifyAssetBytes(input: {
   }
 
   const detected = await fileTypeFromBuffer(input.head);
-  const detectedMimeType = detected?.mime;
+  const detectedMimeType = imageMimeType(detected?.mime);
   const allowed = detectedMimeType ? ALLOWED_MIME_TYPES[detectedMimeType] : null;
 
   if (!detectedMimeType || !allowed) {
@@ -1740,7 +1845,7 @@ export async function classifyAssetBytes(input: {
     });
   }
 
-  const declaredMimeType = input.declaredMimeType || "application/octet-stream";
+  const declaredMimeType = imageMimeType(input.declaredMimeType) || "application/octet-stream";
   const declaredAllowed =
     declaredMimeType === "application/octet-stream" ||
     declaredMimeType === "" ||
@@ -1768,6 +1873,14 @@ export async function classifyAssetBytes(input: {
     detectedMimeType,
     extension: detected?.ext ?? allowed.extension,
   };
+}
+
+/**
+ * HEIC and HEIF are one format under two names, and phones, browsers and the
+ * sniffer don't agree on which a given photo is.
+ */
+function imageMimeType(mimeType: string | undefined) {
+  return mimeType === "image/heif" ? HEIC_MIME_TYPE : mimeType;
 }
 
 /**

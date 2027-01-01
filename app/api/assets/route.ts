@@ -13,7 +13,9 @@ import {
 import {
   listBinFoldersForUser,
   listFoldersForUser,
-  requireLiveFolder,
+  listFoldersSharedWithUser,
+  listSharedLibrary,
+  requireUploadDestination,
 } from "@/server/asset-folders";
 import { countSharedForUser, listSharedTargetsForUser } from "@/server/asset-share-links";
 import {
@@ -38,12 +40,13 @@ export async function GET(request: Request) {
     // `?view=summary`: the sidebar's counts and recent uploads only, so its
     // payload does not grow with the library.
     if (view === "summary") {
-      const [summary, folders, sharedCount] = await Promise.all([
+      const [summary, folders, sharedCount, sharedFolders] = await Promise.all([
         summarizeAssetsForUser(user.id, summaryRecentCount),
         listFoldersForUser(user.id),
         countSharedForUser(user.id),
+        listFoldersSharedWithUser(user.id),
       ]);
-      return NextResponse.json({ ...summary, folders, sharedCount, storage });
+      return NextResponse.json({ ...summary, folders, sharedFolders, sharedCount, storage });
     }
 
     // `?view=bin`: binned assets with when each is deleted for good.
@@ -55,12 +58,18 @@ export async function GET(request: Request) {
       return NextResponse.json({ assets, folders, storage });
     }
 
-    const [assets, folders, shared] = await Promise.all([
+    const [assets, folders, shared, sharedWithMe] = await Promise.all([
       listAssetsForUser(user.id),
       listFoldersForUser(user.id),
       listSharedTargetsForUser(user.id),
+      listSharedLibrary(user.id),
     ]);
-    return NextResponse.json({ assets, folders, shared, storage });
+    return NextResponse.json({
+      assets: [...assets, ...sharedWithMe.assets],
+      folders: [...folders, ...sharedWithMe.folders],
+      shared,
+      storage,
+    });
   } catch (error) {
     return assetErrorResponse(error);
   }
@@ -75,7 +84,10 @@ export async function POST(request: Request) {
     const file = formData.get("file");
     const documentId = formStringOrNull(formData.get("documentId"));
     const shareLinkId = formStringOrNull(formData.get("shareLinkId"));
-    const folderId = await requireLiveFolder(user.id, formStringOrNull(formData.get("folderId")));
+    const destination = await requireUploadDestination(
+      user.id,
+      formStringOrNull(formData.get("folderId")),
+    );
 
     if (!(file instanceof File)) {
       throw new AssetError("Upload a file.", 400, "MISSING_FILE");
@@ -97,7 +109,7 @@ export async function POST(request: Request) {
       userId: user.id,
       file,
       documentId,
-      folderId,
+      destination,
       allowAnyFileType: user.unrestrictedUploadsAllowed,
     });
 

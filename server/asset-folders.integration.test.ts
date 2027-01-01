@@ -209,7 +209,7 @@ describe.skipIf(!databaseUrl)("asset folders (database)", () => {
     await expect(folders.trashAssetFolder({ userId: strangerId, folderId: mine.id })).rejects.toMatchObject({
       status: 404,
     });
-    await expect(folders.requireLiveFolder(strangerId, mine.id)).rejects.toMatchObject({ status: 404 });
+    await expect(folders.requireUploadDestination(strangerId, mine.id)).rejects.toMatchObject({ status: 404 });
     await expect(mkdir("Inside", mine.id, strangerId)).rejects.toMatchObject({ status: 404 });
   });
 

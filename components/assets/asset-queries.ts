@@ -7,6 +7,7 @@ import type { BinAssetItem, BinFolderItem } from "@/components/assets/AssetBinCl
 import type { AssetLibraryItem } from "@/components/assets/AssetLibraryClient";
 import type { MediaFolder } from "@/components/assets/folder-actions";
 import type { FolderNode } from "@/lib/asset-folders";
+import type { LibraryFolderNode } from "@/lib/media-rights";
 import { assetQueryKeys, fetchAssetsView } from "@/lib/live/assets-queries";
 
 /**
@@ -29,15 +30,18 @@ export type AssetsSummary = {
   binCount?: number;
   sharedCount?: number;
   folders?: FolderNode[];
+  /** Folders other people share with the user. */
+  sharedFolders?: LibraryFolderNode[];
   storage?: AssetStorage;
 };
 
 /** `GET /api/assets`. */
 export type AssetLibraryData = {
+  /** The user's own, and those other people share with them (docs/39). */
   assets: AssetLibraryItem[];
   folders: MediaFolder[];
-  /** Folders and files with a working share link. */
-  shared: { folderIds: string[]; assetIds: string[] };
+  /** The user's folders and files with a working share link, and folders shared with people. */
+  shared: { folderIds: string[]; assetIds: string[]; peopleFolderIds: string[] };
   storage: AssetStorage;
 };
 

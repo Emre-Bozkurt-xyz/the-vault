@@ -3,7 +3,7 @@ import "server-only";
 import { and, asc, eq, inArray, isNull, lt, or, sql } from "drizzle-orm";
 
 import { db } from "@/db";
-import { assetFolders, assets } from "@/db/schema";
+import { assetFolders, assets, users } from "@/db/schema";
 import {
   MAX_FOLDER_DEPTH,
   checkFolderMove,
@@ -18,7 +18,10 @@ import {
   AssetError,
   deleteFolderBinAssetsForever,
   emptyAssetBinForUser,
+  listAssetsInSharedFolders,
+  type UploadDestination,
 } from "@/server/assets";
+import { canEditRole, getFolderAccess, ownersSharingWith, rolesInTree } from "@/server/asset-folder-access";
 import { publishAssetsChanged } from "@/server/asset-live";
 
 /**
@@ -28,6 +31,10 @@ import { publishAssetsChanged } from "@/server/asset-live";
  * against the tree as it is inside that lock, so two concurrent requests —
  * in this process or another — can never build a cycle, exceed the depth
  * limit, or create sibling folders with the same name.
+ *
+ * `userId` is whoever is acting. In a folder shared with them (docs/39) they
+ * act on its owner's tree, and `withTree` works out, inside the same lock,
+ * what they may touch there. Restoring and deleting for good stay the owner's.
  */
 
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
@@ -73,6 +80,76 @@ async function mutateTree<T>(userId: string, run: (tx: Tx) => Promise<T>) {
   }
 }
 
+type Tree = {
+  ownerId: string;
+  isOwner: boolean;
+  /** The owner's live folders. A member may be able to see only some: never return it whole. */
+  folders: FolderNode[];
+  /** Folders a member may add to and take from; null = all (the owner). */
+  editable: ReadonlySet<string> | null;
+  /** 404 unless the actor can see the folder, 403 unless they may change what is in it. */
+  requireContents: (folderId: string) => FolderNode;
+  /** The same for the folder itself (rename, move, bin): that is editing its parent. */
+  requireFolder: (folderId: string) => FolderNode;
+};
+
+/**
+ * Runs a mutation of the tree `anchorId` is in (null = the actor's own root),
+ * with the actor's rights read inside the owner's lock.
+ */
+async function withTree<T>(
+  userId: string,
+  anchorId: string | null,
+  run: (tx: Tx, tree: Tree) => Promise<T>,
+): Promise<T> {
+  let ownerId = userId;
+  if (anchorId !== null) {
+    if (!isUuid(anchorId)) throw notFound();
+    const access = await getFolderAccess(userId, anchorId);
+    if (!access) throw notFound();
+    ownerId = access.ownerId;
+  }
+
+  return mutateTree(ownerId, async (tx) => {
+    const folders = await loadLiveFolders(tx, ownerId);
+    const isOwner = ownerId === userId;
+    const roles = isOwner ? null : await rolesInTree(userId, folders, tx);
+    const editable = roles
+      ? new Set([...roles].filter(([, role]) => canEditRole(role)).map(([id]) => id))
+      : null;
+    const find = (folderId: string) => {
+      const folder = folders.find((candidate) => candidate.id === folderId);
+      if (!folder || (roles && !roles.has(folderId))) throw notFound();
+      return folder;
+    };
+
+    return run(tx, {
+      ownerId,
+      isOwner,
+      folders,
+      editable,
+      requireContents: (folderId) => {
+        const folder = find(folderId);
+        if (editable && !editable.has(folderId)) throw viewOnly();
+        return folder;
+      },
+      requireFolder: (folderId) => {
+        const folder = find(folderId);
+        if (!editable) return folder;
+        if (!editable.has(folderId)) throw viewOnly();
+        if (!folder.parentId || !editable.has(folder.parentId)) {
+          throw new AssetError("Only the owner can change the shared folder itself.", 403, "FOLDER_OWNER_ONLY");
+        }
+        return folder;
+      },
+    });
+  });
+}
+
+function viewOnly() {
+  return new AssetError("You can view this folder, but not change it.", 403, "FOLDER_VIEW_ONLY");
+}
+
 function requireName(raw: unknown) {
   const result = normalizeFolderName(raw);
   if (!result.ok) throw new AssetError(result.error, 400, "INVALID_FOLDER_NAME");
@@ -100,24 +177,55 @@ export async function listFoldersForUser(userId: string) {
     .orderBy(asc(assetFolders.name));
 }
 
-/** For upload routes: 404 unless the folder is the user's and live. */
-export async function requireLiveFolder(userId: string, folderId: string | null) {
-  if (!folderId) return null;
-  if (!isUuid(folderId)) throw notFound();
+/**
+ * Folders other people shared with this user, flat, with their role in each. A
+ * shared folder's own parent is not theirs to see, so it comes back as a root.
+ */
+export async function listFoldersSharedWithUser(userId: string) {
+  const ownerIds = await ownersSharingWith(userId);
+  const shared = await Promise.all(
+    ownerIds.map(async (ownerId) => {
+      const [folders, [owner]] = await Promise.all([
+        listFoldersForUser(ownerId),
+        db
+          .select({ name: sql<string | null>`coalesce(${users.name}, ${users.username})` })
+          .from(users)
+          .where(eq(users.id, ownerId))
+          .limit(1),
+      ]);
+      const roles = await rolesInTree(userId, folders);
+      return folders.flatMap((folder) => {
+        const role = roles.get(folder.id);
+        if (!role) return [];
+        const parentId = folder.parentId && roles.has(folder.parentId) ? folder.parentId : null;
+        return [{ ...folder, parentId, role, ownerName: owner?.name ?? "A Vault user" }];
+      });
+    }),
+  );
+  return shared.flat();
+}
 
-  const [folder] = await db
-    .select({ id: assetFolders.id })
-    .from(assetFolders)
-    .where(
-      and(
-        eq(assetFolders.id, folderId),
-        eq(assetFolders.ownerId, userId),
-        eq(assetFolders.status, "active"),
-      ),
-    )
-    .limit(1);
-  if (!folder) throw notFound();
-  return folder.id;
+/** Everything other people share with this user: the folders, and the live files in them. */
+export async function listSharedLibrary(userId: string) {
+  const folders = await listFoldersSharedWithUser(userId);
+  const assets = await listAssetsInSharedFolders(userId, folders.map((folder) => folder.id));
+  return { folders, assets };
+}
+
+/**
+ * For upload routes: 404 unless the user can see the folder and it is live,
+ * 403 unless they may add to it. Files put in someone else's folder belong to
+ * that folder's owner (docs/39).
+ */
+export async function requireUploadDestination(
+  userId: string,
+  folderId: string | null,
+): Promise<UploadDestination> {
+  if (!folderId) return { folderId: null, ownerId: userId };
+  const access = await getFolderAccess(userId, folderId);
+  if (!access) throw notFound();
+  if (!canEditRole(access.role)) throw viewOnly();
+  return { folderId: access.folderId, ownerId: access.ownerId };
 }
 
 export async function createAssetFolder(input: {
@@ -128,13 +236,10 @@ export async function createAssetFolder(input: {
   onConflict?: "error" | "rename";
 }) {
   const desired = requireName(input.name);
-  if (input.parentId !== null && !isUuid(input.parentId)) throw notFound();
 
-  const created = await mutateTree(input.userId, async (tx) => {
-    const folders = await loadLiveFolders(tx, input.userId);
-    if (input.parentId && !folders.some((folder) => folder.id === input.parentId)) {
-      throw notFound();
-    }
+  const { ownerId, created } = await withTree(input.userId, input.parentId, async (tx, tree) => {
+    const { folders, ownerId } = tree;
+    if (input.parentId) tree.requireContents(input.parentId);
     if (folderDepth(folders, input.parentId) + 1 > MAX_FOLDER_DEPTH) {
       throw new AssetError("Folders can't be nested that deep.", 400, "FOLDER_TOO_DEEP");
     }
@@ -146,7 +251,7 @@ export async function createAssetFolder(input: {
 
     const [created] = await tx
       .insert(assetFolders)
-      .values({ ownerId: input.userId, parentId: input.parentId, name })
+      .values({ ownerId, parentId: input.parentId, name })
       .returning({
         id: assetFolders.id,
         parentId: assetFolders.parentId,
@@ -154,21 +259,19 @@ export async function createAssetFolder(input: {
         createdAt: assetFolders.createdAt,
         updatedAt: assetFolders.updatedAt,
       });
-    return created;
+    return { ownerId, created };
   });
 
-  await publishAssetsChanged({ ownerIds: [input.userId], ids: [created.id] });
+  await publishAssetsChanged({ ownerIds: [ownerId], ids: [created.id] });
   return created;
 }
 
 export async function renameAssetFolder(input: { userId: string; folderId: string; name: unknown }) {
   const name = requireName(input.name);
-  if (!isUuid(input.folderId)) throw notFound();
 
-  const renamed = await mutateTree(input.userId, async (tx) => {
-    const folders = await loadLiveFolders(tx, input.userId);
-    const folder = folders.find((candidate) => candidate.id === input.folderId);
-    if (!folder) throw notFound();
+  const { ownerId, renamed } = await withTree(input.userId, input.folderId, async (tx, tree) => {
+    const { folders, ownerId } = tree;
+    const folder = tree.requireFolder(input.folderId);
 
     const clash = siblingNames(folders, folder.parentId, folder.id).some(
       (sibling) => folderNameKey(sibling) === folderNameKey(name),
@@ -180,10 +283,10 @@ export async function renameAssetFolder(input: { userId: string; folderId: strin
       .set({ name, updatedAt: new Date() })
       .where(eq(assetFolders.id, folder.id))
       .returning({ id: assetFolders.id, parentId: assetFolders.parentId, name: assetFolders.name });
-    return renamed;
+    return { ownerId, renamed };
   });
 
-  await publishAssetsChanged({ ownerIds: [input.userId], ids: [renamed.id] });
+  await publishAssetsChanged({ ownerIds: [ownerId], ids: [renamed.id] });
   return renamed;
 }
 
@@ -197,7 +300,8 @@ const moveRefusal: Record<string, string> = {
  * nothing. Assets must be the user's live assets; folders the user's live
  * folders, each checked for cycles, depth and name clashes against the tree as
  * the earlier moves in the same request left it. Items already there are
- * skipped, not errors.
+ * skipped, not errors. A move stays inside one library, and a member's stays
+ * inside what is shared with them.
  */
 export async function moveAssetItems(input: {
   userId: string;
@@ -205,19 +309,14 @@ export async function moveAssetItems(input: {
   folderIds: string[];
   targetFolderId: string | null;
 }) {
-  if (input.targetFolderId !== null && !isUuid(input.targetFolderId)) throw notFound();
-
-  const moved = await mutateTree(input.userId, async (tx) => {
-    const folders = await loadLiveFolders(tx, input.userId);
-    if (input.targetFolderId && !folders.some((folder) => folder.id === input.targetFolderId)) {
-      throw notFound();
-    }
+  const { ownerId, moved } = await withTree(input.userId, input.targetFolderId, async (tx, tree) => {
+    const { folders, ownerId } = tree;
+    if (input.targetFolderId) tree.requireContents(input.targetFolderId);
+    if (tree.editable) await requireMovableAssets(tx, tree, input.assetIds);
 
     const movedFolders: string[] = [];
     for (const folderId of input.folderIds) {
-      const folder = folders.find((candidate) => candidate.id === folderId);
-      if (!folder) throw notFound();
-
+      const folder = tree.requireFolder(folderId);
       const check = checkFolderMove(folders, folderId, input.targetFolderId);
       if (!check.ok) {
         if (check.reason === "same-place") continue;
@@ -245,7 +344,8 @@ export async function moveAssetItems(input: {
             .where(
               and(
                 inArray(assets.id, input.assetIds),
-                eq(assets.ownerId, input.userId),
+                eq(assets.ownerId, ownerId),
+                tree.editable ? inArray(assets.folderId, [...tree.editable]) : undefined,
                 eq(assets.status, "ready"),
                 isNull(assets.deletedAt),
                 input.targetFolderId === null
@@ -255,13 +355,36 @@ export async function moveAssetItems(input: {
             )
             .returning({ id: assets.id });
 
-    return { folders: movedFolders, assets: movedAssets.map((row) => row.id) };
+    return { ownerId, moved: { folders: movedFolders, assets: movedAssets.map((row) => row.id) } };
   });
 
   if (moved.folders.length + moved.assets.length > 0) {
-    await publishAssetsChanged({ ownerIds: [input.userId], ids: [...moved.folders, ...moved.assets] });
+    await publishAssetsChanged({ ownerIds: [ownerId], ids: [...moved.folders, ...moved.assets] });
   }
   return moved;
+}
+
+/** A member may move only files already in folders they can edit; say so rather than skip the rest. */
+async function requireMovableAssets(tx: Tx, tree: Tree, assetIds: string[]) {
+  if (assetIds.length === 0) return;
+  const movable = await tx
+    .select({ id: assets.id })
+    .from(assets)
+    .where(
+      and(
+        inArray(assets.id, assetIds),
+        eq(assets.ownerId, tree.ownerId),
+        inArray(assets.folderId, [...(tree.editable ?? [])]),
+        eq(assets.status, "ready"),
+      ),
+    );
+  if (movable.length !== new Set(assetIds).size) {
+    throw new AssetError(
+      "Files can only be moved around inside the shared folder. To add your own, upload them here.",
+      400,
+      "MOVE_ACROSS_LIBRARIES",
+    );
+  }
 }
 
 /**
@@ -270,15 +393,15 @@ export async function moveAssetItems(input: {
  * marker. Things already binned on their own keep their own Bin entries.
  */
 export async function trashAssetFolder(input: { userId: string; folderId: string }) {
-  if (!isUuid(input.folderId)) throw notFound();
-
   let publicIds: string[] = [];
-  const trashed = await mutateTree(input.userId, async (tx) => {
+  const { ownerId, trashed } = await withTree(input.userId, input.folderId, async (tx, tree) => {
+    const { ownerId } = tree;
+    tree.requireFolder(input.folderId);
     const subtree = await tx.execute<{ id: string }>(sql`
       with recursive tree(id) as (
         select ${assetFolders.id} from ${assetFolders}
         where ${assetFolders.id} = ${input.folderId}
-          and ${assetFolders.ownerId} = ${input.userId}
+          and ${assetFolders.ownerId} = ${ownerId}
           and ${assetFolders.status} = 'active'
         union all
         select child.id from asset_folders child
@@ -307,7 +430,7 @@ export async function trashAssetFolder(input: { userId: string; folderId: string
       .where(
         and(
           inArray(assets.folderId, ids),
-          eq(assets.ownerId, input.userId),
+          eq(assets.ownerId, ownerId),
           eq(assets.status, "ready"),
           isNull(assets.deletedAt),
         ),
@@ -315,10 +438,13 @@ export async function trashAssetFolder(input: { userId: string; folderId: string
       .returning({ id: assets.id, visibility: assets.visibility });
     publicIds = publicAssetIds(binnedAssets);
 
-    return { id: input.folderId, folders: ids.length, assets: binnedAssets.length, trashedAt: now };
+    return {
+      ownerId,
+      trashed: { id: input.folderId, folders: ids.length, assets: binnedAssets.length, trashedAt: now },
+    };
   });
 
-  await publishAssetsChanged({ ownerIds: [input.userId], ids: [trashed.id], publicIds });
+  await publishAssetsChanged({ ownerIds: [ownerId], ids: [trashed.id], publicIds });
   return trashed;
 }
 

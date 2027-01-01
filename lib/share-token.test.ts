@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { decodeShareToken, encodeShareToken } from "@/lib/share-token";
+import { decodeJoinToken, decodeShareToken, encodeJoinToken, encodeShareToken } from "@/lib/share-token";
 
 const id = "3f2b7c1e-9a4d-4e8f-b6a1-0c2d3e4f5a6b";
 const secret = "test-secret-with-enough-entropy-0123456789";
@@ -35,5 +35,16 @@ describe("share tokens", () => {
     expect(decodeShareToken(encodeShareToken(id, secret), "")).toBeNull();
     expect(() => encodeShareToken(id, "")).toThrow();
     expect(() => encodeShareToken("not-a-uuid", secret)).toThrow();
+  });
+});
+
+describe("join tokens", () => {
+  it("round-trips, and never works as a view link or the other way round", () => {
+    const join = encodeJoinToken(id, secret);
+    expect(join).toMatch(/^[A-Za-z0-9_-]{44}$/);
+    expect(decodeJoinToken(join, secret)).toBe(id);
+    expect(decodeShareToken(join, secret)).toBeNull();
+    expect(decodeJoinToken(encodeShareToken(id, secret), secret)).toBeNull();
+    expect(decodeJoinToken(join, "another-secret")).toBeNull();
   });
 });

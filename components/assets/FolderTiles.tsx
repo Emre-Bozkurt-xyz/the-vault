@@ -9,7 +9,7 @@ import {
   type MouseEvent,
   type ReactNode,
 } from "react";
-import { Check, ChevronRight, Folder, FolderOpen, Link2 } from "lucide-react";
+import { Check, ChevronRight, Folder, FolderOpen, Link2, Users } from "lucide-react";
 
 import { RenditionImage } from "@/components/assets/RenditionImage";
 import { cn } from "@/lib/utils";
@@ -107,6 +107,10 @@ export type FolderTileData = {
   /** Items directly inside: files and subfolders. */
   files: number;
   folders: number;
+  /** Whose it is, on a folder someone shared with the viewer. */
+  sharedBy?: string;
+  /** The viewer can't add to it, so nothing can be dropped on it. */
+  viewOnly?: boolean;
 };
 
 /**
@@ -118,6 +122,8 @@ export type FolderItemHandlers = {
   selectedFolderIds: ReadonlySet<string>;
   /** Folders with a working share link (link badge). */
   sharedFolderIds?: ReadonlySet<string>;
+  /** Folders shared with people (their badge wins over the link's). */
+  peopleFolderIds?: ReadonlySet<string>;
   /** Newest thumbnails inside each folder, for the card's preview. */
   previews?: ReadonlyMap<string, string[]>;
   /** While selecting several, every item shows its tick circle. */
@@ -143,22 +149,31 @@ export function folderSummary(folder: Pick<FolderTileData, "files" | "folders">)
 }
 
 function useFolderItem(folder: FolderTileData, handlers: FolderItemHandlers) {
-  const drop = useDropTarget({
-    onItems: (payload) => {
-      // Dropping a folder onto itself is a no-op, not an error.
-      const folderIds = payload.folderIds.filter((id) => id !== folder.id);
-      if (folderIds.length + payload.assetIds.length > 0) {
-        handlers.onFolderDropItems(folder, { ...payload, folderIds });
-      }
-    },
-    onFiles: (dataTransfer) => handlers.onFolderDropFiles(folder, dataTransfer),
-  });
+  const drop = useDropTarget(
+    folder.viewOnly
+      ? {}
+      : {
+          onItems: (payload) => {
+            // Dropping a folder onto itself is a no-op, not an error.
+            const folderIds = payload.folderIds.filter((id) => id !== folder.id);
+            if (folderIds.length + payload.assetIds.length > 0) {
+              handlers.onFolderDropItems(folder, { ...payload, folderIds });
+            }
+          },
+          onFiles: (dataTransfer) => handlers.onFolderDropFiles(folder, dataTransfer),
+        },
+  );
   const selected = handlers.selectedFolderIds.has(folder.id);
 
   return {
     drop,
     selected,
-    shared: handlers.sharedFolderIds?.has(folder.id) ?? false,
+    badge:
+      folder.sharedBy || handlers.peopleFolderIds?.has(folder.id)
+        ? { icon: Users, label: folder.sharedBy ? `Shared by ${folder.sharedBy}` : "Shared with people" }
+        : handlers.sharedFolderIds?.has(folder.id)
+          ? { icon: Link2, label: "Shared by link" }
+          : null,
     wrapperProps: {
       "data-folder-tile": "",
       "data-folder-id": folder.id,
@@ -168,7 +183,9 @@ function useFolderItem(folder: FolderTileData, handlers: FolderItemHandlers) {
       type: "button" as const,
       draggable: !handlers.dragDisabled,
       "aria-pressed": selected,
-      "aria-label": `Folder ${folder.name}, ${folderSummary(folder).toLowerCase()}`,
+      "aria-label": `Folder ${folder.name}, ${folderSummary(folder).toLowerCase()}${
+        folder.sharedBy ? `, shared by ${folder.sharedBy}` : ""
+      }`,
       onDragStart: (event: DragEvent) => handlers.onFolderDragStart(folder, event),
       onClick: (event: MouseEvent) => handlers.onFolderClick(folder, event),
       onDoubleClick: () => handlers.onFolderOpen(folder),
@@ -265,15 +282,19 @@ export function FolderCard({
             <Folder className="size-3.5 fill-white/30" />
           )}
         </span>
-        {/* Just the name; counts live in Details. */}
+        {/* Just the name (and whose it is); counts live in Details. */}
         <span className="pointer-events-none absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/70 via-black/30 to-transparent px-3 pb-2 pt-8 text-white">
           <span className="block truncate text-sm font-semibold tracking-tight">{folder.name}</span>
-          {item.drop.active ? <span className="block truncate text-xs text-white/80">Drop to move here</span> : null}
+          {item.drop.active ? (
+            <span className="block truncate text-xs text-white/80">Drop to move here</span>
+          ) : folder.sharedBy ? (
+            <span className="block truncate text-xs text-white/80">{folder.sharedBy}</span>
+          ) : null}
         </span>
         {item.selected ? <span aria-hidden className="pointer-events-none absolute inset-0 bg-primary/12" /> : null}
       </button>
       <FolderSelectCircle folder={folder} selected={item.selected} handlers={handlers} className="absolute left-2 top-2" />
-      {item.shared ? <SharedBadge className="absolute right-2 top-2" /> : null}
+      {item.badge ? <SharedBadge {...item.badge} className="absolute right-2 top-2" /> : null}
     </div>
   );
 }
@@ -324,9 +345,11 @@ export function FolderRow({ folder, handlers }: { folder: FolderTileData; handle
           {item.drop.active ? <FolderOpen className="size-4" /> : <Folder className="size-4" />}
         </span>
         <span className="min-w-0 flex-1 truncate font-medium">{folder.name}</span>
-        {item.shared ? <Link2 className="size-3.5 shrink-0 text-primary" aria-label="Shared by link" /> : null}
+        {item.badge ? <item.badge.icon className="size-3.5 shrink-0 text-primary" aria-label={item.badge.label} /> : null}
         <span className="shrink-0 whitespace-nowrap text-right text-xs text-muted-foreground">
-          {item.drop.active ? "Drop to move here" : folderSummary(folder)}
+          {item.drop.active
+            ? "Drop to move here"
+            : [folder.sharedBy, folderSummary(folder)].filter(Boolean).join(" · ")}
         </span>
       </button>
       {/* Over the folder mark, so the row needs no gutter for it. */}
@@ -372,6 +395,7 @@ export function FolderTableRow({
             <Folder className="size-4" />
           </span>
           <span className="truncate font-medium">{folder.name}</span>
+          {folder.sharedBy ? <span className="truncate text-xs text-muted-foreground">{folder.sharedBy}</span> : null}
         </button>
         <FolderSelectCircle
           folder={folder}
@@ -382,7 +406,7 @@ export function FolderTableRow({
       </td>
       {cells(item.drop.active ? "Drop to move here" : folderSummary(folder))}
       <td className="py-1.5 pr-2">
-        {item.shared ? <Link2 className="size-3.5 text-primary" aria-label="Shared by link" /> : null}
+        {item.badge ? <item.badge.icon className="size-3.5 text-primary" aria-label={item.badge.label} /> : null}
       </td>
     </tr>
   );
@@ -422,11 +446,14 @@ export function FolderBreadcrumbs({
   trail,
   onNavigate,
   onDropItems,
+  canDropOn = () => true,
 }: {
   rootLabel: string;
   trail: { id: string; name: string }[];
   onNavigate: (folderId: string | null) => void;
   onDropItems: (payload: MediaDragPayload, targetId: string | null, targetName: string) => void;
+  /** False for places that can't take items: a shared folder's "Shared", a view-only folder. */
+  canDropOn?: (folderId: string | null) => boolean;
 }) {
   const crumbs: { id: string | null; name: string }[] = [{ id: null, name: rootLabel }, ...trail];
 
@@ -446,7 +473,9 @@ export function FolderBreadcrumbs({
               name={crumb.name}
               folded={index > 0 && index < crumbs.length - 3}
               onClick={() => onNavigate(crumb.id)}
-              onDropItems={(payload) => onDropItems(payload, crumb.id, crumb.name)}
+              onDropItems={
+                canDropOn(crumb.id) ? (payload) => onDropItems(payload, crumb.id, crumb.name) : undefined
+              }
             />
           )}
         </Fragment>
@@ -464,7 +493,7 @@ function Crumb({
   name: string;
   folded: boolean;
   onClick: () => void;
-  onDropItems: (payload: MediaDragPayload) => void;
+  onDropItems?: (payload: MediaDragPayload) => void;
 }): ReactNode {
   const drop = useDropTarget({ onItems: onDropItems });
 

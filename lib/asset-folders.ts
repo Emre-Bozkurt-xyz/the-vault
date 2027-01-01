@@ -270,3 +270,48 @@ export function parseMoveRequest(body: unknown): MoveRequest | null {
 
   return { assetIds, folderIds, targetFolderId: target === null ? null : target.toLowerCase() };
 }
+
+// ── Sharing with people (docs/39) ──────────────────────────────────────────
+
+export const SHARED_FOLDER_ROLES = ["viewer", "editor"] as const;
+export type SharedFolderRole = (typeof SHARED_FOLDER_ROLES)[number];
+export type FolderGrant = { folderId: string; role: SharedFolderRole };
+
+export function isSharedFolderRole(value: unknown): value is SharedFolderRole {
+  return SHARED_FOLDER_ROLES.includes(value as SharedFolderRole);
+}
+
+/**
+ * The role a person has on each folder their grants reach: a grant covers its
+ * folder and everything below it, and the strongest one along the way up wins.
+ * Folders no grant reaches are absent.
+ */
+export function sharedFolderRoles(
+  folders: readonly Pick<FolderNode, "id" | "parentId">[],
+  grants: readonly FolderGrant[],
+) {
+  const children = new Map<string, string[]>();
+  const known = new Set<string>();
+  for (const folder of folders) {
+    known.add(folder.id);
+    if (!folder.parentId) continue;
+    const siblings = children.get(folder.parentId);
+    if (siblings) siblings.push(folder.id);
+    else children.set(folder.parentId, [folder.id]);
+  }
+
+  const roles = new Map<string, SharedFolderRole>();
+  for (const role of SHARED_FOLDER_ROLES) {
+    const stack = grants.filter((grant) => grant.role === role).map((grant) => grant.folderId);
+    const seen = new Set<string>();
+    while (stack.length > 0) {
+      const id = stack.pop()!;
+      if (seen.has(id) || !known.has(id)) continue;
+      seen.add(id);
+      // Viewers first, then editors, so the stronger role is what stays.
+      roles.set(id, role);
+      stack.push(...(children.get(id) ?? []));
+    }
+  }
+  return roles;
+}

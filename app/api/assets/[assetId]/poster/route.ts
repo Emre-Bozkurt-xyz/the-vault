@@ -6,6 +6,7 @@ import { db } from "@/db";
 import { assets } from "@/db/schema";
 import { assetErrorResponse, formStringOrNull } from "@/server/asset-route-errors";
 import { MAX_POSTER_BYTES, scheduleServerVideoPoster, storeVideoPoster } from "@/server/asset-renditions";
+import { canEditRole, getAssetAccess } from "@/server/asset-folder-access";
 import { AssetError, requireAssetUserFromRequest } from "@/server/assets";
 
 export const runtime = "nodejs";
@@ -21,7 +22,7 @@ const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 /**
  * `POST` multipart `{ poster: image, durationMs?, width?, height? }`: the
  * poster frame and measurements the uploader's browser took from a video it
- * just uploaded. Owner only, video assets only; the image is sniffed, then
+ * just uploaded. Its owner, or an editor of the shared folder it is in; videos only; the image is sniffed, then
  * re-encoded through the rendition pipeline (never stored as sent).
  *
  * `POST ?generate=1` (no body): the browser couldn't capture a frame (a codec
@@ -36,6 +37,11 @@ export async function POST(request: Request, context: RouteContext) {
     const { assetId } = await context.params;
     if (!uuid.test(assetId)) throw new AssetError("Asset not found.", 404, "ASSET_NOT_FOUND");
 
+    const access = await getAssetAccess(user.id, assetId);
+    if (!access || !canEditRole(access.role)) {
+      throw new AssetError("Asset not found.", 404, "ASSET_NOT_FOUND");
+    }
+
     const [asset] = await db
       .select({
         id: assets.id,
@@ -47,7 +53,7 @@ export async function POST(request: Request, context: RouteContext) {
       .where(
         and(
           eq(assets.id, assetId),
-          eq(assets.ownerId, user.id),
+          eq(assets.ownerId, access.ownerId),
           eq(assets.kind, "video"),
           eq(assets.status, "ready"),
           isNull(assets.deletedAt),

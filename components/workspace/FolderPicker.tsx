@@ -111,10 +111,14 @@ export function FolderPickerPanel({
     return group ? keyOf(group.id, value) : null;
   }, [groups, rootOption, value]);
 
-  // Start with the chosen folder revealed.
+  // Start with the chosen folder revealed. With no root row, a lone top folder
+  // stands in for it, so it starts open.
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(() => {
     const group = groups.find((candidate) => candidate.folders.some((folder) => folder.id === value));
-    return new Set(group ? folderAncestorIds(group.folders, value) : []);
+    const open = new Set(group ? folderAncestorIds(group.folders, value) : []);
+    const tops = rootOption ? [] : groups.flatMap(({ folders }) => folders.filter((folder) => !folder.parentId));
+    if (tops.length === 1) open.add(tops[0]!.id);
+    return open;
   });
   const [activeKey, setActiveKey] = useState<string | null>(selectedKey);
 

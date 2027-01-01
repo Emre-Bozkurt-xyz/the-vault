@@ -302,6 +302,13 @@
       "when": 1796187755581,
       "tag": "0042_deployment_id",
       "breakpoints": true
+    },
+    {
+      "idx": 43,
+      "version": "7",
+      "when": 1798829699078,
+      "tag": "0043_shared_media_folders",
+      "breakpoints": true
     }
   ]
 }

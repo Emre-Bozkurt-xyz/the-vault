@@ -1,8 +1,13 @@
+import { execFileSync } from "node:child_process";
+import { readFile } from "node:fs/promises";
+
 import sharp from "sharp";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { RENDITIONS } from "@/lib/asset-renditions";
 import { RenditionDecodeError, renderRenditions } from "@/server/asset-rendition-render";
+import { decodeHeic } from "@/server/heic-decode";
+import { VideoToolMissingError } from "@/server/video-frames";
 
 /** A camera-like JPEG: landscape pixels, EXIF says "rotate 90°", with GPS. */
 async function cameraJpeg(width: number, height: number, orientation = 6) {
@@ -112,5 +117,60 @@ describe("renderRenditions", () => {
     expect(thumbMeta.format).toBe("webp");
     expect(thumbMeta.pages).toBe(2);
     expect(result.outputs.thumb).toMatchObject({ width: 300, height: 200 });
+  });
+});
+
+const hasFfmpeg = (() => {
+  try {
+    execFileSync("ffmpeg", ["-version"], { stdio: "ignore" });
+    return true;
+  } catch {
+    return false;
+  }
+})();
+
+// 512 × 384 in twelve tiles, as phones store photos: red and green over blue
+// and yellow, with an EXIF date. Made with libheif's `heif-enc --cut-tiles`.
+const heic = () => readFile("test/fixtures/tiled.heic");
+
+describe("HEIC photos", () => {
+  it.skipIf(!hasFfmpeg)("joins the tiles and keeps the size and date taken", async () => {
+    const result = await renderRenditions(await heic(), "image/heic");
+    expect(result).toMatchObject({ width: 512, height: 384, takenAt: "2026-12-24T18:30:00.000Z" });
+    expect(result.outputs.display).toMatchObject({ width: 512, height: 384 });
+
+    const { data, info } = await sharp(result.outputs.display.body)
+      .removeAlpha()
+      .raw()
+      .toBuffer({ resolveWithObject: true });
+    const strongest = (x: number, y: number) => {
+      const at = (y * info.width + x) * info.channels;
+      const [r, g, b] = [data[at], data[at + 1], data[at + 2]];
+      return r > 180 && g > 150 ? "yellow" : r > g && r > b ? "red" : g > b ? "green" : "blue";
+    };
+    expect([strongest(60, 60), strongest(450, 60), strongest(60, 320), strongest(450, 320)]).toEqual([
+      "red",
+      "green",
+      "blue",
+      "yellow",
+    ]);
+  });
+
+  it.skipIf(!hasFfmpeg)("drops the EXIF, whose orientation would turn the picture twice", async () => {
+    const meta = await sharp(await decodeHeic(await heic())).metadata();
+    expect(meta).toMatchObject({ format: "png", width: 512, height: 384 });
+    expect(meta.exif).toBeUndefined();
+  });
+
+  it("doesn't call a photo broken when ffmpeg is missing", async () => {
+    vi.stubEnv("FFMPEG_PATH", "no-such-ffmpeg");
+    await expect(renderRenditions(await heic(), "image/heic")).rejects.toBeInstanceOf(VideoToolMissingError);
+    vi.unstubAllEnvs();
+  });
+
+  it.skipIf(!hasFfmpeg)("reports a damaged one as undecodable", async () => {
+    await expect(renderRenditions((await heic()).subarray(0, 900), "image/heic")).rejects.toBeInstanceOf(
+      RenditionDecodeError,
+    );
   });
 });

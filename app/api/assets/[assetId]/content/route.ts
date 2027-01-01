@@ -8,6 +8,7 @@ import { db } from "@/db";
 import { assets, type AssetKind } from "@/db/schema";
 import { assetDeliveryHeaders } from "@/lib/asset-delivery";
 import {
+  HEIC_MIME_TYPE,
   isRenditionName,
   renditionKey,
   servableRenditionVersion,
@@ -110,6 +111,14 @@ async function serveOriginal(
   download: boolean,
   cacheControl?: string,
 ) {
+  // Most browsers can't show HEIC: unless it is being saved, the display copy
+  // stands in for it (documents, the gallery, "open original"). If it can't be
+  // rendered, the original is still better than nothing (Safari shows it).
+  if (asset.mimeType === HEIC_MIME_TYPE && !download) {
+    const copy = await serveRendition(asset, "display", headOnly, cacheControl);
+    if (copy.status !== 404) return copy;
+  }
+
   const range = parseRangeHeader(request.headers.get("range"), asset.sizeBytes);
 
   if (range?.status === "invalid") {

@@ -1,6 +1,7 @@
 "use client";
 
 import { dispatchAssetsChanged } from "@/lib/asset-events";
+import type { LibraryFolderNode } from "@/lib/media-rights";
 import { showWorkspaceToast } from "@/lib/workspace-toast";
 
 /**
@@ -9,10 +10,7 @@ import { showWorkspaceToast } from "@/lib/workspace-toast";
  * null on failure) and never throw, so callers stay simple.
  */
 
-export type MediaFolder = {
-  id: string;
-  parentId: string | null;
-  name: string;
+export type MediaFolder = LibraryFolderNode & {
   createdAt?: Date | string;
   updatedAt?: Date | string;
 };
@@ -98,8 +96,14 @@ export async function moveMediaItems(input: {
   }
 }
 
-/** Bins a folder with everything in it, with Undo. Resolves to whether it moved. */
-export async function moveFolderToBin(folder: { id: string; name: string }) {
+/**
+ * Bins a folder with everything in it. Resolves to whether it moved. `undo:
+ * false` for someone else's folder: only its owner can restore.
+ */
+export async function moveFolderToBin(
+  folder: { id: string; name: string },
+  { undo = true }: { undo?: boolean } = {},
+) {
   try {
     const { folder: result } = await send<{ folder: { folders: number; assets: number } }>(
       `/api/assets/folders/${folder.id}`,
@@ -109,7 +113,7 @@ export async function moveFolderToBin(folder: { id: string; name: string }) {
     const inside = result.assets + Math.max(0, result.folders - 1);
     showWorkspaceToast({
       message: `“${folder.name}”${inside > 0 ? ` and ${inside === 1 ? "1 item" : `${inside} items`} inside` : ""} moved to Bin.`,
-      action: { label: "Undo", run: () => void restoreFolder(folder, { quiet: true }) },
+      action: undo ? { label: "Undo", run: () => void restoreFolder(folder, { quiet: true }) } : undefined,
       durationMs: 8000,
     });
     return true;
@@ -157,6 +161,19 @@ export async function deleteFolderForever(folder: { id: string; name: string }) 
   }
 }
 
+/** Leaves a folder someone else shared. Resolves to whether it worked. */
+export async function leaveSharedFolder(folder: { id: string; name: string }) {
+  try {
+    await send(`/api/assets/folders/${folder.id}/people`, { method: "DELETE" });
+    dispatchAssetsChanged();
+    showWorkspaceToast({ message: `You left “${folder.name}”.`, durationMs: 3000 });
+    return true;
+  } catch (error) {
+    fail(error, "Could not leave the folder.");
+    return false;
+  }
+}
+
 /**
  * Bins a mixed selection of files and folders with one toast and one Undo
  * that restores all of it. Resolves to the asset and folder ids that moved.
@@ -164,6 +181,8 @@ export async function deleteFolderForever(folder: { id: string; name: string }) 
 export async function binMediaItems(input: {
   assets: { id: string; displayName: string }[];
   folders: { id: string; name: string }[];
+  /** False when any of it is someone else's: only its owner can restore. */
+  undo?: boolean;
 }): Promise<{ assetIds: string[]; folderIds: string[] }> {
   const movedAssets: string[] = [];
   const movedFolders: string[] = [];
@@ -183,30 +202,29 @@ export async function binMediaItems(input: {
     fail(error, "Could not move everything to the Bin.");
   }
 
+  async function restoreAll() {
+    try {
+      if (movedAssets.length > 0) {
+        await send("/api/assets/bulk", {
+          method: "POST",
+          body: JSON.stringify({ action: "restore", assetIds: movedAssets }),
+        });
+      }
+      for (const id of movedFolders) {
+        await send(`/api/assets/folders/${id}/restore`, { method: "POST" });
+      }
+    } catch (error) {
+      fail(error, "Could not undo.");
+    }
+    dispatchAssetsChanged();
+  }
+
   dispatchAssetsChanged();
   const count = movedAssets.length + movedFolders.length;
   if (count > 0) {
     showWorkspaceToast({
       message: `${count === 1 ? "1 item" : `${count} items`} moved to Bin.`,
-      action: {
-        label: "Undo",
-        run: async () => {
-          try {
-            if (movedAssets.length > 0) {
-              await send("/api/assets/bulk", {
-                method: "POST",
-                body: JSON.stringify({ action: "restore", assetIds: movedAssets }),
-              });
-            }
-            for (const id of movedFolders) {
-              await send(`/api/assets/folders/${id}/restore`, { method: "POST" });
-            }
-          } catch (error) {
-            fail(error, "Could not undo.");
-          }
-          dispatchAssetsChanged();
-        },
-      },
+      action: input.undo === false ? undefined : { label: "Undo", run: restoreAll },
       durationMs: 8000,
     });
   }

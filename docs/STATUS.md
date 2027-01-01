@@ -2,7 +2,7 @@
 
 A snapshot of where the project is. Overwrite lines as they change; never
 append history here (history is `git log`). Keep it under 120 lines.
-Last updated: 2026-12-17.
+Last updated: 2027-01-01.
 
 ## What exists
 
@@ -40,6 +40,7 @@ first lines say so).
 | Dictionary | `20_DICTIONARY_EXTENSION_PLAN.md` | Implemented; a verification pass is partly done |
 | Definition authoring and previews | `21_DEFINITION_AUTHORING_AND_PREVIEWS_PLAN.md` | Proposed, not started |
 | Media library, folders, Bin, share links | `26_MEDIA_LIBRARY_AND_FOLDERS_PLAN.md` | All slices deployed. Left: Playwright media specs |
+| Shared media folders, HEIC photos | `39_SHARED_MEDIA_FOLDERS_PLAN.md` | Built 2027-01-01: viewers and editors, invitation links, a "Shared with me" tree. Not deployed yet |
 | Settings and extension browser | `13_SETTINGS_AND_EXTENSION_BROWSER_PLAN.md` | Built. Redesigned and checked in a signed-in browser, shipped 2026-12-16 |
 | Metadata, tags, search | `14_METADATA_TAGS_SEARCH_PLAN.md` | Built. Left: click through folder default tags in a running app |
 | Live block architecture | `35_LIVE_BLOCK_ARCHITECTURE_PLAN.md` | Proposed 2026-12-11: Live builds Read's block structure with CodeMirror block wrappers, and a five-line CodeMirror patch makes margins measure correctly (spike: clicks exact with it, up to 4 lines low without). Steps 1 (the patch, click spec) and 2 (wrappers for headings, paragraphs, quotes; one stylesheet) deployed 2026-12-12 (`09412bb`); that build misplaced every click in documents with frontmatter, fixed 2026-12-13 (guard in the patch, spec case). Step 3 (lists as nested blocks with Read's markers, blank lines closed up) deployed 2026-12-13 (`64f0f1f`); it also fixed production doubling the first letter of a new paragraph typed on a phone keyboard. Follow-up fixes deployed 2026-12-14: close at most one blank line per run, keep leading/extra blank lines open, guard hidden frontmatter from cursor/delete, fix checkbox caret/space swallowing, and make Read-mode checkboxes non-clickable. Next: step 4, inline marks |

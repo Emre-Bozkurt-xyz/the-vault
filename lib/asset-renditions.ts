@@ -35,8 +35,14 @@ export const RENDITION_NAMES = Object.keys(RENDITIONS) as RenditionName[];
 /** Refuse to decode anything larger (decompression bombs); ~120 megapixels. */
 export const RENDITION_MAX_INPUT_PIXELS = 120_000_000;
 
+/**
+ * iPhone photos. Most browsers can't show them, so their display copy stands
+ * in for the original everywhere but a download.
+ */
+export const HEIC_MIME_TYPE = "image/heic";
+
 /** MIME types the generator can decode. */
-const RENDERABLE_MIME_TYPES = new Set(["image/png", "image/jpeg", "image/webp", "image/gif"]);
+const RENDERABLE_MIME_TYPES = new Set(["image/png", "image/jpeg", "image/webp", "image/gif", HEIC_MIME_TYPE]);
 
 export function isRenditionName(value: unknown): value is RenditionName {
   return typeof value === "string" && Object.hasOwn(RENDITIONS, value);

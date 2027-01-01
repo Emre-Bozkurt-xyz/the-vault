@@ -18,8 +18,8 @@ import {
   checkFolderMove,
   descendantFolderIds,
   normalizeFolderName,
-  type FolderNode,
 } from "@/lib/asset-folders";
+import { canAddTo, moveDestinations, type LibraryFolderNode } from "@/lib/media-rights";
 
 /** New folder / rename: validates locally, shows the server's refusal inline. */
 export function FolderNameDialog({
@@ -143,7 +143,8 @@ export type MoveSelection = {
 };
 
 /**
- * "Move to…": the folder tree with the library root on top. Destinations the
+ * "Move to…": the folder tree with the library root on top, or, for something
+ * in a folder someone shared, that folder's tree alone. Destinations the
  * server would refuse (into itself or below, too deep, a name clash) are
  * disabled with the reason, using the same rules the server runs.
  */
@@ -156,7 +157,7 @@ export function MoveToFolderDialog({
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  folders: FolderNode[];
+  folders: LibraryFolderNode[];
   selection: MoveSelection;
   onMove: (targetFolderId: string | null, targetName: string) => Promise<void>;
 }) {
@@ -178,12 +179,12 @@ export function MoveToFolderDialog({
 }
 
 function MoveToFolderForm({
-  folders,
+  folders: everyFolder,
   selection,
   onCancel,
   onMove,
 }: {
-  folders: FolderNode[];
+  folders: LibraryFolderNode[];
   selection: MoveSelection;
   onCancel: () => void;
   onMove: (targetFolderId: string | null, targetName: string) => Promise<void>;
@@ -191,16 +192,17 @@ function MoveToFolderForm({
   // Start where the first item lives, with its ancestors expanded.
   const startId =
     selection.assets[0]?.folderId ??
-    folders.find((folder) => folder.id === selection.folderIds[0])?.parentId ??
+    everyFolder.find((folder) => folder.id === selection.folderIds[0])?.parentId ??
     null;
+  const { folders, includesRoot } = useMemo(() => moveDestinations(everyFolder, startId), [everyFolder, startId]);
   const [target, setTarget] = useState<string | null>(startId);
   const groups = useMemo<FolderPickerGroup[]>(() => [{ id: "assets", folders }], [folders]);
   const [moving, setMoving] = useState(false);
   const count = selection.assets.length + selection.folderIds.length;
 
-  // Folders being moved (and what's inside them) can't be destinations.
+  // Folders being moved (and what's inside them) can't be destinations, nor can view-only ones.
   const blocked = useMemo(() => {
-    const ids = new Set<string>();
+    const ids = new Set(folders.filter((folder) => !canAddTo(folder)).map((folder) => folder.id));
     for (const id of selection.folderIds) {
       ids.add(id);
       for (const descendant of descendantFolderIds(folders, id)) ids.add(descendant);
@@ -250,7 +252,7 @@ function MoveToFolderForm({
         groups={groups}
         value={target}
         onChange={setTarget}
-        rootOption={{ label: "All files", icon: Library }}
+        rootOption={includesRoot ? { label: "All files", icon: Library } : undefined}
         disabledIds={blocked}
         className="overflow-hidden rounded-md border border-border/70"
       />

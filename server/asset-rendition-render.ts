@@ -4,10 +4,13 @@ import sharp from "sharp";
 
 import { readExifDateTaken } from "@/lib/exif-date";
 import {
+  HEIC_MIME_TYPE,
   RENDITIONS,
   RENDITION_MAX_INPUT_PIXELS,
   type RenditionName,
 } from "@/lib/asset-renditions";
+import { decodeHeic } from "@/server/heic-decode";
+import { VideoTimeoutError, VideoToolMissingError } from "@/server/video-frames";
 
 // One process serves many requests: don't keep decoded images in libvips'
 // cache, and leave cores for everything else on a small home server.
@@ -43,7 +46,8 @@ export type RenderedRenditions = {
  * the thumbnail from the display copy, so a 24-megapixel camera JPEG is
  * decoded once. Output is WebP with all metadata dropped (EXIF, GPS, camera
  * serials), already rotated to its EXIF orientation. Animated GIF/WebP stay
- * animated.
+ * animated. HEIC is decoded by ffmpeg first; where that is missing or timed
+ * out, this rejects with its error, so nothing is recorded as broken.
  */
 export async function renderRenditions(
   bytes: Buffer | Uint8Array,
@@ -75,11 +79,14 @@ export async function renderRenditions(
     }
 
     // EXIF orientations 5-8 are rotated a quarter turn: width and height swap.
-    const quarterTurn = !animated && (metadata.orientation ?? 1) >= 5;
+    // HEIC reports its upright size, and comes out of the decoder upright.
+    const heic = mimeType === HEIC_MIME_TYPE;
+    const quarterTurn = !animated && !heic && (metadata.orientation ?? 1) >= 5;
     const width = quarterTurn ? frameHeight : metadata.width;
     const height = quarterTurn ? metadata.width : frameHeight;
 
-    const display = await renderOne(bytes, inputOptions, "display", !animated);
+    const source = heic ? await decodeHeic(bytes) : bytes;
+    const display = await renderOne(source, inputOptions, "display", !animated && !heic);
     const thumb = await renderOne(display.body, { ...inputOptions, limitInputPixels: false }, "thumb", false);
 
     return {
@@ -91,6 +98,7 @@ export async function renderRenditions(
     };
   } catch (error) {
     if (error instanceof RenditionDecodeError) throw error;
+    if (error instanceof VideoToolMissingError || error instanceof VideoTimeoutError) throw error;
     throw new RenditionDecodeError(
       error instanceof Error ? error.message : "Could not decode image.",
       { cause: error },

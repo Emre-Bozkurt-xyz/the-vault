@@ -14,6 +14,7 @@ import {
   FolderUp,
   Info,
   Link2,
+  LogOut,
   Maximize2,
   PenLine,
   Share2,
@@ -37,6 +38,7 @@ import {
   DropdownMenuSubContent,
   DropdownMenuSubTrigger,
 } from "@/components/ui/dropdown-menu";
+import { isSharedRoot, type ItemRights } from "@/lib/media-rights";
 import { MEDIA_SORTS, MEDIA_VIEWS, type ContextTarget, type MediaSort, type MediaView } from "@/lib/media-library";
 
 /**
@@ -69,7 +71,19 @@ export type LibraryMenuActions = {
   select: (item: { kind: "asset" | "folder"; id: string }) => void;
   /** Enter selection mode with nothing selected yet: taps then pick items. */
   startSelecting: () => void;
+  /** Leave a folder someone shared with the viewer. */
+  leave: (folder: MediaFolder) => void;
+  /** What the viewer may do with an item; menus hide the rest (docs/39). */
+  assetRights: (asset: AssetLibraryItem) => ItemRights;
+  folderRights: (folder: MediaFolder) => ItemRights;
+  /** Whether every one of these can be moved and binned. */
+  canEditAll: (items: { assetIds: string[]; folderIds: string[] }) => boolean;
 };
+
+/** Whether the folder on screen has any actions, so an empty "⋯" isn't shown. */
+export function hasFolderActions(folder: MediaFolder, { edit, own }: ItemRights) {
+  return edit || own || isSharedRoot(folder);
+}
 
 export const VIEW_LABELS: Record<MediaView, string> = {
   masonry: "Masonry",
@@ -120,6 +134,7 @@ export function AssetMenuItems({
   inSelection?: boolean;
 }) {
   const one = { assetIds: [asset.id], folderIds: [] };
+  const rights = actions.assetRights(asset);
   return (
     <>
       <DropdownMenuGroup>
@@ -131,27 +146,35 @@ export function AssetMenuItems({
             <CircleCheck /> Select
           </DropdownMenuItem>
         )}
-        <DropdownMenuItem onClick={() => actions.share({ kind: "asset", id: asset.id, name: asset.displayName })}>
-          <Share2 /> Share…
-        </DropdownMenuItem>
+        {rights.own ? (
+          <DropdownMenuItem onClick={() => actions.share({ kind: "asset", id: asset.id, name: asset.displayName })}>
+            <Share2 /> Share…
+          </DropdownMenuItem>
+        ) : null}
         <DropdownMenuItem onClick={() => actions.download(asset)}>
           <Download /> Download <DropdownMenuShortcut>D</DropdownMenuShortcut>
         </DropdownMenuItem>
-        <DropdownMenuItem onClick={() => actions.copyEmbed(asset)}>
-          <Code2 /> Copy embed
-        </DropdownMenuItem>
+        {rights.own ? (
+          <DropdownMenuItem onClick={() => actions.copyEmbed(asset)}>
+            <Code2 /> Copy embed
+          </DropdownMenuItem>
+        ) : null}
         <DropdownMenuItem onClick={() => actions.copyLink(asset)}>
           <Link2 /> Copy link
         </DropdownMenuItem>
       </DropdownMenuGroup>
-      <DropdownMenuSeparator />
+      {rights.edit || actions.showInFolder || !inPanel ? <DropdownMenuSeparator /> : null}
       <DropdownMenuGroup>
-        <DropdownMenuItem onClick={() => actions.renameAsset(asset)}>
-          <PenLine /> Rename <DropdownMenuShortcut>F2</DropdownMenuShortcut>
-        </DropdownMenuItem>
-        <DropdownMenuItem onClick={() => actions.move(one)}>
-          <FolderInput /> Move to…
-        </DropdownMenuItem>
+        {rights.edit ? (
+          <>
+            <DropdownMenuItem onClick={() => actions.renameAsset(asset)}>
+              <PenLine /> Rename <DropdownMenuShortcut>F2</DropdownMenuShortcut>
+            </DropdownMenuItem>
+            <DropdownMenuItem onClick={() => actions.move(one)}>
+              <FolderInput /> Move to…
+            </DropdownMenuItem>
+          </>
+        ) : null}
         {actions.showInFolder ? (
           <DropdownMenuItem onClick={() => actions.showInFolder?.(asset)}>
             <FolderOpen /> Show in folder
@@ -163,12 +186,16 @@ export function AssetMenuItems({
           </DropdownMenuItem>
         )}
       </DropdownMenuGroup>
-      <DropdownMenuSeparator />
-      <DropdownMenuGroup>
-        <DropdownMenuItem variant="destructive" onClick={() => actions.bin(one)}>
-          <Trash2 /> Move to Bin <DropdownMenuShortcut>Del</DropdownMenuShortcut>
-        </DropdownMenuItem>
-      </DropdownMenuGroup>
+      {rights.edit ? (
+        <>
+          <DropdownMenuSeparator />
+          <DropdownMenuGroup>
+            <DropdownMenuItem variant="destructive" onClick={() => actions.bin(one)}>
+              <Trash2 /> Move to Bin <DropdownMenuShortcut>Del</DropdownMenuShortcut>
+            </DropdownMenuItem>
+          </DropdownMenuGroup>
+        </>
+      ) : null}
       {inSelection ? <SelectionControls actions={actions} /> : null}
     </>
   );
@@ -190,6 +217,11 @@ export function FolderMenuItems({
   inSelection?: boolean;
 }) {
   const one = { assetIds: [], folderIds: [folder.id] };
+  const rights = actions.folderRights(folder);
+  const leavable = isSharedRoot(folder);
+  // Groups can be empty for someone else's folder: separators go between shown ones.
+  const opens = !current || rights.own;
+  const organizes = rights.edit || !(inPanel || current);
   return (
     <>
       <DropdownMenuGroup>
@@ -203,29 +235,42 @@ export function FolderMenuItems({
             <CircleCheck /> Select
           </DropdownMenuItem>
         )}
-        <DropdownMenuItem onClick={() => actions.share({ kind: "folder", id: folder.id, name: folder.name })}>
-          <Share2 /> Share…
-        </DropdownMenuItem>
+        {rights.own ? (
+          <DropdownMenuItem onClick={() => actions.share({ kind: "folder", id: folder.id, name: folder.name })}>
+            <Share2 /> Share…
+          </DropdownMenuItem>
+        ) : null}
       </DropdownMenuGroup>
-      <DropdownMenuSeparator />
+      {opens && organizes ? <DropdownMenuSeparator /> : null}
       <DropdownMenuGroup>
-        <DropdownMenuItem onClick={() => actions.renameFolder(folder)}>
-          <PenLine /> Rename {current ? null : <DropdownMenuShortcut>F2</DropdownMenuShortcut>}
-        </DropdownMenuItem>
-        <DropdownMenuItem onClick={() => actions.move(one)}>
-          <FolderInput /> Move to…
-        </DropdownMenuItem>
+        {rights.edit ? (
+          <>
+            <DropdownMenuItem onClick={() => actions.renameFolder(folder)}>
+              <PenLine /> Rename {current ? null : <DropdownMenuShortcut>F2</DropdownMenuShortcut>}
+            </DropdownMenuItem>
+            <DropdownMenuItem onClick={() => actions.move(one)}>
+              <FolderInput /> Move to…
+            </DropdownMenuItem>
+          </>
+        ) : null}
         {inPanel || current ? null : (
           <DropdownMenuItem onClick={actions.showDetails}>
             <Info /> Details <DropdownMenuShortcut>I</DropdownMenuShortcut>
           </DropdownMenuItem>
         )}
       </DropdownMenuGroup>
-      <DropdownMenuSeparator />
+      {(opens || organizes) && (rights.edit || leavable) ? <DropdownMenuSeparator /> : null}
       <DropdownMenuGroup>
-        <DropdownMenuItem variant="destructive" onClick={() => actions.bin(one)}>
-          <Trash2 /> Move to Bin {current ? null : <DropdownMenuShortcut>Del</DropdownMenuShortcut>}
-        </DropdownMenuItem>
+        {rights.edit ? (
+          <DropdownMenuItem variant="destructive" onClick={() => actions.bin(one)}>
+            <Trash2 /> Move to Bin {current ? null : <DropdownMenuShortcut>Del</DropdownMenuShortcut>}
+          </DropdownMenuItem>
+        ) : null}
+        {leavable ? (
+          <DropdownMenuItem variant="destructive" onClick={() => actions.leave(folder)}>
+            <LogOut /> Leave folder…
+          </DropdownMenuItem>
+        ) : null}
       </DropdownMenuGroup>
       {inSelection ? <SelectionControls actions={actions} /> : null}
     </>
@@ -242,6 +287,7 @@ export function SelectionMenuItems({
   actions: LibraryMenuActions;
 }) {
   const count = assetIds.length + folderIds.length;
+  const editable = actions.canEditAll({ assetIds, folderIds });
   return (
     <>
       <DropdownMenuGroup>
@@ -252,9 +298,11 @@ export function SelectionMenuItems({
             <DropdownMenuShortcut>D</DropdownMenuShortcut>
           </DropdownMenuItem>
         ) : null}
-        <DropdownMenuItem onClick={() => actions.move({ assetIds, folderIds })}>
-          <FolderInput /> Move to…
-        </DropdownMenuItem>
+        {editable ? (
+          <DropdownMenuItem onClick={() => actions.move({ assetIds, folderIds })}>
+            <FolderInput /> Move to…
+          </DropdownMenuItem>
+        ) : null}
         <DropdownMenuItem onClick={actions.showDetails}>
           <Info /> Details <DropdownMenuShortcut>I</DropdownMenuShortcut>
         </DropdownMenuItem>
@@ -264,9 +312,11 @@ export function SelectionMenuItems({
       </DropdownMenuGroup>
       <DropdownMenuSeparator />
       <DropdownMenuGroup>
-        <DropdownMenuItem variant="destructive" onClick={() => actions.bin({ assetIds, folderIds })}>
-          <Trash2 /> Move {count} to Bin <DropdownMenuShortcut>Del</DropdownMenuShortcut>
-        </DropdownMenuItem>
+        {editable ? (
+          <DropdownMenuItem variant="destructive" onClick={() => actions.bin({ assetIds, folderIds })}>
+            <Trash2 /> Move {count} to Bin <DropdownMenuShortcut>Del</DropdownMenuShortcut>
+          </DropdownMenuItem>
+        ) : null}
         <DropdownMenuItem onClick={actions.clearSelection}>
           <X /> Clear selection <DropdownMenuShortcut>Esc</DropdownMenuShortcut>
         </DropdownMenuItem>
@@ -285,7 +335,7 @@ export function PlaceMenuItems({
   onRestoreMissing,
 }: {
   actions: LibraryMenuActions;
-  /** False where nothing can be created (the Shared place, a missing folder). */
+  /** False where nothing can be created (the Shared place, a missing or view-only folder). */
   canAdd: boolean;
   view: MediaView;
   onViewChange: (view: MediaView) => void;

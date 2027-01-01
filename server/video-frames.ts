@@ -50,6 +50,14 @@ export class VideoDecodeError extends Error {
   }
 }
 
+/** It took too long, on a busy machine as likely as on a bad file: not final for a photo. */
+export class VideoTimeoutError extends VideoDecodeError {
+  constructor(tool: string) {
+    super(`${tool} timed out.`);
+    this.name = "VideoTimeoutError";
+  }
+}
+
 export function canReadVideoType(mimeType: string) {
   return Object.hasOwn(DEMUXERS, mimeType);
 }
@@ -60,7 +68,8 @@ function demuxerFor(mimeType: string) {
   return demuxer;
 }
 
-function run(command: string, args: string[], maxBytes: number) {
+/** Runs ffmpeg or ffprobe and resolves to what it printed. */
+export function runMediaTool(command: string, args: string[], maxBytes: number) {
   return new Promise<Buffer>((resolve, reject) => {
     const child = spawn(command, args, { stdio: ["ignore", "pipe", "pipe"], windowsHide: true });
     const chunks: Buffer[] = [];
@@ -79,7 +88,7 @@ function run(command: string, args: string[], maxBytes: number) {
       }
     };
     const timer = setTimeout(
-      () => finish(new VideoDecodeError(`${command} timed out.`)),
+      () => finish(new VideoTimeoutError(command)),
       RUN_TIMEOUT_MS,
     );
 
@@ -108,7 +117,7 @@ export type VideoProbe = { durationMs: number | null; width: number | null; heig
 
 /** Duration and display size (rotation applied) of a stored video. */
 export async function probeVideo(url: string, mimeType: string): Promise<VideoProbe> {
-  const output = await run(
+  const output = await runMediaTool(
     process.env.FFPROBE_PATH || "ffprobe",
     [
       "-v", "error",
@@ -160,7 +169,7 @@ export function parseProbe(json: string): VideoProbe {
  * little of a long file), upright and at most {@link MAX_FRAME_EDGE} wide.
  */
 export async function extractVideoFrame(url: string, mimeType: string, atSeconds: number) {
-  const frame = await run(
+  const frame = await runMediaTool(
     process.env.FFMPEG_PATH || "ffmpeg",
     [
       "-v", "error",

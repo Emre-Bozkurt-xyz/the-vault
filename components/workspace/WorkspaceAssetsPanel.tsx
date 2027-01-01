@@ -3,11 +3,12 @@
 import { useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
-import { ChevronRight, Folder, FolderOpen, ImageIcon, Images, Link2, Trash2, Upload } from "lucide-react";
+import { ChevronRight, Folder, FolderOpen, ImageIcon, Images, Trash2, Upload, Users } from "lucide-react";
 
 import { UploadProgressList } from "@/components/assets/UploadProgressList";
 import { useAssetsSummary } from "@/components/assets/asset-queries";
 import { useAssetUploads } from "@/components/assets/useAssetUploads";
+import { useUploadAccept } from "@/components/assets/useUploadAccept";
 import {
   SidePanel,
   SidePanelAction,
@@ -22,17 +23,17 @@ import { usePanelVisible } from "@/components/workspace/panel-visibility";
 import { dispatchAssetsChanged } from "@/lib/asset-events";
 import { formatBytes } from "@/lib/format";
 import { childFolders, folderPath, type FolderNode } from "@/lib/asset-folders";
+import { canAddTo } from "@/lib/media-rights";
 import { cn } from "@/lib/utils";
 
-const UPLOAD_ACCEPT =
-  "image/png,image/jpeg,image/webp,image/gif,application/pdf,video/mp4,video/quicktime,video/webm,video/x-m4v,.mp4,.mov,.m4v,.webm";
 // `view` and `folder` are places; type filters are not, so "All files" stays
 // highlighted while one is applied.
 const PLACE_KEYS = ["view", "folder"];
 
 /**
  * Assets mode of the left panel: where you are in the library, and nothing
- * else. Places (All files, Shared, Bin), the folder tree, and storage; type
+ * else. Places (All files, Shared, Bin), the folder trees (the user's own, and
+ * folders other people share with them), and storage; type
  * filters live in the library's toolbar. Uploading works from any page.
  * Data comes from `GET /api/assets?view=summary` on the live query cache
  * (`useAssetsSummary`): it refreshes whenever the user's assets change, in
@@ -51,14 +52,19 @@ export function WorkspaceAssetsPanel() {
   });
 
   const storage = data?.storage;
+  const uploadAccept = useUploadAccept(storage?.unrestrictedUploadsAllowed ?? false);
   const folders = useMemo(() => data?.folders ?? [], [data?.folders]);
+  const sharedFolders = useMemo(() => data?.sharedFolders ?? [], [data?.sharedFolders]);
   const pathname = usePathname();
   const searchParams = useSearchParams();
-  // Uploading from the panel while a folder is open puts files in that folder.
-  const openFolderId =
+  const openFolder =
     pathname === "/assets"
-      ? (folders.find((folder) => folder.id === searchParams.get("folder"))?.id ?? null)
+      ? ([...folders, ...sharedFolders].find((folder) => folder.id === searchParams.get("folder")) ?? null)
       : null;
+  const openFolderId = openFolder?.id ?? null;
+  // Uploading from the panel while a folder is open puts files in that folder,
+  // unless it is someone else's and view-only.
+  const uploadFolderId = canAddTo(openFolder) ? openFolderId : null;
 
   return (
     <SidePanel>
@@ -69,7 +75,7 @@ export function WorkspaceAssetsPanel() {
         actions={
           <SidePanelAction
             icon={Upload}
-            label={openFolderId ? "Upload to this folder" : "Upload"}
+            label={uploadFolderId ? "Upload to this folder" : "Upload"}
             onClick={() => fileInputRef.current?.click()}
           />
         }
@@ -78,12 +84,12 @@ export function WorkspaceAssetsPanel() {
         ref={fileInputRef}
         type="file"
         multiple
-        accept={storage?.unrestrictedUploadsAllowed ? undefined : UPLOAD_ACCEPT}
+        accept={uploadAccept}
         className="sr-only"
         onChange={(event) => {
           const files = event.target.files ? Array.from(event.target.files) : [];
           event.target.value = "";
-          if (files.length > 0) uploads.enqueue(files, undefined, { folderId: openFolderId });
+          if (files.length > 0) uploads.enqueue(files, undefined, { folderId: uploadFolderId });
         }}
       />
 
@@ -107,7 +113,7 @@ export function WorkspaceAssetsPanel() {
           />
           <SidePanelNavItem
             href="/assets?view=shared"
-            icon={Link2}
+            icon={Users}
             label="Shared"
             trailing={data && data.sharedCount ? data.sharedCount : null}
             active={isActive("/assets?view=shared")}
@@ -130,6 +136,12 @@ export function WorkspaceAssetsPanel() {
             <FolderTreeNav folders={folders} activeId={openFolderId} />
           )}
         </SidePanelSection>
+
+        {sharedFolders.length > 0 ? (
+          <SidePanelSection title="Shared with me">
+            <FolderTreeNav folders={sharedFolders} activeId={openFolderId} />
+          </SidePanelSection>
+        ) : null}
       </SidePanelBody>
 
       {storage ? <StorageMeter used={storage.usedBytes} quota={storage.quotaBytes} /> : null}

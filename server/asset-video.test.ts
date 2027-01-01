@@ -106,3 +106,16 @@ describe("assetTypeLabel", () => {
     expect(assetTypeLabel({ kind: "video", mimeType: "video/x-m4v", displayName: "a.m4v" })).toBe("M4V video");
   });
 });
+
+describe("classifyAssetBytes for HEIC photos", () => {
+  it.each([
+    ["heic", "image/heic"],
+    ["heic", "image/heif"],
+    ["mif1", "image/heic"],
+    ["mif1", ""],
+  ])("takes brand %s declared as %s for one image type", async (brand, declaredMimeType) => {
+    await expect(
+      classifyAssetBytes({ head: ftyp(brand), sizeBytes: 10, filename: "IMG_1.HEIC", declaredMimeType }),
+    ).resolves.toMatchObject({ kind: "image", mimeType: "image/heic" });
+  });
+});

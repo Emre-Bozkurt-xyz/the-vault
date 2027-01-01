@@ -3,7 +3,7 @@ import "server-only";
 import { and, asc, eq, gt, inArray, isNull, or, sql } from "drizzle-orm";
 
 import { db } from "@/db";
-import { assetFolders, assetShareLinks, assets, users } from "@/db/schema";
+import { assetFolderPermissions, assetFolders, assetShareLinks, assets, users } from "@/db/schema";
 import { decodeShareToken, encodeShareToken, shareTokenSecret } from "@/lib/share-token";
 import { AssetError, buildAssetRenditionUrls } from "@/server/assets";
 import { publishAssetsChanged } from "@/server/asset-live";
@@ -206,9 +206,17 @@ export async function resetShareLink(userId: string, linkId: string) {
   return present(fresh);
 }
 
-/** Ids of the user's folders and assets that have a working link (for badges). */
+/**
+ * Ids of the user's folders and assets that have a working link, and of the
+ * folders shared with people (for badges and the Shared place).
+ */
 export async function listSharedTargetsForUser(userId: string) {
-  const rows = await db
+  const people = db
+    .selectDistinct({ folderId: assetFolderPermissions.folderId })
+    .from(assetFolderPermissions)
+    .innerJoin(assetFolders, eq(assetFolders.id, assetFolderPermissions.folderId))
+    .where(and(eq(assetFolders.ownerId, userId), eq(assetFolders.status, "active")));
+  const links = db
     .select({ folderId: assetShareLinks.folderId, assetId: assetShareLinks.assetId })
     .from(assetShareLinks)
     .where(
@@ -218,7 +226,9 @@ export async function listSharedTargetsForUser(userId: string) {
         or(isNull(assetShareLinks.expiresAt), gt(assetShareLinks.expiresAt, new Date())),
       ),
     );
+  const [rows, withPeople] = await Promise.all([links, people]);
   return {
+    peopleFolderIds: withPeople.map((row) => row.folderId),
     folderIds: rows.flatMap((row) => (row.folderId ? [row.folderId] : [])),
     assetIds: rows.flatMap((row) => (row.assetId ? [row.assetId] : [])),
   };
@@ -226,8 +236,9 @@ export async function listSharedTargetsForUser(userId: string) {
 
 /**
  * How many live items the library's Shared place lists: folders and files
- * with a working link, plus files listed in the public gallery (each counted
- * once). Binned items are left out; their links are paused.
+ * with a working link, folders shared with people or by them with the user,
+ * plus files listed in the public gallery (each counted once). Binned items are
+ * left out; their links are paused.
  */
 export async function countSharedForUser(userId: string) {
   const now = new Date();
@@ -255,9 +266,17 @@ export async function countSharedForUser(userId: string) {
       .from(assetFolders)
       .where(
         and(
-          eq(assetFolders.ownerId, userId),
           eq(assetFolders.status, "active"),
-          sql`exists (select 1 from ${assetShareLinks} where ${assetShareLinks.folderId} = ${assetFolders.id} and ${working})`,
+          or(
+            and(
+              eq(assetFolders.ownerId, userId),
+              or(
+                sql`exists (select 1 from ${assetShareLinks} where ${assetShareLinks.folderId} = ${assetFolders.id} and ${working})`,
+                sql`exists (select 1 from ${assetFolderPermissions} where ${assetFolderPermissions.folderId} = ${assetFolders.id})`,
+              ),
+            ),
+            sql`exists (select 1 from ${assetFolderPermissions} where ${assetFolderPermissions.folderId} = ${assetFolders.id} and ${assetFolderPermissions.userId} = ${userId})`,
+          ),
         ),
       ),
   ]);

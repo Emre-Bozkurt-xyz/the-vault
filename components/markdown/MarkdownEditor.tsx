@@ -7365,6 +7365,8 @@ function firstSupportedAssetFile(files?: FileList | null) {
         "image/jpeg",
         "image/webp",
         "image/gif",
+        "image/heic",
+        "image/heif",
         "application/pdf",
       ].includes(file.type),
     ) ?? null

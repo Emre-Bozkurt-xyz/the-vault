@@ -13,6 +13,7 @@ import {
   normalizeFolderName,
   parseMoveRequest,
   planFolderUpload,
+  sharedFolderRoles,
   subtreeHeight,
   uniqueFolderName,
   type FolderNode,
@@ -191,5 +192,39 @@ describe("parseMoveRequest", () => {
     ]) {
       expect(parseMoveRequest(bad)).toBeNull();
     }
+  });
+});
+
+describe("sharedFolderRoles", () => {
+  it("covers the granted folder and everything below it, and nothing else", () => {
+    const roles = sharedFolderRoles(tree, [{ folderId: "lisbon", role: "viewer" }]);
+    expect(Object.fromEntries(roles)).toEqual({ lisbon: "viewer", day1: "viewer" });
+  });
+
+  it("keeps the strongest role, whichever level it is granted on", () => {
+    const below = sharedFolderRoles(tree, [
+      { folderId: "events", role: "viewer" },
+      { folderId: "lisbon", role: "editor" },
+    ]);
+    expect(Object.fromEntries(below)).toEqual({
+      events: "viewer",
+      porto: "viewer",
+      lisbon: "editor",
+      day1: "editor",
+    });
+    const above = sharedFolderRoles(tree, [
+      { folderId: "day1", role: "viewer" },
+      { folderId: "events", role: "editor" },
+    ]);
+    expect(above.get("day1")).toBe("editor");
+  });
+
+  it("ignores grants on folders that are not there, and survives a loop", () => {
+    expect(sharedFolderRoles(tree, [{ folderId: "gone", role: "editor" }]).size).toBe(0);
+    const loop = [
+      { id: "a", parentId: "b" },
+      { id: "b", parentId: "a" },
+    ];
+    expect(sharedFolderRoles(loop, [{ folderId: "a", role: "viewer" }]).size).toBe(2);
   });
 });

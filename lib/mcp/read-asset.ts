@@ -1,9 +1,10 @@
-import { supportsRenditions } from "@/lib/asset-renditions";
+import { HEIC_MIME_TYPE, supportsRenditions } from "@/lib/asset-renditions";
 import { renderImageForAgent, type AgentImage } from "@/lib/mcp/asset-image";
 import { failure, image, json, type ToolResult } from "@/lib/mcp/tool-result";
 import { getAssetObject } from "@/lib/storage/r2";
 import { getReadableAssetThroughAnyDocument } from "@/server/assets";
 import { isUserActiveById } from "@/server/authz";
+import { decodeHeic } from "@/server/heic-decode";
 
 /**
  * Behind the MCP `read_asset` tool. Who may see what is decided entirely by
@@ -83,7 +84,7 @@ export async function readAssetForAgent(input: {
   // arbitrary upload.
   if (!supportsRenditions(asset)) {
     return withoutImage(
-      "Only images can be returned for now (PNG, JPEG, WebP, GIF), so this is the metadata only.",
+      "Only images can be returned for now (PNG, JPEG, WebP, GIF, HEIC), so this is the metadata only.",
     );
   }
 
@@ -106,7 +107,8 @@ export async function readAssetForAgent(input: {
 
   let rendered: AgentImage;
   try {
-    rendered = await renderImageForAgent(bytes, { maxDimension: input.maxDimension });
+    const picture = asset.mimeType === HEIC_MIME_TYPE ? await decodeHeic(bytes) : bytes;
+    rendered = await renderImageForAgent(picture, { maxDimension: input.maxDimension });
   } catch (error) {
     console.warn("[mcp] read_asset could not render", { assetId, error });
     return withoutImage("This image could not be decoded, so this is the metadata only.");

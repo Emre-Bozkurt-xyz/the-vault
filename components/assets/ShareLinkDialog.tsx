@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { Copy, Globe2, Link2, Loader2, RefreshCw } from "lucide-react";
 
+import { FolderPeopleSection } from "@/components/assets/FolderPeopleSection";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -43,8 +44,10 @@ const EXPIRY_OPTIONS: [string, string][] = [
 ];
 
 /**
- * "Share…" for a media folder or file: anyone with the link can view it on a
- * stripped-down page, no account needed. On/off, copy, allow downloads,
+ * "Share…" for a media folder or file. A folder can be shared with people, who
+ * see it in their own library and, as editors, add to it (docs/39). Either can
+ * have a view link: anyone with it can view on a stripped-down page, no account
+ * needed. On/off, copy, allow downloads,
  * expiry, and "new link" (the old one stops working). Settings save as they
  * change; the URL stays the same unless reset.
  */
@@ -57,7 +60,7 @@ export function ShareLinkDialog({
 }) {
   return (
     <Dialog open={target !== null} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-lg">
+      <DialogContent className="max-h-[92dvh] overflow-y-auto sm:max-w-lg">
         {target ? <ShareLinkForm key={`${target.kind}:${target.id}`} target={target} /> : null}
       </DialogContent>
     </Dialog>
@@ -121,7 +124,7 @@ function ShareLinkForm({ target }: { target: ShareTarget }) {
 
   async function turnOn() {
     const created = await save({ allowDownload: true, expiresInDays: null });
-    if (created) await copy(`${window.location.origin}${created.path}`);
+    if (created) await copy(`${window.location.origin}${created.path}`, true);
   }
 
   async function turnOff() {
@@ -137,31 +140,44 @@ function ShareLinkForm({ target }: { target: ShareTarget }) {
     const payload = await call(`/api/assets/share-links/${link.id}/reset`, { method: "POST" });
     if (payload?.link) {
       setLink(payload.link);
-      await copy(`${window.location.origin}${payload.link.path}`);
+      await copy(`${window.location.origin}${payload.link.path}`, true);
     }
   }
 
-  async function copy(text: string) {
+  /** `automatic`: a browser may refuse a copy nobody clicked for (Safari does); the link is on screen, so say nothing. */
+  async function copy(text: string, automatic = false) {
     try {
       await navigator.clipboard.writeText(text);
       showWorkspaceToast({ message: "Link copied.", durationMs: 1800 });
     } catch {
-      showWorkspaceToast({ message: "Could not copy the link.", tone: "error" });
+      if (!automatic) showWorkspaceToast({ message: "Could not copy the link.", tone: "error" });
     }
   }
 
   const expiryValue = !link?.expiresAt ? "never" : "custom";
-  const what = target.kind === "folder" ? "this folder and everything in it" : "this file";
 
   return (
-    <div className="grid gap-4">
+    <div className="grid grid-cols-[minmax(0,1fr)] gap-4">
       <DialogHeader>
         <DialogTitle className="break-words">Share “{target.name}”</DialogTitle>
         <DialogDescription>
-          Anyone with the link can view {what}, without an account. Things you add
-          {target.kind === "folder" ? " to the folder later appear too; binning it pauses the link." : " stay private elsewhere."}
+          {target.kind === "folder"
+            ? "Invite people to see this folder in their own library and add to it, or make a link for viewing only."
+            : "Anyone with the link can view this file, without an account. Your other files stay private."}
         </DialogDescription>
       </DialogHeader>
+
+      {target.kind === "folder" ? (
+        <>
+          <FolderPeopleSection folderId={target.id} onCopy={copy} />
+          <div className="border-t border-border/60 pt-4">
+            <h3 className="text-sm font-medium">View link</h3>
+            <p className="text-xs text-muted-foreground">
+              Anyone with it can look, without an account. Things added later appear too; binning the folder pauses it.
+            </p>
+          </div>
+        </>
+      ) : null}
 
       {loading ? (
         <div className="flex items-center gap-2 py-6 text-sm text-muted-foreground">
@@ -249,7 +265,9 @@ function ShareLinkForm({ target }: { target: ShareTarget }) {
         </>
       ) : (
         <div className="grid justify-items-start gap-3 rounded-md border border-dashed border-border/80 p-4">
-          <p className="text-sm text-muted-foreground">Link sharing is off. Only you can see {what}.</p>
+          <p className="text-sm text-muted-foreground">
+            {target.kind === "folder" ? "The view link is off." : "Link sharing is off."}
+          </p>
           <Button type="button" onClick={() => void turnOn()} disabled={busy}>
             {busy ? <Loader2 data-icon="inline-start" className="animate-spin" /> : <Link2 data-icon="inline-start" />}
             Create link

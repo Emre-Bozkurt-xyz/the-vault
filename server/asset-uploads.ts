@@ -28,10 +28,13 @@ import {
   linkAssetToDocument,
   markAssetFailed,
   releaseUserStorage,
-  reserveUserStorage,
+  requireOwnLibraryForDocument,
+  reserveStorageFor,
   sanitizeFilename,
   type ActiveAssetUser,
+  type UploadDestination,
 } from "@/server/assets";
+import { canEditRole, getFolderAccess } from "@/server/asset-folder-access";
 import { publishAssetsChanged } from "@/server/asset-live";
 import { scheduleRenditionsAfterUpload } from "@/server/asset-renditions";
 import { liveFolderOrRoot } from "@/server/assets";
@@ -69,9 +72,12 @@ export async function startDirectUpload(input: {
   head: Buffer;
   documentId: string | null;
   shareLinkId: string | null;
-  /** Media library folder, already checked live and owned by the caller. */
-  folderId?: string | null;
+  /** From `requireUploadDestination`; omitted, the uploader's own root. */
+  destination?: UploadDestination;
 }): Promise<DirectUploadPlan> {
+  const { ownerId, folderId } = input.destination ?? { ownerId: input.user.id, folderId: null };
+  requireOwnLibraryForDocument({ userId: input.user.id, ownerId, documentId: input.documentId });
+
   if (!Number.isSafeInteger(input.sizeBytes) || input.sizeBytes <= 0) {
     throw new AssetError("Choose a non-empty file.", 400, "EMPTY_FILE");
   }
@@ -110,16 +116,16 @@ export async function startDirectUpload(input: {
   const plan = planMultipartUpload(input.sizeBytes);
   const assetId = randomUUID();
   const displayName = sanitizeFilename(input.filename) || `asset.${validation.extension}`;
-  const storageKey = buildObjectKey(input.user.id, assetId, validation.extension);
+  const storageKey = buildObjectKey(ownerId, assetId, validation.extension);
 
-  await reserveUserStorage(input.user.id, input.sizeBytes);
+  await reserveStorageFor(ownerId, input.sizeBytes, input.user.id);
 
   let multipartUploadId: string | null = null;
 
   try {
     await db.insert(assets).values({
       id: assetId,
-      ownerId: input.user.id,
+      ownerId,
       uploaderId: input.user.id,
       storageBucket: getR2Bucket(),
       storageKey,
@@ -135,7 +141,7 @@ export async function startDirectUpload(input: {
       // Hashing would mean reading the whole object back; parts carry their
       // own integrity checks in R2.
       checksumSha256: null,
-      folderId: input.folderId ?? null,
+      folderId,
     });
 
     multipartUploadId = await createAssetMultipartUpload({
@@ -162,7 +168,7 @@ export async function startDirectUpload(input: {
       );
     }
     await markAssetFailed(assetId).catch(() => undefined);
-    await releaseUserStorage(input.user.id, input.sizeBytes).catch(() => undefined);
+    await releaseUserStorage(ownerId, input.sizeBytes).catch(() => undefined);
     throw error;
   }
 
@@ -215,6 +221,15 @@ export async function completeDirectUpload(input: { userId: string; uploadId: st
   let completed = false;
 
   try {
+    // Hours may have passed: someone else's folder must still be theirs to add
+    // to (and live, or the file would land in the owner's root).
+    if (upload.ownerId !== input.userId) {
+      const access = upload.folderId ? await getFolderAccess(input.userId, upload.folderId) : null;
+      if (!access || access.ownerId !== upload.ownerId || !canEditRole(access.role)) {
+        throw new AssetError("You can no longer add to this folder.", 404, "FOLDER_NOT_FOUND");
+      }
+    }
+
     const parts = await listAssetUploadParts({ key, uploadId: upload.multipartUploadId });
     if (!partsCoverFile(parts, upload)) {
       throw new AssetError("Upload is incomplete.", 409, "UPLOAD_INCOMPLETE");
@@ -263,13 +278,13 @@ export async function completeDirectUpload(input: { userId: string; uploadId: st
       );
     }
     await markAssetFailed(upload.assetId).catch(() => undefined);
-    await releaseUserStorage(input.userId, upload.sizeBytes).catch(() => undefined);
+    await releaseUserStorage(upload.ownerId, upload.sizeBytes).catch(() => undefined);
     // The reserved quota came back: the storage meter changed.
-    await publishAssetsChanged({ ownerIds: [input.userId] });
+    await publishAssetsChanged({ ownerIds: [upload.ownerId] });
     throw error;
   }
 
-  await publishAssetsChanged({ ownerIds: [input.userId], ids: [upload.assetId] });
+  await publishAssetsChanged({ ownerIds: [upload.ownerId], ids: [upload.assetId] });
 
   if (
     upload.documentId &&
@@ -309,7 +324,7 @@ export async function abortDirectUpload(input: { userId: string; uploadId: strin
 
   if (upload) {
     await tearDown(upload);
-    await publishAssetsChanged({ ownerIds: [input.userId] });
+    await publishAssetsChanged({ ownerIds: [upload.ownerId] });
   }
 }
 
@@ -340,7 +355,7 @@ async function tearDown(upload: ClaimedUpload) {
     uploadId: upload.multipartUploadId,
   }).catch(() => undefined);
   await markAssetFailed(upload.assetId);
-  await releaseUserStorage(upload.userId, upload.sizeBytes);
+  await releaseUserStorage(upload.ownerId, upload.sizeBytes);
 }
 
 async function getActiveUpload(userId: string, uploadId: string) {
@@ -378,6 +393,9 @@ async function loadUpload(userId: string, uploadId: string) {
     .select({
       assetId: assetUploads.assetId,
       userId: assetUploads.userId,
+      /** Whose library it goes into, and whose quota it holds. */
+      ownerId: assets.ownerId,
+      folderId: assets.folderId,
       multipartUploadId: assetUploads.uploadId,
       partSizeBytes: assetUploads.partSizeBytes,
       partCount: assetUploads.partCount,

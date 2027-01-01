@@ -108,6 +108,7 @@ Feature-area plans:
 | Rendered visuals (SVG, Mermaid and HTML fences) | `36_RENDERED_VISUALS_PLAN.md` |
 | Code completion in code blocks, variable index | `37_CODE_COMPLETION_PLAN.md` |
 | Agent plugin (separate repo: MCP, skills, hook for Claude, OpenAI, Antigravity) | `38_AGENT_PLUGIN_PLAN.md` |
+| Media folders shared with people (roles, join links), HEIC photos | `39_SHARED_MEDIA_FOLDERS_PLAN.md` |
 
 Standing contracts: `CSS_CONTRACT.md` (styling document content),
 `DEN_EMBED_BRIDGE.md` (the Den embed bridge).

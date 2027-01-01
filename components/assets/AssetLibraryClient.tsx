@@ -20,10 +20,11 @@ import {
   FolderOpen,
   FolderX,
   ImageIcon,
-  Link2,
+  LogOut,
   MoreHorizontal,
   Search,
   Trash2,
+  Users,
   X,
 } from "lucide-react";
 
@@ -50,6 +51,7 @@ import {
   LibraryContextMenu,
   PlaceMenuItems,
   SelectionMenuItems,
+  hasFolderActions,
   type LibraryMenuActions,
 } from "@/components/assets/LibraryMenus";
 import { LibraryShortcutsDialog } from "@/components/assets/LibraryShortcutsDialog";
@@ -61,12 +63,13 @@ import { RestoreFromFileDialog } from "@/components/assets/RestoreFromFileDialog
 import { RestoreMissingDialog } from "@/components/assets/RestoreMissingDialog";
 import { ShareLinkDialog, type ShareTarget } from "@/components/assets/ShareLinkDialog";
 import { UploadTray } from "@/components/assets/UploadTray";
-import { useAssetLibrary } from "@/components/assets/asset-queries";
+import { useAssetLibrary, type AssetLibraryData } from "@/components/assets/asset-queries";
 import { moveAssetsToBin } from "@/components/assets/asset-bin-actions";
 import { absoluteAssetUrl, copyWithToast, downloadAsset } from "@/components/assets/asset-ui";
 import {
   binMediaItems,
   createMediaFolder,
+  leaveSharedFolder,
   moveFolderToBin,
   moveMediaItems,
   renameMediaFolder,
@@ -76,6 +79,7 @@ import { collectDroppedFiles, filesFromDirectoryInput, uploadDroppedTree } from 
 import { useAssetUploads } from "@/components/assets/useAssetUploads";
 import { useBulkDownload } from "@/components/assets/useBulkDownload";
 import { useMissingAssets } from "@/components/assets/useMissingAssets";
+import { useUploadAccept } from "@/components/assets/useUploadAccept";
 import { useServerSyncedState } from "@/components/settings/use-server-synced-state";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
@@ -111,6 +115,7 @@ import {
   type MediaSort,
   type MediaView,
 } from "@/lib/media-library";
+import { assetRights, canAddTo, describeSharing, folderRights, isSharedRoot } from "@/lib/media-rights";
 import { showWorkspaceToast } from "@/lib/workspace-toast";
 import { cn } from "@/lib/utils";
 import { attachVideoPoster, requestServerPoster } from "@/lib/video-poster";
@@ -142,6 +147,8 @@ export type AssetLibraryItem = {
   takenAt: Date | string | null;
   /** Video length, once the uploader's browser measured it. */
   durationMs?: number | null;
+  /** Who uploaded it, when that is not the folder's owner. */
+  addedBy?: string | null;
   markdown: string;
 };
 
@@ -152,8 +159,6 @@ type NameDialog =
   | { mode: "rename-asset"; asset: AssetLibraryItem };
 type Items = { assetIds: string[]; folderIds: string[] };
 
-const UPLOAD_ACCEPT =
-  "image/png,image/jpeg,image/webp,image/gif,application/pdf,video/mp4,video/quicktime,video/webm,video/x-m4v,.mp4,.mov,.m4v,.webm";
 const ASSETS_PAGE = { type: "assets", title: "Assets", href: "/assets" } as const;
 const ROOT_LABEL = "All files";
 /** Per-viewer: whether Details was left open (desktop only). */
@@ -173,12 +178,13 @@ export function AssetLibraryClient({
   storageQuotaBytes,
   unrestrictedUploads = false,
 }: {
+  /** The user's own, and those other people share with them. */
   initialAssets: AssetLibraryItem[];
   initialFolders: MediaFolder[];
   /** Saved per user (`files-assets/media-library`). */
   initialPrefs: MediaLibraryPrefs;
-  /** Folders and files with a working share link. */
-  initialShared: { folderIds: string[]; assetIds: string[] };
+  /** What the user shares: working links, and folders shared with people. */
+  initialShared: AssetLibraryData["shared"];
   /** Tracked quota use (includes the Bin, which still occupies storage). */
   storageUsedBytes: number;
   storageQuotaBytes: number;
@@ -200,6 +206,7 @@ export function AssetLibraryClient({
   });
   const { assets, folders, shared } = library.data;
   const { usedBytes, quotaBytes, unrestrictedUploadsAllowed } = library.data.storage;
+  const uploadAccept = useUploadAccept(unrestrictedUploadsAllowed);
   const setLibraryField = library.setField;
   const setAssets = useCallback(
     (next: SetStateAction<AssetLibraryItem[]>) => setLibraryField("assets", next),
@@ -222,7 +229,10 @@ export function AssetLibraryClient({
   const urlAssetId = searchParams.get("asset");
   const openId = searchParams.get("open");
   const requestedFolderId = place === "files" ? searchParams.get("folder") : null;
-  const currentFolder = folders.find((folder) => folder.id === requestedFolderId) ?? null;
+  const currentFolder = useMemo(
+    () => folders.find((folder) => folder.id === requestedFolderId) ?? null,
+    [folders, requestedFolderId],
+  );
   const currentFolderId = currentFolder?.id ?? null;
   const missingFolder = requestedFolderId !== null && currentFolder === null;
   const [query, setQuery] = useState("");
@@ -233,6 +243,7 @@ export function AssetLibraryClient({
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const sharedFolderIds = useMemo(() => new Set(shared.folderIds), [shared]);
   const sharedAssetIds = useMemo(() => new Set(shared.assetIds), [shared]);
+  const peopleFolderIds = useMemo(() => new Set(shared.peopleFolderIds), [shared]);
   const [fileDropActive, setFileDropActive] = useState(false);
   const fileDropDepth = useRef(0);
   // Whether this page pushed the viewer's history entry (then closing goes Back).
@@ -351,8 +362,22 @@ export function AssetLibraryClient({
   // Searching or filtering looks across every folder, like Drive; otherwise
   // the page shows one place: a folder's subfolders, then its files.
   const searching = query.trim().length > 0 || kindFilter !== "all" || visibilityFilter !== "all";
-  const canAdd = place === "files" && !missingFolder;
+  const canAdd = place === "files" && !missingFolder && currentFolder?.role !== "viewer";
   const folderById = useMemo(() => new Map(folders.map((folder) => [folder.id, folder])), [folders]);
+  // The library mixes the user's own items with folders other people share with
+  // them (docs/39); what can be done with each follows from its folder.
+  const rightsOfAsset = useCallback((asset: AssetLibraryItem) => assetRights(asset, folderById), [folderById]);
+  const rightsOfFolder = useCallback((folder: MediaFolder) => folderRights(folder, folderById), [folderById]);
+  const rightsOfItems = useCallback(
+    (items: Items) => {
+      const rights = [
+        ...assets.filter((asset) => items.assetIds.includes(asset.id)).map(rightsOfAsset),
+        ...folders.filter((folder) => items.folderIds.includes(folder.id)).map(rightsOfFolder),
+      ];
+      return { edit: rights.every((item) => item.edit), own: rights.every((item) => item.own) };
+    },
+    [assets, folders, rightsOfAsset, rightsOfFolder],
+  );
   const breadcrumbs = useMemo(() => folderPath(folders, currentFolderId), [folders, currentFolderId]);
   const previews = useMemo(() => folderPreviewThumbs(assets), [assets]);
   const directCounts = useMemo(() => {
@@ -372,6 +397,8 @@ export function AssetLibraryClient({
       name: folder.name,
       files: directCounts.files.get(folder.id) ?? 0,
       folders: directCounts.subfolders.get(folder.id) ?? 0,
+      sharedBy: isSharedRoot(folder) ? folder.ownerName : undefined,
+      viewOnly: !canAddTo(folder),
     }),
     [directCounts],
   );
@@ -379,7 +406,11 @@ export function AssetLibraryClient({
   const folderTiles = useMemo(() => {
     if (place === "shared") {
       return childFolders(
-        folders.filter((folder) => sharedFolderIds.has(folder.id)).map((folder) => ({ ...folder, parentId: null })),
+        folders
+          .filter(
+            (folder) => sharedFolderIds.has(folder.id) || peopleFolderIds.has(folder.id) || isSharedRoot(folder),
+          )
+          .map((folder) => ({ ...folder, parentId: null })),
         null,
       ).map(tileFor);
     }
@@ -392,13 +423,19 @@ export function AssetLibraryClient({
         null,
       ).map(tileFor);
     }
-    return childFolders(folders, currentFolderId).map(tileFor);
-  }, [currentFolderId, folders, kindFilter, place, query, searching, sharedFolderIds, tileFor, visibilityFilter]);
+    // Folders other people share are roots too, but they live under Shared.
+    return childFolders(folders, currentFolderId)
+      .filter((folder) => !isSharedRoot(folder))
+      .map(tileFor);
+  }, [currentFolderId, folders, kindFilter, peopleFolderIds, place, query, searching, sharedFolderIds, tileFor, visibilityFilter]);
 
   const visibleAssets = useMemo(() => {
     const scope =
       place === "shared"
-        ? assets.filter((asset) => sharedAssetIds.has(asset.id) || asset.visibility === "public")
+        ? assets.filter(
+            (asset) =>
+              sharedAssetIds.has(asset.id) || (asset.visibility === "public" && rightsOfAsset(asset).own),
+          )
         : searching
           ? assets
           : assets.filter((asset) => (asset.folderId ?? null) === currentFolderId);
@@ -408,7 +445,7 @@ export function AssetLibraryClient({
       visibility: visibilityFilter,
       sort: sortMode,
     });
-  }, [assets, currentFolderId, kindFilter, parsedQuery, place, searching, sharedAssetIds, sortMode, visibilityFilter]);
+  }, [assets, currentFolderId, kindFilter, parsedQuery, place, rightsOfAsset, searching, sharedAssetIds, sortMode, visibilityFilter]);
   const visibleAssetIds = useMemo(() => visibleAssets.map((asset) => asset.id), [visibleAssets]);
   const visibleFolderIds = useMemo(() => folderTiles.map((tile) => tile.id), [folderTiles]);
   const spansFolders = searching || place === "shared";
@@ -497,36 +534,45 @@ export function AssetLibraryClient({
       const binFolders = folders.filter((folder) => items.folderIds.includes(folder.id));
       if (binAssets.length + binFolders.length === 0) return;
 
+      // Only the owner can restore, so there is no Undo for someone else's.
+      const undo = rightsOfItems(items).own;
       if (binFolders.length === 0) {
-        const moved = await moveAssetsToBin(binAssets);
+        const moved = await moveAssetsToBin(binAssets, { undo });
         setAssets((current) => current.filter((asset) => !moved.includes(asset.id)));
       } else if (binAssets.length === 0 && binFolders.length === 1) {
-        await moveFolderToBin(binFolders[0]);
+        await moveFolderToBin(binFolders[0], { undo });
       } else {
-        await binMediaItems({ assets: binAssets, folders: binFolders });
+        await binMediaItems({ assets: binAssets, folders: binFolders, undo });
       }
       clearSelection();
     },
-    [assets, clearSelection, folders, setAssets],
+    [assets, clearSelection, folders, rightsOfItems, setAssets],
   );
 
-  // Binning something documents embed asks first (they'd show a placeholder).
+  // Binning something documents embed asks first (they'd show a placeholder),
+  // and so does binning something in someone else's folder (no way back).
   // `run` does the binning (the folder on screen also goes up a level).
   const [binWarning, setBinWarning] = useState<{
     items: Items;
     usage: AssetUsage[];
+    foreign: boolean;
     run: () => Promise<unknown>;
   } | null>(null);
   const requestBin = useCallback(
     async (items: Items, run: () => Promise<unknown> = () => binItems(items)) => {
+      const rights = rightsOfItems(items);
+      if (!rights.edit) {
+        showWorkspaceToast({ message: "You can't move that to the Bin: it's someone else's.", tone: "error" });
+        return;
+      }
       const usage = await fetchAssetUsage({ assetIds: items.assetIds, folderIds: items.folderIds });
-      if (usageDocumentCount(usage) === 0) {
+      if (rights.own && usageDocumentCount(usage) === 0) {
         await run();
       } else {
-        setBinWarning({ items, usage, run });
+        setBinWarning({ items, usage, foreign: !rights.own, run });
       }
     },
-    [binItems],
+    [binItems, rightsOfItems],
   );
 
   const mergeSaved = useCallback((saved: AssetLibraryItem) => {
@@ -590,6 +636,13 @@ export function AssetLibraryClient({
     updateLibraryUrl({ folder: folderId, asset: null, view: null }, { push: true });
   }
 
+  /** The Shared place: the way up from a folder someone shared. */
+  function openSharedPlace() {
+    setSelection(EMPTY_SELECTION);
+    setTicking(false);
+    updateLibraryUrl({ folder: null, asset: null, view: "shared" }, { push: true });
+  }
+
   function showInFolder(asset: AssetLibraryItem) {
     setQuery("");
     setSelection({ assetIds: [asset.id], folderIds: [], anchor: asset.id });
@@ -627,6 +680,8 @@ export function AssetLibraryClient({
         : undefined,
     });
   }
+
+  const [leaving, setLeaving] = useState<MediaFolder | null>(null);
 
   const actions: LibraryMenuActions = {
     view: openViewer,
@@ -677,6 +732,10 @@ export function AssetLibraryClient({
       setSelectMode(true);
       setTicking(true);
     },
+    leave: setLeaving,
+    assetRights: rightsOfAsset,
+    folderRights: rightsOfFolder,
+    canEditAll: (items) => rightsOfItems(items).edit,
   };
 
   // On a phone, Back leaves selection mode rather than the page.
@@ -689,6 +748,7 @@ export function AssetLibraryClient({
   }
 
   function renameSelected() {
+    if (!rightsOfItems(liveSelection).edit) return;
     if (selected && selectedCount === 1) actions.renameAsset(selected);
     else if (selectedFolder) actions.renameFolder(selectedFolder);
   }
@@ -804,6 +864,13 @@ export function AssetLibraryClient({
     }
   }
 
+  /** Starts a drag, unless part of it is not the viewer's to move. */
+  function startItemDrag(kind: "asset" | "folder", id: string, event: DragEvent) {
+    const payload = dragPayloadFor(kind, id);
+    if (rightsOfItems(payload).edit) startMediaDrag(event, payload);
+    else event.preventDefault();
+  }
+
   /** Dragging a selected item drags the whole selection. */
   function dragPayloadFor(kind: "asset" | "folder", id: string): MediaDragPayload {
     const inSelection = kind === "asset" ? selectedAssetIds.has(id) : selectedFolderIds.has(id);
@@ -909,23 +976,32 @@ export function AssetLibraryClient({
   const folderHandlers: FolderItemHandlers = {
     selectedFolderIds,
     sharedFolderIds,
+    peopleFolderIds,
     previews,
     selecting,
     dragDisabled: coarsePointer,
     onFolderClick: (folder, event) => handleFolderClick(folder.id, event),
     onFolderToggle: (folder) => toggleItem("folder", folder.id),
     onFolderOpen: (folder) => openFolder(folder.id),
-    onFolderDragStart: (folder, event) => startMediaDrag(event, dragPayloadFor("folder", folder.id)),
+    onFolderDragStart: (folder, event) => startItemDrag("folder", folder.id, event),
     onFolderDropItems: (folder, payload) => moveDropped(payload, folder.id, folder.name),
     onFolderDropFiles: (folder, dataTransfer) => uploadDrop(dataTransfer, folder.id),
   };
 
   const placeTitle = place === "shared" ? "Shared" : searching ? "Search results" : (currentFolder?.name ?? ROOT_LABEL);
   const shownBytes = visibleAssets.reduce((total, asset) => total + asset.sizeBytes, 0);
+  const sharedState = !currentFolder
+    ? null
+    : currentFolder.role
+      ? `Shared by ${currentFolder.ownerName}${currentFolder.role === "viewer" ? " (view only)" : ""}`
+      : peopleFolderIds.has(currentFolder.id)
+        ? "Shared with people"
+        : null;
   const shownSummary = [
     folderTiles.length > 0 ? plural(folderTiles.length, "folder") : null,
     plural(visibleAssets.length, "file"),
     visibleAssets.length > 0 ? formatBytes(shownBytes) : null,
+    searching ? null : sharedState,
   ]
     .filter(Boolean)
     .join(" · ");
@@ -1007,16 +1083,16 @@ export function AssetLibraryClient({
       onItemClick={handleItemClick}
       onItemToggle={(asset) => toggleItem("asset", asset.id)}
       onItemOpen={openViewer}
-      onItemDragStart={(asset, event) => startMediaDrag(event, dragPayloadFor("asset", asset.id))}
+      onItemDragStart={(asset, event) => startItemDrag("asset", asset.id, event)}
       locationOf={spansFolders ? locationOf : undefined}
       sharedIds={sharedAssetIds}
       missingIds={missingIds}
     />
   ) : place === "shared" ? (
     <EmptyState
-      icon={Link2}
+      icon={Users}
       title={searching ? "Nothing shared matches" : "Nothing is shared"}
-      body="Folders and files you share by link, or list in your public gallery, appear here. Right-click anything and choose Share…"
+      body="Folders other people share with you appear here, and so does everything you share. Right-click a folder and choose Share… to invite people."
     />
   ) : searching ? (
     <EmptyState icon={Search} title="No matches" body="Clear the search or filters to see the rest of your library." />
@@ -1024,7 +1100,13 @@ export function AssetLibraryClient({
     <EmptyState
       icon={FolderOpen}
       title={currentFolder ? "This folder is empty" : "Nothing here yet"}
-      body="Drop photos or a whole folder onto this page, or use New."
+      body={
+        !canAdd
+          ? "You can only view this folder. Photos its members add will appear here."
+          : !currentFolder && folders.some(isSharedRoot)
+            ? "Drop photos or a whole folder onto this page, or use New. Folders shared with you are under Shared."
+            : "Drop photos or a whole folder onto this page, or use New."
+      }
     />
   );
 
@@ -1064,15 +1146,16 @@ export function AssetLibraryClient({
           <div className="flex min-w-0 items-center gap-1">
             {place === "files" && !searching && !missingFolder ? (
               <FolderBreadcrumbs
-                rootLabel={ROOT_LABEL}
+                rootLabel={currentFolder?.role ? "Shared" : ROOT_LABEL}
                 trail={breadcrumbs}
-                onNavigate={openFolder}
+                onNavigate={(id) => (id === null && currentFolder?.role ? openSharedPlace() : openFolder(id))}
                 onDropItems={moveDropped}
+                canDropOn={(id) => (id === null ? !currentFolder?.role : canAddTo(folderById.get(id) ?? null))}
               />
             ) : (
               <h1 className="vault-display truncate px-1 text-[2rem] leading-tight font-normal md:text-4xl">{placeTitle}</h1>
             )}
-            {currentFolder && !searching ? (
+            {currentFolder && !searching && hasFolderActions(currentFolder, rightsOfFolder(currentFolder)) ? (
               <DropdownMenu>
                 <DropdownMenuTrigger
                   aria-label={`Actions for folder ${currentFolder.name}`}
@@ -1092,7 +1175,7 @@ export function AssetLibraryClient({
         <input
           ref={fileInputRef}
           type="file"
-          accept={unrestrictedUploadsAllowed ? undefined : UPLOAD_ACCEPT}
+          accept={uploadAccept}
           multiple
           className="sr-only"
           onChange={handleFilesSelected}
@@ -1141,11 +1224,11 @@ export function AssetLibraryClient({
         {selecting ? (
           <SelectionBar
             count={selectedCount}
-            onMove={() => actions.move(liveSelection)}
+            onMove={rightsOfItems(liveSelection).edit ? () => actions.move(liveSelection) : undefined}
             onDownload={
               liveSelection.assetIds.length > 0 ? () => actions.downloadMany(liveSelection.assetIds) : undefined
             }
-            onBin={() => void requestBin(liveSelection)}
+            onBin={rightsOfItems(liveSelection).edit ? () => void requestBin(liveSelection) : undefined}
             onSelectAll={actions.selectAll}
             onClear={clearSelection}
             menu={
@@ -1265,22 +1348,49 @@ export function AssetLibraryClient({
         tone="destructive"
         icon={Trash2}
         title={(() => {
+          if (binWarning?.foreign) return "Move to the owner's Bin?";
           const count = binWarning ? usageDocumentCount(binWarning.usage) : 0;
           return `Used in ${count} ${count === 1 ? "document" : "documents"}`;
         })()}
         description={
-          binWarning
-            ? binWarning.items.assetIds.length + binWarning.items.folderIds.length === 1
-              ? "In the Bin it stops showing for everyone else straight away, and documents that embed it show a placeholder until you restore it. Open one to see where:"
-              : "In the Bin they stop showing for everyone else straight away, and documents that embed them show a placeholder until you restore them. Open one to see where:"
-            : null
+          binWarning?.foreign
+            ? "It disappears for everyone in the shared folder, and only the folder's owner can restore it."
+            : binWarning
+              ? binWarning.items.assetIds.length + binWarning.items.folderIds.length === 1
+                ? "In the Bin it stops showing for everyone else straight away, and documents that embed it show a placeholder until you restore it. Open one to see where:"
+                : "In the Bin they stop showing for everyone else straight away, and documents that embed them show a placeholder until you restore them. Open one to see where:"
+              : null
         }
-        body={binWarning ? <AssetUsageList usage={binWarning.usage} onNavigate={() => setBinWarning(null)} /> : null}
-        confirmLabel="Move to Bin anyway"
+        body={
+          binWarning && usageDocumentCount(binWarning.usage) > 0 ? (
+            <AssetUsageList usage={binWarning.usage} onNavigate={() => setBinWarning(null)} />
+          ) : null
+        }
+        confirmLabel={binWarning?.foreign ? "Move to Bin" : "Move to Bin anyway"}
         onConfirm={() => {
           const run = binWarning?.run;
           setBinWarning(null);
           if (run) void run();
+        }}
+      />
+
+      <ConfirmDialog
+        open={leaving !== null}
+        onOpenChange={(open) => {
+          if (!open) setLeaving(null);
+        }}
+        tone="destructive"
+        icon={LogOut}
+        title={`Leave “${leaving?.name ?? ""}”?`}
+        description="You'll need an invitation to open it again. Photos you added stay in the folder."
+        confirmLabel="Leave folder"
+        onConfirm={() => {
+          const folder = leaving;
+          setLeaving(null);
+          if (!folder) return;
+          void leaveSharedFolder(folder).then((left) => {
+            if (left) openSharedPlace();
+          });
         }}
       />
 
@@ -1302,7 +1412,7 @@ export function AssetLibraryClient({
           onVideoReady={(asset, video) => {
             // A video whose poster wasn't captured at upload (a busy machine, a
             // closed tab) gets one now, from the frame on screen.
-            if (asset.thumbUrl || healedPosters.current.has(asset.id)) return;
+            if (asset.thumbUrl || healedPosters.current.has(asset.id) || !rightsOfAsset(asset).edit) return;
             healedPosters.current.add(asset.id);
             void attachVideoPoster(asset.id, video).then((stored) => {
               if (stored) dispatchAssetsChanged();
@@ -1311,7 +1421,7 @@ export function AssetLibraryClient({
           onVideoUnplayable={(asset) => {
             // This browser can't decode it (Motion-JPEG MOVs, some HEVC): the
             // server can still make a poster for the grid.
-            if (asset.thumbUrl || healedPosters.current.has(asset.id)) return;
+            if (asset.thumbUrl || healedPosters.current.has(asset.id) || !rightsOfAsset(asset).edit) return;
             healedPosters.current.add(asset.id);
             void requestServerPoster(asset.id).then((stored) => {
               if (stored) dispatchAssetsChanged();
@@ -1330,26 +1440,58 @@ export function AssetLibraryClient({
     const folder = currentFolder;
     const parent = folder.parentId;
     void requestBin({ assetIds: [], folderIds: [folder.id] }, () =>
-      moveFolderToBin(folder).then((moved) => {
+      moveFolderToBin(folder, { undo: !folder.role }).then((moved) => {
         if (moved) openFolder(parent);
       }),
     );
   }
 
+  /** A folder's contents, or the user's own library (null). */
   function folderStats(folderId: string | null) {
     const inside =
       folderId === null ? null : new Set([folderId, ...descendantFolderIds(folders, folderId)]);
-    const bytes = assets.reduce(
-      (total, asset) => (inside === null || (asset.folderId && inside.has(asset.folderId)) ? total + asset.sizeBytes : total),
-      0,
+    const counted = assets.filter((asset) =>
+      inside === null ? rightsOfAsset(asset).own : asset.folderId !== null && inside.has(asset.folderId),
     );
+    const bytes = counted.reduce((total, asset) => total + asset.sizeBytes, 0);
     return folderId === null
-      ? { files: assets.length, folders: folders.length, bytes }
+      ? { files: counted.length, folders: folders.filter((folder) => !folder.role).length, bytes }
       : {
           files: directCounts.files.get(folderId) ?? 0,
           folders: directCounts.subfolders.get(folderId) ?? 0,
           bytes,
         };
+  }
+
+  /** The nearest shared folder from `folderId` up, which shares what is in it. */
+  function sharedThrough(folderId: string | null) {
+    const path = folderPath(folders, folderId);
+    return path.findLast((folder) => sharedFolderIds.has(folder.id) || peopleFolderIds.has(folder.id))?.name ?? null;
+  }
+
+  function sharingOfFolder(folder: MediaFolder) {
+    if (folder.role) return `Shared by ${folder.ownerName}`;
+    return describeSharing({
+      people: peopleFolderIds.has(folder.id),
+      link: sharedFolderIds.has(folder.id),
+      through: sharedThrough(folder.parentId),
+    });
+  }
+
+  function sharingOfAsset(asset: AssetLibraryItem) {
+    const folder = asset.folderId ? folderById.get(asset.folderId) : undefined;
+    if (folder?.role) return `Shared by ${folder.ownerName}`;
+    return describeSharing({
+      link: sharedAssetIds.has(asset.id),
+      listed: asset.visibility === "public",
+      through: sharedThrough(asset.folderId),
+    });
+  }
+
+  /** The parent's name; a folder someone shared sits under Shared. */
+  function locationOfFolder(folder: MediaFolder) {
+    if (isSharedRoot(folder)) return "Shared";
+    return folder.parentId ? (folderById.get(folder.parentId)?.name ?? null) : null;
   }
 
   function renderDetails(): ReactNode {
@@ -1375,7 +1517,9 @@ export function AssetLibraryClient({
           key={selected.id}
           asset={selected}
           folderName={selected.folderId ? (folderById.get(selected.folderId)?.name ?? null) : null}
-          linked={sharedAssetIds.has(selected.id)}
+          sharing={sharingOfAsset(selected)}
+          canEdit={rightsOfAsset(selected).edit}
+          own={rightsOfAsset(selected).own}
           menu={<AssetMenuItems asset={selected} actions={actions} inPanel />}
           onView={() => openViewer(selected)}
           onOpenFolder={() => showInFolder(selected)}
@@ -1393,8 +1537,8 @@ export function AssetLibraryClient({
           name={selectedFolder.name}
           stats={folderStats(selectedFolder.id)}
           previews={previews.get(selectedFolder.id) ?? []}
-          location={selectedFolder.parentId ? (folderById.get(selectedFolder.parentId)?.name ?? null) : null}
-          linked={sharedFolderIds.has(selectedFolder.id)}
+          location={locationOfFolder(selectedFolder)}
+          sharing={sharingOfFolder(selectedFolder)}
           createdAt={selectedFolder.createdAt}
           menu={<FolderMenuItems folder={selectedFolder} actions={actions} inPanel />}
         />
@@ -1406,7 +1550,7 @@ export function AssetLibraryClient({
           name="Shared"
           stats={{ files: visibleAssets.length, folders: folderTiles.length, bytes: shownBytes }}
           previews={visibleAssets.flatMap((asset) => (asset.thumbUrl ? [asset.thumbUrl] : [])).slice(0, 4)}
-          hint="Everything here can be seen outside Vault. Select an item to see how."
+          hint="What you share with people or by link, and folders others share with you. Select an item to see who can see it."
         />
       );
     }
@@ -1417,10 +1561,14 @@ export function AssetLibraryClient({
           name={currentFolder.name}
           stats={folderStats(currentFolder.id)}
           previews={previews.get(currentFolder.id) ?? []}
-          location={currentFolder.parentId ? (folderById.get(currentFolder.parentId)?.name ?? null) : null}
-          linked={sharedFolderIds.has(currentFolder.id)}
+          location={locationOfFolder(currentFolder)}
+          sharing={sharingOfFolder(currentFolder)}
           createdAt={currentFolder.createdAt}
-          menu={<FolderMenuItems folder={currentFolder} actions={{ ...actions, bin: binCurrentFolder }} current inPanel />}
+          menu={
+            hasFolderActions(currentFolder, rightsOfFolder(currentFolder)) ? (
+              <FolderMenuItems folder={currentFolder} actions={{ ...actions, bin: binCurrentFolder }} current inPanel />
+            ) : undefined
+          }
           hint="Select a file or folder to see its details."
         />
       );
@@ -1429,7 +1577,9 @@ export function AssetLibraryClient({
       <FolderDetails
         name={ROOT_LABEL}
         stats={folderStats(null)}
-        previews={assets.flatMap((asset) => (asset.thumbUrl ? [asset.thumbUrl] : [])).slice(0, 4)}
+        previews={assets
+          .flatMap((asset) => (asset.thumbUrl && rightsOfAsset(asset).own ? [asset.thumbUrl] : []))
+          .slice(0, 4)}
         extraRows={[
           [
             "Storage",
@@ -1459,10 +1609,11 @@ function SelectionBar({
   menu,
 }: {
   count: number;
-  onMove: () => void;
+  /** Absent, like `onBin`, when some of it is not the viewer's to change. */
+  onMove?: () => void;
   /** Absent when only folders are selected: downloads are of files. */
   onDownload?: () => void;
-  onBin: () => void;
+  onBin?: () => void;
   onSelectAll: () => void;
   onClear: () => void;
   menu: ReactNode;
@@ -1495,8 +1646,8 @@ function SelectionBar({
           {onDownload ? (
             <BarButton icon={Download} label="Download" title="Download (D)" onClick={onDownload} />
           ) : null}
-          <BarButton icon={FolderInput} label="Move" title="Move to…" onClick={onMove} />
-          <BarButton icon={Trash2} label="Bin" title="Move to Bin" onClick={onBin} destructive />
+          {onMove ? <BarButton icon={FolderInput} label="Move" title="Move to…" onClick={onMove} /> : null}
+          {onBin ? <BarButton icon={Trash2} label="Bin" title="Move to Bin" onClick={onBin} destructive /> : null}
           <DropdownMenu>
             <DropdownMenuTrigger aria-label="More actions" title="More actions" className={barButtonClass}>
               <MoreHorizontal className="size-5 sm:size-4" />
