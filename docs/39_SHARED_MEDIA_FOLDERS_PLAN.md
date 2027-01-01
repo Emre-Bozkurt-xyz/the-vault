@@ -78,4 +78,4 @@ Consequences:
 | [x] | 2. API: uploads, members, join link; `/join/<token>` | 2027-01-01 |
 | [x] | 3. Library UI: Shared place, roles, people in the Share dialog | 2027-01-01 |
 | [x] | 4. HEIC previews | 2027-01-01 |
-| [~] | 5. Browser tests, docs, deploy | Browser tests and docs done 2027-01-01. Not deployed. After the deploy, upload one HEIC photo to check the server's ffmpeg |
+| [~] | 5. Browser tests, docs, deploy | Deployed 2027-01-01 (`f576e08`). Left: upload one HEIC photo to check the server's ffmpeg |
