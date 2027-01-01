@@ -158,13 +158,30 @@ export function stepIndex(index: number, delta: number, length: number) {
 
 /**
  * Saved per user (`files-assets/media-library`): the view format, and whether
- * photo views (masonry, grid) caption every card or only on hover.
+ * photo views (masonry, grid) caption every card or only on hover, and which
+ * missing files the "missing their contents" banner was dismissed for.
  */
-export type MediaLibraryPrefs = { view: MediaView; showNames: boolean };
+export type MediaLibraryPrefs = { view: MediaView; showNames: boolean; dismissedMissingIds: string[] };
+
+/** Most asset ids one banner dismissal may hold. */
+export const MAX_DISMISSED_MISSING = 10_000;
 
 export function parseMediaLibraryPrefs(value: unknown): MediaLibraryPrefs {
   const record = value && typeof value === "object" ? (value as Record<string, unknown>) : {};
-  return { view: parseMediaView(record.view), showNames: record.showNames === true };
+  return {
+    view: parseMediaView(record.view),
+    showNames: record.showNames === true,
+    dismissedMissingIds: Array.isArray(record.dismissedMissingIds)
+      ? record.dismissedMissingIds.filter((id): id is string => typeof id === "string")
+      : [],
+  };
+}
+
+/** A dismissed banner comes back only when a file it didn't cover goes missing. */
+export function hasUndismissedMissing(missingIds: Iterable<string>, dismissedIds: readonly string[]) {
+  const dismissed = new Set(dismissedIds);
+  for (const id of missingIds) if (!dismissed.has(id)) return true;
+  return false;
 }
 
 /** Views that show photos edge to edge, where names can hide until hover. */

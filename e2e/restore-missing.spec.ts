@@ -93,6 +93,48 @@ test.describe("restore missing files", () => {
   // Uploads of up to 34 MB, renditions and a restore of them.
   test.describe.configure({ timeout: 180_000 });
 
+  test("a dismissed banner stays away until another file goes missing", async ({ page, created }) => {
+    const tag = randomUUID().slice(0, 8);
+    const upload = async (name: string) => {
+      const buffer = await sharp({ create: { width: 48, height: 48, channels: 3, background: "#3366aa" } }).png().toBuffer();
+      const asset = await uploadThroughApp(page, { name: `e2e-dismiss-${tag}-${name}.png`, mimeType: "image/png", buffer });
+      created.push(asset);
+      await waitForRenditions(asset.id);
+      return asset;
+    };
+    const first = await upload("first");
+    const second = await upload("second");
+    await deleteStoredObjects(first);
+
+    const banner = page.getByTestId("missing-files-banner");
+    const tile = page.locator(`[data-asset-id="${first.id}"]`).first();
+    await page.goto("/assets", { waitUntil: "domcontentloaded" });
+    await expect(banner).toBeVisible({ timeout: 30_000 });
+    await shot(page, "dismiss-1-banner");
+
+    const saved = page.waitForResponse((response) => response.request().method() === "POST" && response.url().includes("/assets"));
+    await banner.getByRole("button", { name: "Dismiss" }).click();
+    await expect(banner).toBeHidden();
+    await saved;
+    await shot(page, "dismiss-2-hidden");
+
+    // Remembered for the account; the tile still says so, and the menu still restores.
+    await page.reload({ waitUntil: "domcontentloaded" });
+    await expect(tile).toContainText("File missing", { timeout: 30_000 });
+    await expect(banner).toBeHidden();
+    await page.getByPlaceholder("Search all folders…").waitFor();
+    const gallery = page.locator("main").getByText("File missing").first();
+    const box = (await gallery.boundingBox())!;
+    await page.mouse.click(box.x + 20, box.y + 420, { button: "right" });
+    await page.getByRole("menuitem", { name: "Restore missing files" }).click();
+    await expect(page.getByRole("dialog").getByRole("heading", { name: "Restore missing files" })).toBeVisible();
+
+    await deleteStoredObjects(second);
+    await page.reload({ waitUntil: "domcontentloaded" });
+    await expect(banner).toBeVisible({ timeout: 30_000 });
+    await expect(banner).toContainText("2 files are missing");
+  });
+
   test("puts deleted files back under their records from the library", async ({ page, seedDoc, created }) => {
     const tag = randomUUID().slice(0, 8);
     const image: Upload = {

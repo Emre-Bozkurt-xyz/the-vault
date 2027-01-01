@@ -3,6 +3,7 @@
 import { useRef, type ReactNode } from "react";
 import { ContextMenu } from "@base-ui/react/context-menu";
 import {
+  ArchiveRestore,
   CheckSquare,
   CircleCheck,
   Code2,
@@ -281,6 +282,7 @@ export function PlaceMenuItems({
   onViewChange,
   sort,
   onSortChange,
+  onRestoreMissing,
 }: {
   actions: LibraryMenuActions;
   /** False where nothing can be created (the Shared place, a missing folder). */
@@ -289,6 +291,8 @@ export function PlaceMenuItems({
   onViewChange: (view: MediaView) => void;
   sort: MediaSort;
   onSortChange: (sort: MediaSort) => void;
+  /** Set while files are missing their contents: the way back once the banner is dismissed. */
+  onRestoreMissing?: () => void;
 }) {
   return (
     <>
@@ -340,6 +344,16 @@ export function PlaceMenuItems({
           </DropdownMenuSubContent>
         </DropdownMenuSub>
       </DropdownMenuGroup>
+      {onRestoreMissing ? (
+        <>
+          <DropdownMenuSeparator />
+          <DropdownMenuGroup>
+            <DropdownMenuItem onClick={onRestoreMissing}>
+              <ArchiveRestore /> Restore missing files
+            </DropdownMenuItem>
+          </DropdownMenuGroup>
+        </>
+      ) : null}
     </>
   );
 }

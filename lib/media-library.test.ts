@@ -10,6 +10,7 @@ import {
   justifiedTargetHeight,
   justifyRows,
   parseLibraryPlace,
+  hasUndismissedMissing,
   parseMediaLibraryPrefs,
   resolveContextTarget,
   parseMediaSort,
@@ -191,10 +192,27 @@ describe("stepIndex", () => {
 
 describe("parseMediaLibraryPrefs", () => {
   it("reads the saved view and caption choice, defaulting to masonry without names", () => {
-    expect(parseMediaLibraryPrefs({ view: "grid", showNames: true })).toEqual({ view: "grid", showNames: true });
-    expect(parseMediaLibraryPrefs({ view: "list" })).toEqual({ view: "list", showNames: false });
-    expect(parseMediaLibraryPrefs(null)).toEqual({ view: "masonry", showNames: false });
-    expect(parseMediaLibraryPrefs({ view: "carousel", showNames: "yes" })).toEqual({ view: "masonry", showNames: false });
+    expect(parseMediaLibraryPrefs({ view: "grid", showNames: true })).toEqual({
+      view: "grid",
+      showNames: true,
+      dismissedMissingIds: [],
+    });
+    expect(parseMediaLibraryPrefs({ view: "list" })).toMatchObject({ view: "list", showNames: false });
+    expect(parseMediaLibraryPrefs(null)).toMatchObject({ view: "masonry", showNames: false });
+    expect(parseMediaLibraryPrefs({ view: "carousel", showNames: "yes" })).toMatchObject({ view: "masonry", showNames: false });
+  });
+
+  it("keeps only string ids of a dismissed missing-files banner", () => {
+    expect(parseMediaLibraryPrefs({ dismissedMissingIds: ["a", 1, null, "b"] }).dismissedMissingIds).toEqual(["a", "b"]);
+    expect(parseMediaLibraryPrefs({ dismissedMissingIds: "a" }).dismissedMissingIds).toEqual([]);
+  });
+
+  it("brings the banner back only for files the dismissal didn't cover", () => {
+    expect(hasUndismissedMissing(["a", "b"], [])).toBe(true);
+    expect(hasUndismissedMissing(["a", "b"], ["b", "a"])).toBe(false);
+    expect(hasUndismissedMissing(["a"], ["a", "b"])).toBe(false);
+    expect(hasUndismissedMissing(["a", "c"], ["a", "b"])).toBe(true);
+    expect(hasUndismissedMissing([], [])).toBe(false);
   });
 
   it("knows which views are photo-first", () => {

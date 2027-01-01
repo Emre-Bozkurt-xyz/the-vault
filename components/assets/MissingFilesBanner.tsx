@@ -1,6 +1,6 @@
 "use client";
 
-import { ArchiveRestore } from "lucide-react";
+import { ArchiveRestore, X } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { fileCount } from "@/lib/asset-restore";
@@ -8,9 +8,18 @@ import { fileCount } from "@/lib/asset-restore";
 /**
  * Shown at the top of the media library while some of the user's files have
  * lost their contents in storage. Calm on purpose: nothing is broken that the
- * user can't fix with their own copies.
+ * user can't fix with their own copies. Dismissing it is for good, for these
+ * files: the page shows it again only when others go missing.
  */
-export function MissingFilesBanner({ count, onRestore }: { count: number; onRestore: () => void }) {
+export function MissingFilesBanner({
+  count,
+  onRestore,
+  onDismiss,
+}: {
+  count: number;
+  onRestore: () => void;
+  onDismiss: () => void;
+}) {
   if (count <= 0) return null;
 
   return (
@@ -30,9 +39,22 @@ export function MissingFilesBanner({ count, onRestore }: { count: number; onRest
           <span className="text-muted-foreground">Restore them from your copies.</span>
         </p>
       </div>
-      <Button type="button" variant="outline" className="self-start sm:self-auto" onClick={onRestore}>
-        Restore files
-      </Button>
+      <div className="flex items-center gap-1.5">
+        <Button type="button" variant="outline" onClick={onRestore}>
+          Restore files
+        </Button>
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon"
+          className="text-muted-foreground"
+          aria-label="Dismiss"
+          title="Dismiss"
+          onClick={onDismiss}
+        >
+          <X className="size-4" />
+        </Button>
+      </div>
     </div>
   );
 }

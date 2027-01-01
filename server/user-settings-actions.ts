@@ -7,7 +7,7 @@ import {
   getExtensionManifest,
   getInstalledExtensionIds,
 } from "@/lib/extension-host/manifests";
-import { MEDIA_VIEWS, parseMediaLibraryPrefs } from "@/lib/media-library";
+import { MAX_DISMISSED_MISSING, MEDIA_VIEWS, parseMediaLibraryPrefs } from "@/lib/media-library";
 import { canonicalizeBinding, isValidBinding } from "@/lib/shortcuts/binding";
 import { isShortcutId } from "@/lib/shortcuts/registry";
 import { requireActiveUser } from "@/server/authz";
@@ -200,7 +200,8 @@ export async function setConfirmMoveToBinAction(input: unknown) {
 }
 
 /**
- * Remembers the media library's view format (masonry, grid, list, details).
+ * Remembers the media library's view format (masonry, grid, list, details),
+ * its captions, and a dismissed "missing their contents" banner.
  * Its own row, `files-assets/media-library`, so saving the Files & assets
  * settings section (which rewrites `files-assets/defaults`) never resets it.
  */
@@ -211,7 +212,13 @@ export async function setMediaLibraryViewAction(input: unknown) {
   const patch = z
     .union([
       z.enum(MEDIA_VIEWS).transform((view) => ({ view })),
-      z.object({ view: z.enum(MEDIA_VIEWS).optional(), showNames: z.boolean().optional() }).strict(),
+      z
+        .object({
+          view: z.enum(MEDIA_VIEWS).optional(),
+          showNames: z.boolean().optional(),
+          dismissedMissingIds: z.array(z.string().uuid()).max(MAX_DISMISSED_MISSING).optional(),
+        })
+        .strict(),
     ])
     .parse(input);
   const scope = { userId: user.id, namespace: "files-assets", key: "media-library" } as const;

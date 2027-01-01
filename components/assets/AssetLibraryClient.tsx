@@ -94,8 +94,10 @@ import { fileCountLabel } from "@/lib/bulk-download";
 import { formatBytes } from "@/lib/format";
 import {
   EMPTY_SELECTION,
+  MAX_DISMISSED_MISSING,
   applySelectionClick,
   folderPreviewThumbs,
+  hasUndismissedMissing,
   parseLibraryPlace,
   pruneSelection,
   resolveContextTarget,
@@ -207,6 +209,7 @@ export function AssetLibraryClient({
   // `settings` notice re-renders this page), unless this tab changed it itself.
   const [view, setView] = useServerSyncedState(initialPrefs.view);
   const [showNames, setShowNames] = useServerSyncedState(initialPrefs.showNames);
+  const [dismissedMissing, setDismissedMissing] = useServerSyncedState(initialPrefs.dismissedMissingIds);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const folderInputRef = useRef<HTMLInputElement>(null);
   // The place, folder, filters, the single selected asset and the viewer live
@@ -236,7 +239,7 @@ export function AssetLibraryClient({
   const viewerPushed = useRef(false);
   const healedPosters = useRef(new Set<string>());
   // Files whose contents are gone from storage (incident 2026-12-02): a banner
-  // offers to restore them, and their tiles say "File missing".
+  // offers to restore them until dismissed, and their tiles say "File missing".
   const { missing, refresh: refreshMissing } = useMissingAssets();
   const missingIds = useMemo(() => new Set(missing.map((asset) => asset.id)), [missing]);
   const [restoreOpen, setRestoreOpen] = useState(false);
@@ -820,6 +823,20 @@ export function AssetLibraryClient({
     void setMediaLibraryViewAction({ showNames: next }).catch(() => undefined);
   }
 
+  /** Hides the banner for the files missing now, on every device. */
+  function dismissMissing() {
+    const previous = dismissedMissing;
+    const save = (ids: string[]) => {
+      setDismissedMissing(ids);
+      void setMediaLibraryViewAction({ dismissedMissingIds: ids }).catch(() => undefined);
+    };
+    save([...missingIds].slice(0, MAX_DISMISSED_MISSING));
+    showWorkspaceToast({
+      message: "Hidden. Restore missing files stays in the library's right-click menu.",
+      action: { label: "Undo", run: () => save(previous) },
+    });
+  }
+
   function enqueueInto(files: File[], folderId: string | null) {
     if (files.length > 0) uploads.enqueue(files, undefined, { folderId });
   }
@@ -949,6 +966,7 @@ export function AssetLibraryClient({
         onViewChange={changeView}
         sort={sortMode}
         onSortChange={setSortMode}
+        onRestoreMissing={missing.length > 0 ? () => setRestoreOpen(true) : undefined}
       />
     );
   })();
@@ -1034,7 +1052,13 @@ export function AssetLibraryClient({
           </div>
         ) : null}
 
-        <MissingFilesBanner count={missing.length} onRestore={() => setRestoreOpen(true)} />
+        {hasUndismissedMissing(missingIds, dismissedMissing) ? (
+          <MissingFilesBanner
+            count={missing.length}
+            onRestore={() => setRestoreOpen(true)}
+            onDismiss={dismissMissing}
+          />
+        ) : null}
 
         <header className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
           <div className="flex min-w-0 items-center gap-1">
