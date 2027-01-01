@@ -15,8 +15,8 @@ test("the Share dialog and a shared folder fit a phone", async ({ page, owner, c
     await page.getByRole("button", { name: `Actions for folder ${name}` }).click();
     await page.getByRole("menuitem", { name: "Share…" }).click();
     const dialog = page.getByRole("dialog");
-    await dialog.getByRole("button", { name: "Create invitation link" }).click();
-    await expect(dialog.getByRole("textbox", { name: "Invitation link" })).toBeVisible();
+    await dialog.getByRole("button", { name: "Create invite link" }).click();
+    await expect(dialog.getByRole("button", { name: "Copy invite link" })).toBeVisible();
     expect(await dialog.evaluate((element) => element.scrollWidth - element.clientWidth)).toBeLessThanOrEqual(0);
     if (dir) await page.screenshot({ path: `${dir}/phone-share.png` });
 

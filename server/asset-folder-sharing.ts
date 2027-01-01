@@ -47,6 +47,7 @@ export async function getFolderSharing(userId: string, folderId: string) {
         userId: users.id,
         name: displayName,
         username: users.username,
+        image: users.image,
         role: assetFolderPermissions.role,
       })
       .from(assetFolderPermissions)

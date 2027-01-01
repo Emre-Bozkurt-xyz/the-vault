@@ -72,8 +72,9 @@ test("an invitation link lets someone join, add photos and organize them", async
   await folderItem(page, trip.name).click({ button: "right" });
   await page.getByRole("menuitem", { name: "Share…" }).click();
   const dialog = page.getByRole("dialog");
-  await dialog.getByRole("button", { name: "Create invitation link" }).click();
-  const link = await dialog.getByRole("textbox", { name: "Invitation link" }).inputValue();
+  await dialog.getByRole("button", { name: "Create invite link" }).click();
+  await dialog.getByRole("button", { name: "Copy invite link" }).click();
+  const link = await page.evaluate(() => navigator.clipboard.readText());
   expect(link).toContain("/join/");
   await shot(page, "share-dialog");
 
@@ -136,9 +137,12 @@ test("the owner invites by name, changes the role and removes the person", async
   await page.getByRole("button", { name: `Actions for folder ${trip.name}` }).click();
   await page.getByRole("menuitem", { name: "Share…" }).click();
   const dialog = page.getByRole("dialog");
-  await dialog.getByPlaceholder("Name, username, or email").fill(collaborator.email);
-  await dialog.getByLabel("What they can do").selectOption("viewer");
-  await dialog.getByRole("button", { name: "Invite" }).click();
+  await expect(dialog.getByRole("button", { name: "Invite", exact: true })).toHaveCount(0);
+  await dialog.getByPlaceholder("Add people by name or email").fill(collaborator.email);
+  await dialog.getByRole("button", { name: "Role: Can edit" }).click();
+  await page.getByRole("menuitemradio", { name: "Can view" }).click();
+  await shot(page, "share-invite");
+  await dialog.getByRole("button", { name: "Invite", exact: true }).click();
   const people = dialog.getByRole("list", { name: "People with access" });
   await expect(people.getByRole("listitem")).toHaveCount(1);
   await shot(page, "share-people");
@@ -157,13 +161,43 @@ test("the owner invites by name, changes the role and removes the person", async
   await guest.keyboard.press("Escape");
 
   // A new role and a removal reach the open page without a reload.
-  await people.getByRole("combobox").selectOption("editor");
+  await people.getByRole("button", { name: /: Can view$/ }).click();
+  await shot(page, "share-role-menu");
+  await page.getByRole("menuitemradio", { name: "Can edit" }).click();
   await expect(guest.getByText("(view only)")).toHaveCount(0);
   await expect(guest.getByRole("button", { name: /^New/ }).first()).toBeVisible();
-  await people.getByRole("button", { name: /^Remove/ }).click();
+  await people.getByRole("button", { name: /: Can edit$/ }).click();
+  await page.getByRole("menuitem", { name: "Remove" }).click();
   await expect(people).toHaveCount(0);
   await expect(guest.getByRole("heading", { name: "This folder isn't here" })).toBeVisible();
   expect((await guest.request.get(`/api/assets/${photoId}/content`)).status()).toBe(404);
+});
+
+test("a view link is made, limited, and turned off from its row", async ({ page, trip }) => {
+  await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
+  await page.goto(`/assets?folder=${trip.id}`);
+  await page.getByRole("button", { name: `Actions for folder ${trip.name}` }).click();
+  await page.getByRole("menuitem", { name: "Share…" }).click();
+  const row = page.getByRole("dialog").getByRole("group", { name: "View link" });
+  const settings = row.getByRole("button", { name: "View link settings" });
+  await row.getByRole("button", { name: "Create view link" }).click();
+  await row.getByRole("button", { name: "Copy view link" }).click();
+  const link = await page.evaluate(() => navigator.clipboard.readText());
+  expect((await page.request.get(link)).status()).toBe(200);
+
+  await settings.click();
+  await shot(page, "share-view-menu");
+  await page.getByRole("menuitemcheckbox", { name: "Allow downloads" }).click();
+  await expect(row).toContainText("No downloads.");
+  await settings.click();
+  await page.getByRole("menuitemradio", { name: "In 7 days" }).click();
+  await expect(row).toContainText(/Expires .+ No downloads\./);
+  await shot(page, "share-links-on");
+
+  await settings.click();
+  await page.getByRole("menuitem", { name: "Turn off" }).click();
+  await expect(row.getByRole("button", { name: "Create view link" })).toBeVisible();
+  expect((await page.request.get(link)).status()).toBe(404);
 });
 
 test("a member can leave, and their own library never mixes with the folder", async ({

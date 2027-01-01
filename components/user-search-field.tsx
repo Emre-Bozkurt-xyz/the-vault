@@ -20,6 +20,8 @@ type UserSearchFieldProps = {
   placeholder?: string;
   required?: boolean;
   priorityUsers?: UserSearchResult[];
+  /** Told what the field holds, typed or picked. */
+  onQueryChange?: (query: string) => void;
 };
 
 export function UserSearchField({
@@ -28,6 +30,7 @@ export function UserSearchField({
   placeholder = "Nickname, username, or email",
   required = false,
   priorityUsers = [],
+  onQueryChange,
 }: UserSearchFieldProps) {
   const [query, setQuery] = useState("");
   const [selectedUser, setSelectedUser] = useState<UserSearchResult | null>(null);
@@ -100,6 +103,7 @@ export function UserSearchField({
         onChange={(event) => {
           setSelectedUser(null);
           setQuery(event.target.value);
+          onQueryChange?.(event.target.value);
         }}
         onFocus={() => {
           setFocused(true);
@@ -111,7 +115,7 @@ export function UserSearchField({
         }}
       />
       {displayResults.length > 0 ? (
-        <div className="absolute left-0 right-0 top-[calc(100%+0.35rem)] z-20 overflow-hidden rounded-2xl border border-border/70 bg-popover text-popover-foreground shadow-xl">
+        <div className="absolute left-0 right-0 top-[calc(100%+0.35rem)] z-20 max-h-64 overflow-y-auto rounded-2xl border border-border/70 bg-popover text-popover-foreground shadow-xl">
           {displayResults.map((user) => (
             <button
               key={user.id}
@@ -120,7 +124,9 @@ export function UserSearchField({
               onMouseDown={(event) => event.preventDefault()}
               onClick={() => {
                 setSelectedUser(user);
-                setQuery(user.username ? `@${user.username}` : user.email ?? "");
+                const picked = user.username ? `@${user.username}` : (user.email ?? user.nickname ?? "");
+                setQuery(picked);
+                onQueryChange?.(picked);
                 setOpen(false);
               }}
             >
