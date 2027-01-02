@@ -1,24 +1,22 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import { Folder, Share2, Trash2 } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { Link2, Share2 } from "lucide-react";
 
 import {
-  consumePendingDocumentCommand,
-  subscribeToDocumentCommand,
-} from "@/lib/document-command-events";
-import { useLiveFriends } from "@/lib/live/friends";
-import { DocumentLinkAccessFields } from "@/components/document-link-access-fields";
+  ChoiceText,
+  LinkMenuEnd,
+  ShareLinkRow,
+  type RoleDetails,
+  type ShareRole,
+} from "@/components/share/ShareParts";
+import { SharePeople, type SharePerson } from "@/components/share/SharePeople";
+import { useCopyLink } from "@/components/share/useCopyLink";
 import { Button } from "@/components/ui/button";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogHeader,
-  DialogTitle,
-  DialogTrigger,
-} from "@/components/ui/dialog";
-import { UserSearchField } from "@/components/user-search-field";
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
+import { DropdownMenuRadioGroup, DropdownMenuRadioItem } from "@/components/ui/dropdown-menu";
+import { consumePendingDocumentCommand, subscribeToDocumentCommand } from "@/lib/document-command-events";
+import { useLiveFriends, type LiveFriend } from "@/lib/live/friends";
 import {
   removeCollaboratorAction,
   shareDocumentAction,
@@ -26,36 +24,66 @@ import {
   updateDocumentShareLinkAction,
 } from "@/server/documents";
 
-type ShareUser = {
-  id: string;
-  name: string | null;
-  username?: string | null;
-  email: string | null;
-  image?: string | null;
-};
-
 type Collaborator = {
   userId: string;
   name: string | null;
   email: string | null;
-  role: string;
+  image?: string | null;
+  role: "owner" | ShareRole;
 };
 
 type FolderCollaborator = {
   userId: string;
   name: string | null;
   email: string | null;
-  role: string;
+  image?: string | null;
+  role: ShareRole;
   folderName: string;
 };
 
 type ActiveShareLink = {
   id: string;
   scope: "anyone" | "members";
-  role: "viewer" | "editor";
-  createdAt: Date;
+  role: ShareRole;
 } | null;
 
+const ROLES: RoleDetails = {
+  editor: "Read and change this document.",
+  viewer: "Read this document.",
+};
+
+const LINK_MODES = [
+  {
+    id: "anyone-viewer",
+    label: "Anyone can view",
+    detail: "No account needed.",
+    row: "Anyone can view, no account needed.",
+  },
+  {
+    id: "members-viewer",
+    label: "Only signed-in people can view",
+    detail: "They need a Vault account.",
+    row: "Only signed-in people can view.",
+  },
+  {
+    // Reading an edit link needs no account (docs/04 §"Supported link modes").
+    id: "members-editor",
+    label: "Signed-in people can edit",
+    detail: "Everyone else with the link can view.",
+    row: "Signed-in people can edit, anyone can view.",
+  },
+] as const;
+
+type LinkMode = (typeof LINK_MODES)[number]["id"];
+
+const nameOf = (person: { name: string | null; email: string | null }) =>
+  person.name ?? person.email ?? "Unnamed user";
+
+/**
+ * "Share" for a document: people with a role, people who have it through a
+ * folder, and one link. Changes save as they are made; the page re-renders with
+ * the new state.
+ */
 export function DocumentShareDialog({
   documentId,
   collaborators,
@@ -66,23 +94,15 @@ export function DocumentShareDialog({
   documentId: string;
   collaborators: Collaborator[];
   folderCollaborators?: FolderCollaborator[];
-  friends: ShareUser[];
+  friends: LiveFriend[];
   activeShareLink: ActiveShareLink;
 }) {
-  const currentMode = activeShareLink
-    ? `${activeShareLink.scope}-${activeShareLink.role}`
-    : "off";
   // Live: a friendship accepted or ended elsewhere reaches the open picker.
   const liveFriends = useLiveFriends(friends);
-  const priorityUsers = liveFriends.map((friend) => ({
-    id: friend.id,
-    nickname: friend.name,
-    username: friend.username ?? null,
-    email: friend.email,
-    image: friend.image ?? null,
-    priorityLabel: "Friend",
-  }));
+  const popupRef = useRef<HTMLDivElement>(null);
   const [open, setOpen] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
   // Opened directly by the `/share` command palette action, including the case
   // where this dialog was just mounted by revealing the context panel.
@@ -100,173 +120,121 @@ export function DocumentShareDialog({
     });
   }, []);
 
+  /** Runs one change; resolves to whether it worked, after showing why not. */
+  async function save(
+    action: (form: FormData) => Promise<{ error: string | null } | void>,
+    fields: Record<string, string>,
+  ) {
+    setBusy(true);
+    setError(null);
+    try {
+      const form = new FormData();
+      for (const [name, value] of Object.entries({ documentId, ...fields })) form.set(name, value);
+      const result = await action(form);
+      if (result?.error) {
+        setError(result.error);
+        return false;
+      }
+      return true;
+    } catch {
+      setError("Something went wrong. Try again.");
+      return false;
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const people: SharePerson[] = [
+    ...collaborators.flatMap((person) =>
+      person.role === "owner"
+        ? []
+        : [{ ...person, role: person.role, name: nameOf(person), detail: person.name ? person.email : null }],
+    ),
+    ...folderCollaborators.map((person) => ({
+      ...person,
+      name: nameOf(person),
+      through: `Through folder “${person.folderName}”`,
+    })),
+  ];
+
   return (
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger render={<Button type="button" variant="outline" />}>
         <Share2 className="size-4" />
         Share
       </DialogTrigger>
-      <DialogContent className="max-h-[min(88dvh,48rem)] overflow-hidden p-0 sm:max-w-2xl">
-        <DialogHeader className="border-b border-border/60 px-5 pb-4 pt-5">
+      {/* Focus and scrolling as in the media Share dialog (`ShareLinkDialog`). */}
+      <DialogContent
+        ref={popupRef}
+        initialFocus={popupRef}
+        className="grid-cols-[minmax(0,1fr)] gap-5 [@media(max-height:34rem)]:max-h-[94dvh] [@media(max-height:34rem)]:overflow-y-auto"
+      >
+        <DialogHeader>
           <DialogTitle>Share document</DialogTitle>
-          <DialogDescription>
-            Invite people directly or create temporary access through a link.
-          </DialogDescription>
         </DialogHeader>
-
-        <div className="max-h-[calc(min(88dvh,48rem)-5.8rem)] overflow-y-auto px-5 py-5">
-          <section>
-            <h3 className="text-sm font-semibold">Invite people</h3>
-            <p className="mt-1 text-sm text-muted-foreground">
-              Friends appear first, then other matching Vault users.
-            </p>
-            <form action={shareDocumentAction} className="mt-4 grid gap-3 sm:grid-cols-[1fr_140px_auto]">
-              <input type="hidden" name="documentId" value={documentId} />
-              <UserSearchField
-                placeholder="Nickname, username, or email"
-                priorityUsers={priorityUsers}
-                required
-              />
-              <select
-                name="role"
-                className="h-9 rounded-md border border-border/70 bg-background/70 px-3 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
-                defaultValue="viewer"
-              >
-                <option value="viewer">Viewer</option>
-                <option value="editor">Editor</option>
-              </select>
-              <Button type="submit">Invite</Button>
-            </form>
-          </section>
-
-          <section className="mt-6 border-t border-border/60 pt-5">
-            <div className="flex items-center justify-between gap-3">
-              <div>
-                <h3 className="text-sm font-semibold">People with access</h3>
-                <p className="mt-1 text-sm text-muted-foreground">
-                  Direct shares stay until removed.
-                </p>
-              </div>
-            </div>
-            <div className="mt-3 divide-y divide-border/60 rounded-md border border-border/60">
-              {collaborators.map((collaborator) => (
-                <div
-                  key={collaborator.userId}
-                  className="grid items-center gap-3 px-3 py-2 text-sm sm:grid-cols-[minmax(0,1fr)_170px_2rem]"
-                >
-                  <div className="min-w-0">
-                    <p className="truncate font-medium">
-                      {collaborator.name ?? collaborator.email ?? "Unnamed user"}
-                    </p>
-                    <p className="truncate text-xs text-muted-foreground">
-                      {collaborator.email}
-                    </p>
-                  </div>
-
-                  {collaborator.role === "owner" ? (
-                    <span className="text-xs font-medium text-muted-foreground">
-                      owner
-                    </span>
-                  ) : (
-                    <form
-                      action={updateCollaboratorRoleAction}
-                      className="flex items-center gap-2"
-                    >
-                      <input type="hidden" name="documentId" value={documentId} />
-                      <input
-                        type="hidden"
-                        name="userId"
-                        value={collaborator.userId}
-                      />
-                      <select
-                        name="role"
-                        className="h-8 w-full rounded-md border border-border/70 bg-background/70 px-2 text-xs"
-                        defaultValue={collaborator.role}
-                      >
-                        <option value="viewer">Viewer</option>
-                        <option value="editor">Editor</option>
-                      </select>
-                      <Button type="submit" variant="ghost" size="xs">
-                        Save
-                      </Button>
-                    </form>
-                  )}
-
-                  {collaborator.role === "owner" ? (
-                    <span />
-                  ) : (
-                    <form action={removeCollaboratorAction}>
-                      <input type="hidden" name="documentId" value={documentId} />
-                      <input
-                        type="hidden"
-                        name="userId"
-                        value={collaborator.userId}
-                      />
-                      <Button
-                        type="submit"
-                        variant="ghost"
-                        size="icon-sm"
-                        aria-label="Remove collaborator"
-                        title="Remove collaborator"
-                      >
-                        <Trash2 className="size-4" />
-                      </Button>
-                    </form>
-                  )}
-                </div>
-              ))}
-            </div>
-          </section>
-
-          {folderCollaborators.length > 0 ? (
-            <section className="mt-6 border-t border-border/60 pt-5">
-              <h3 className="text-sm font-semibold">Through folders</h3>
-              <p className="mt-1 text-sm text-muted-foreground">
-                These people already have access because a folder containing this
-                document is shared with them. Manage them from the folder.
-              </p>
-              <div className="mt-3 divide-y divide-border/60 rounded-md border border-border/60">
-                {folderCollaborators.map((collaborator) => (
-                  <div
-                    key={`${collaborator.userId}-${collaborator.folderName}`}
-                    className="flex items-center gap-3 px-3 py-2 text-sm"
-                  >
-                    <div className="min-w-0 flex-1">
-                      <p className="truncate font-medium">
-                        {collaborator.name ??
-                          collaborator.email ??
-                          "Unnamed user"}
-                      </p>
-                      <p className="flex items-center gap-1 truncate text-xs text-muted-foreground">
-                        <Folder className="size-3 shrink-0" />
-                        via {collaborator.folderName}
-                      </p>
-                    </div>
-                    <span className="shrink-0 text-xs font-medium text-muted-foreground">
-                      {collaborator.role}
-                    </span>
-                  </div>
-                ))}
-              </div>
-            </section>
-          ) : null}
-
-          <section className="mt-6 border-t border-border/60 pt-5">
-            <h3 className="text-sm font-semibold">Link access</h3>
-            <p className="mt-1 text-sm text-muted-foreground">
-              The URL stays the same while these settings control who can use
-              it.
-            </p>
-            <form action={updateDocumentShareLinkAction} className="mt-4 grid gap-3">
-              <input type="hidden" name="documentId" value={documentId} />
-              <DocumentLinkAccessFields
-                currentMode={currentMode}
-                activeShareLinkId={activeShareLink?.id ?? null}
-              />
-            </form>
-          </section>
-        </div>
+        <SharePeople
+          people={people}
+          friends={liveFriends}
+          roles={ROLES}
+          defaultRole="viewer"
+          busy={busy}
+          error={error}
+          onInvite={(who, role) => save(shareDocumentAction, { ...who, role })}
+          onRoleChange={(person, role) => void save(updateCollaboratorRoleAction, { userId: person.userId, role })}
+          onRemove={(person) => void save(removeCollaboratorAction, { userId: person.userId })}
+        />
+        <section aria-label="Link" className="border-t border-border/60 pt-5">
+          <DocumentLinkRow
+            link={activeShareLink}
+            busy={busy}
+            onModeChange={(mode) => save(updateDocumentShareLinkAction, { mode })}
+          />
+        </section>
       </DialogContent>
     </Dialog>
+  );
+}
+
+function DocumentLinkRow({
+  link,
+  busy,
+  onModeChange,
+}: {
+  link: ActiveShareLink;
+  busy: boolean;
+  onModeChange: (mode: LinkMode | "off") => Promise<boolean>;
+}) {
+  const { copied, copy } = useCopyLink();
+  const mode = link ? LINK_MODES.find(({ id }) => id === `${link.scope}-${link.role}`) : undefined;
+
+  return (
+    <ShareLinkRow
+      icon={Link2}
+      name="Share link"
+      // While off, this is what Create makes.
+      detail={(mode ?? LINK_MODES[0]).row}
+      on={link !== null}
+      disabled={busy}
+      copied={copied}
+      onCreate={() => void onModeChange("anyone-viewer")}
+      onCopy={() => link && void copy(`/share/${link.id}`)}
+      menu={
+        <>
+          <DropdownMenuRadioGroup
+            value={mode?.id ?? null}
+            onValueChange={(next: LinkMode) => {
+              if (next !== mode?.id) void onModeChange(next);
+            }}
+          >
+            {LINK_MODES.map(({ id, label, detail }) => (
+              <DropdownMenuRadioItem key={id} value={id} closeOnClick className="py-1.5">
+                <ChoiceText label={label} detail={detail} />
+              </DropdownMenuRadioItem>
+            ))}
+          </DropdownMenuRadioGroup>
+          <LinkMenuEnd onTurnOff={() => void onModeChange("off")} />
+        </>
+      }
+    />
   );
 }

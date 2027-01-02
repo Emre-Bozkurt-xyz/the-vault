@@ -293,12 +293,14 @@ export async function updateFolderDefaultTagsAction(formData: FormData) {
   revalidateWorkspace();
 }
 
-export async function shareFolderAction(formData: FormData) {
+/** Gives one person a role; sharing again changes it. Returns what to tell the owner when it can't. */
+export async function shareFolderAction(formData: FormData): Promise<{ error: string | null }> {
   const user = await requireActiveUser();
   const input = folderShareSchema.parse({
     folderId: formData.get("folderId"),
-    userId: formData.get("userId"),
-    query: formData.get("query"),
+    // One of the two; a field left out reads as null, which isn't "optional".
+    userId: formData.get("userId") ?? undefined,
+    query: formData.get("query") ?? undefined,
     role: formData.get("role"),
   });
 
@@ -324,8 +326,11 @@ export async function shareFolderAction(formData: FormData) {
         )
         .limit(1);
 
-  if (!targetUser || targetUser.id === user.id) {
-    return;
+  if (!targetUser) {
+    return { error: "No Vault user with that name or email." };
+  }
+  if (targetUser.id === user.id) {
+    return { error: "This folder is already yours." };
   }
 
   await db
@@ -344,6 +349,7 @@ export async function shareFolderAction(formData: FormData) {
     await collectFolderSubtree(user.id, input.folderId),
     [targetUser.id],
   );
+  return { error: null };
 }
 
 export async function updateFolderCollaboratorRoleAction(formData: FormData) {
@@ -439,6 +445,7 @@ export async function getFolderSettingsData(folderId: string) {
         userId: users.id,
         name: users.name,
         email: users.email,
+        image: users.image,
         role: folderPermissions.role,
       })
       .from(folderPermissions)

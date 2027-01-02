@@ -92,9 +92,10 @@ Sharing behavior:
 - The share user picker can prioritize existing friends while still searching all registered users.
 - Reusable user-search suggestions only render while the input is focused, so stale suggestion popovers do not cover the share modal after focus moves elsewhere.
 - Sharing still checks `canShareDocument()` server-side and stores collaborator relationships by `users.id`, not username/email.
-- Collaborators are displayed as compact thin access rows in the share modal. Owner rows cannot be removed or downgraded.
+- `shareDocumentAction()` and `shareFolderAction()` return `{ error }` (no such user, already yours) for the dialog to show. Invites, role changes, removals and link changes revalidate the document route without redirecting, so the dialog stays open.
+- Collaborators are one line each with a role menu; people who have access through a folder are listed read-only. The owner is not listed, and cannot be removed or downgraded.
 - `updateDocumentShareLinkAction()` lets owners enable, disable, or change the access level of one stable copyable link. Modes are off, anyone-viewer, members-viewer, and members-editor.
-- Link setting updates revalidate the document route without redirecting, so the share modal can stay open after saving link settings.
+- "Create" makes an anyone-viewer link; the link's menu changes the mode or turns it off. Turning it on again brings back the same URL.
 - `/share/[token]` renders read-only access for anonymous visitors when allowed and emits OpenGraph/Twitter metadata plus `/share/[token]/og` preview images for anonymous-readable links. Signed-in Vault members opening a members-editor link are redirected into `/docs/[docId]?share=...`, where saves and collaboration room access are authorized by the share link instead of a permanent permission row. Sign-in-only viewer links keep generic metadata to avoid leaking private document titles/snippets.
 ```
 

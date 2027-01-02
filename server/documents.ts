@@ -843,13 +843,15 @@ export async function restoreArchivedDocumentAction(formData: FormData) {
  * archived first. `deletedAt` is guaranteed non-null by the filter.
  */
 
-export async function shareDocumentAction(formData: FormData) {
+/** Gives one person a role; sharing again changes it. Returns what to tell the owner when it can't. */
+export async function shareDocumentAction(formData: FormData): Promise<{ error: string | null }> {
   const user = await requireActiveUser();
 
   const input = shareDocumentSchema.parse({
     documentId: formData.get("documentId"),
-    userId: formData.get("userId"),
-    query: formData.get("query"),
+    // One of the two; a field left out reads as null, which isn't "optional".
+    userId: formData.get("userId") ?? undefined,
+    query: formData.get("query") ?? undefined,
     role: formData.get("role"),
   });
 
@@ -878,8 +880,11 @@ export async function shareDocumentAction(formData: FormData) {
         )
         .limit(1);
 
-  if (!targetUser || targetUser.id === user.id) {
-    redirect(`/docs/${input.documentId}`);
+  if (!targetUser) {
+    return { error: "No Vault user with that name or email." };
+  }
+  if (targetUser.id === user.id) {
+    return { error: "This document is already yours." };
   }
 
   await db
@@ -898,7 +903,8 @@ export async function shareDocumentAction(formData: FormData) {
     });
 
   await publishDocumentsChanged([input.documentId], { users: [targetUser.id] });
-  redirect(`/docs/${input.documentId}`);
+  revalidatePath(`/docs/${input.documentId}`);
+  return { error: null };
 }
 
 export async function shareDocumentWithFriendAction(formData: FormData) {
@@ -982,7 +988,7 @@ export async function updateCollaboratorRoleAction(formData: FormData) {
 
   await notifyCollabAccessChanged({ documentIds: [input.documentId] });
   await publishDocumentsChanged([input.documentId], { users: [input.userId] });
-  redirect(`/docs/${input.documentId}`);
+  revalidatePath(`/docs/${input.documentId}`);
 }
 
 export async function removeCollaboratorAction(formData: FormData) {
@@ -1012,7 +1018,7 @@ export async function removeCollaboratorAction(formData: FormData) {
   await notifyCollabAccessChanged({ documentIds: [input.documentId] });
   // The resolver runs after the delete and no longer finds them: name them.
   await publishDocumentsChanged([input.documentId], { users: [input.userId] });
-  redirect(`/docs/${input.documentId}`);
+  revalidatePath(`/docs/${input.documentId}`);
 }
 
 export async function updateDocumentShareLinkAction(formData: FormData) {

@@ -1,11 +1,12 @@
 "use client";
 
 import { useEffect, useState, useTransition } from "react";
-import { FolderOpen, Tags, Trash2, Users } from "lucide-react";
+import { FolderOpen, Tags, Users } from "lucide-react";
 
 import { InheritedTagList } from "@/components/inherited-tag-list";
+import type { RoleDetails, ShareRole } from "@/components/share/ShareParts";
+import { SharePeople, type SharePerson } from "@/components/share/SharePeople";
 import { TagAutocompleteInput } from "@/components/tag-autocomplete-input";
-import { Button } from "@/components/ui/button";
 import {
   Dialog,
   DialogContent,
@@ -13,7 +14,6 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { UserSearchField } from "@/components/user-search-field";
 import { formatTagInput } from "@/lib/content-metadata";
 import { useLiveFriends } from "@/lib/live/friends";
 import { cn } from "@/lib/utils";
@@ -30,6 +30,11 @@ type FolderSettingsData = NonNullable<
 >;
 
 type SettingsSection = "tags" | "sharing";
+
+const ROLES: RoleDetails = {
+  editor: "Read and change everything inside.",
+  viewer: "Read everything inside.",
+};
 
 const sections: { id: SettingsSection; label: string; icon: typeof Tags }[] = [
   { id: "tags", label: "Default tags", icon: Tags },
@@ -63,6 +68,8 @@ export function FolderSettingsDialog({
     section: SettingsSection;
   } | null>(null);
   const [tagDraft, setTagDraft] = useState("");
+  // Kept with its folder, so it never shows on the next one opened.
+  const [shareError, setShareError] = useState<{ folderId: string; message: string } | null>(null);
   const [isPending, startTransition] = useTransition();
   const open = folder !== null;
   const isLoaded = Boolean(folder && data && data.folderId === folder.id);
@@ -92,6 +99,7 @@ export function FolderSettingsDialog({
   }, [folder]);
 
   function mutate(action: (fd: FormData) => Promise<unknown>, fd: FormData) {
+    setShareError(null);
     startTransition(async () => {
       await action(fd);
       if (folder) {
@@ -116,14 +124,31 @@ export function FolderSettingsDialog({
   // Live, like the document share picker: friendships changed elsewhere
   // reach the open dialog. Seeded from the dialog's own load once it is in.
   const friends = useLiveFriends(isLoaded ? data?.friends : undefined, { enabled: open });
-  const priorityUsers = friends.map((friend) => ({
-    id: friend.id,
-    nickname: friend.name,
-    username: friend.username ?? null,
-    email: friend.email,
-    image: friend.image ?? null,
-    priorityLabel: "Friend",
+  const people: SharePerson[] = (isLoaded && data ? data.collaborators : []).map((person) => ({
+    ...person,
+    name: person.name ?? person.email ?? "Unnamed user",
+    detail: person.name ? person.email : null,
   }));
+
+  function sharingForm(fields: Record<string, string>) {
+    const fd = new FormData();
+    for (const [name, value] of Object.entries({ folderId: folder?.id ?? "", ...fields })) fd.set(name, value);
+    return fd;
+  }
+
+  async function invite(who: { userId: string } | { query: string }, role: ShareRole) {
+    if (!folder) return false;
+    setShareError(null);
+    const result = await shareFolderAction(sharingForm({ ...who, role })).catch(() => ({
+      error: "Something went wrong. Try again.",
+    }));
+    if (result.error) {
+      setShareError({ folderId: folder.id, message: result.error });
+      return false;
+    }
+    setData((await getFolderSettingsData(folder.id)) ?? null);
+    return true;
+  }
 
   return (
     <Dialog
@@ -174,7 +199,7 @@ export function FolderSettingsDialog({
           ))}
         </div>
 
-        <div className="max-h-[calc(min(88dvh,42rem)-8.5rem)] overflow-y-auto px-5 py-5">
+        <div className="max-h-[calc(min(88dvh,42rem)-8.5rem)] min-h-80 overflow-y-auto px-5 py-5">
           {section === "tags" ? (
             <section>
               <h3 className="text-sm font-semibold">Default tags</h3>
@@ -208,119 +233,22 @@ export function FolderSettingsDialog({
               </div>
             </section>
           ) : (
-            <>
-              <section>
-                <h3 className="text-sm font-semibold">Invite people</h3>
-                <p className="mt-1 text-sm text-muted-foreground">
-                  Friends appear first, then other matching Vault users.
-                </p>
-                <form
-                  className="mt-4 grid gap-3 sm:grid-cols-[1fr_140px_auto]"
-                  onSubmit={(event) => {
-                    event.preventDefault();
-                    const fd = new FormData(event.currentTarget);
-                    if (folder) {
-                      fd.set("folderId", folder.id);
-                      mutate(shareFolderAction, fd);
-                      event.currentTarget.reset();
-                    }
-                  }}
-                >
-                  <UserSearchField
-                    placeholder="Nickname, username, or email"
-                    priorityUsers={priorityUsers}
-                    required
-                  />
-                  <select
-                    name="role"
-                    className="h-9 rounded-md border border-border/70 bg-background/70 px-3 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
-                    defaultValue="viewer"
-                  >
-                    <option value="viewer">Viewer</option>
-                    <option value="editor">Editor</option>
-                  </select>
-                  <Button type="submit" disabled={isPending}>
-                    Invite
-                  </Button>
-                </form>
-              </section>
-
-              <section className="mt-6 border-t border-border/60 pt-5">
-                <h3 className="text-sm font-semibold">People with access</h3>
-                <p className="mt-1 text-sm text-muted-foreground">
-                  Folder shares apply to everything inside this folder.
-                </p>
-
-                <div className="mt-3 divide-y divide-border/60 rounded-md border border-border/60">
-                  {!isLoaded ? (
-                    <p className="px-3 py-3 text-sm text-muted-foreground">
-                      Loading…
-                    </p>
-                  ) : data && data.collaborators.length > 0 ? (
-                    data.collaborators.map((collaborator) => (
-                      <div
-                        key={collaborator.userId}
-                        className="grid items-center gap-3 px-3 py-2 text-sm sm:grid-cols-[minmax(0,1fr)_170px_2rem]"
-                      >
-                        <div className="min-w-0">
-                          <p className="truncate font-medium">
-                            {collaborator.name ??
-                              collaborator.email ??
-                              "Unnamed user"}
-                          </p>
-                          <p className="truncate text-xs text-muted-foreground">
-                            {collaborator.email}
-                          </p>
-                        </div>
-
-                        <select
-                          className="h-8 w-full rounded-md border border-border/70 bg-background/70 px-2 text-xs"
-                          defaultValue={collaborator.role}
-                          disabled={isPending}
-                          onChange={(event) => {
-                            if (!folder) {
-                              return;
-                            }
-                            const fd = new FormData();
-                            fd.set("folderId", folder.id);
-                            fd.set("userId", collaborator.userId);
-                            fd.set("role", event.currentTarget.value);
-                            mutate(updateFolderCollaboratorRoleAction, fd);
-                          }}
-                        >
-                          <option value="viewer">Viewer</option>
-                          <option value="editor">Editor</option>
-                        </select>
-
-                        <Button
-                          type="button"
-                          variant="ghost"
-                          size="icon-sm"
-                          aria-label="Remove access"
-                          title="Remove access"
-                          disabled={isPending}
-                          onClick={() => {
-                            if (!folder) {
-                              return;
-                            }
-                            const fd = new FormData();
-                            fd.set("folderId", folder.id);
-                            fd.set("userId", collaborator.userId);
-                            mutate(removeFolderCollaboratorAction, fd);
-                          }}
-                        >
-                          <Trash2 className="size-4" />
-                        </Button>
-                      </div>
-                    ))
-                  ) : (
-                    <p className="px-3 py-3 text-sm text-muted-foreground">
-                      No one has folder access yet.
-                    </p>
-                  )}
-                </div>
-              </section>
-            </>
+            <SharePeople
+              people={people}
+              friends={friends}
+              roles={ROLES}
+              defaultRole="viewer"
+              busy={isPending}
+              ready={isLoaded}
+              error={shareError?.folderId === folder?.id ? shareError?.message : null}
+              onInvite={invite}
+              onRoleChange={(person, role) =>
+                mutate(updateFolderCollaboratorRoleAction, sharingForm({ userId: person.userId, role }))
+              }
+              onRemove={(person) =>
+                mutate(removeFolderCollaboratorAction, sharingForm({ userId: person.userId }))
+              }
+            />
           )}
         </div>
       </DialogContent>

@@ -3,13 +3,10 @@
 import { useEffect, useState } from "react";
 import { UserPlus } from "lucide-react";
 
-import { LinkMenuEnd, RoleChoices, RoleMenu, ShareLinkRow } from "@/components/assets/ShareDialogParts";
-import { useCopyLink } from "@/components/assets/useCopyLink";
-import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
-import { Button } from "@/components/ui/button";
-import { UserSearchField } from "@/components/user-search-field";
+import { LinkMenuEnd, RoleChoices, ShareLinkRow, type RoleDetails } from "@/components/share/ShareParts";
+import { SharePeople, type SharePerson } from "@/components/share/SharePeople";
+import { useCopyLink } from "@/components/share/useCopyLink";
 import { dispatchAssetsChanged } from "@/lib/asset-events";
-import type { SharedFolderRole } from "@/lib/asset-folders";
 import { useLiveFriends } from "@/lib/live/friends";
 import { showWorkspaceToast } from "@/lib/workspace-toast";
 import type { FolderSharing } from "@/server/asset-folder-sharing";
@@ -70,105 +67,43 @@ export function useFolderSharing(folderId: string) {
 
 type FolderSharingState = ReturnType<typeof useFolderSharing>;
 
+const ROLES: RoleDetails = {
+  editor: "Add, organize and bin files. Uses your storage.",
+  viewer: "See and download everything.",
+};
+
 /** Add someone, and the people already in. */
 export function FolderPeople({ state: { sharing, busy, error, call } }: { state: FolderSharingState }) {
   const friends = useLiveFriends();
-  const [query, setQuery] = useState("");
-  const [role, setRole] = useState<SharedFolderRole>("editor");
-  // Remounts the search field after an invitation, which empties it.
-  const [invited, setInvited] = useState(0);
-  const members = sharing?.members ?? [];
-  const memberIds = new Set(members.map((member) => member.userId));
 
-  async function invite(form: FormData) {
-    const userId = String(form.get("userId") ?? "");
-    const typed = String(form.get("query") ?? "").trim();
-    if (!userId && !typed) return;
-    if (await call("/people", "POST", { ...(userId ? { userId } : { query: typed }), role })) {
-      setInvited((current) => current + 1);
-      setQuery("");
-    }
-  }
-
-  async function remove(member: FolderSharing["members"][number]) {
+  async function remove(person: SharePerson) {
     const hadLink = Boolean(sharing?.joinLink);
-    if (await call(`/people?userId=${member.userId}`, "DELETE")) {
+    if (await call(`/people?userId=${person.userId}`, "DELETE")) {
       showWorkspaceToast({
         message: hadLink
-          ? `${member.name} was removed, and the invite link was replaced so they can't rejoin.`
-          : `${member.name} was removed.`,
+          ? `${person.name} was removed, and the invite link was replaced so they can't rejoin.`
+          : `${person.name} was removed.`,
         durationMs: 4000,
       });
     }
   }
 
   return (
-    <section aria-label="People" className="grid grid-cols-[minmax(0,1fr)] gap-3">
-      <form
-        className="grid gap-2"
-        onSubmit={(event) => {
-          event.preventDefault();
-          void invite(new FormData(event.currentTarget));
-        }}
-      >
-        <UserSearchField
-          key={invited}
-          placeholder="Add people by name or email"
-          onQueryChange={setQuery}
-          priorityUsers={friends
-            .filter((friend) => !memberIds.has(friend.id))
-            .map((friend) => ({
-              id: friend.id,
-              nickname: friend.name,
-              username: friend.username ?? null,
-              email: friend.email,
-              image: friend.image ?? null,
-              priorityLabel: "Friend",
-            }))}
-          required
-        />
-        {query.trim() ? (
-          <div className="flex items-center justify-end gap-2">
-            <RoleMenu label="Role" role={role} disabled={busy} onChange={setRole} />
-            <Button type="submit" size="sm" disabled={busy || !sharing}>
-              Invite
-            </Button>
-          </div>
-        ) : null}
-      </form>
-
-      {error ? (
-        <p className="text-xs text-destructive" role="alert">
-          {error}
-        </p>
-      ) : null}
-
-      {members.length > 0 ? (
-        <ul aria-label="People with access" className="-mr-1 grid max-h-[38dvh] gap-3 overflow-y-auto pr-1">
-          {members.map((member) => (
-            <li key={member.userId} className="flex items-center gap-3">
-              <Avatar className="size-8">
-                <AvatarImage src={member.image ?? undefined} alt="" />
-                <AvatarFallback>{member.name.slice(0, 1).toUpperCase()}</AvatarFallback>
-              </Avatar>
-              <div className="min-w-0 flex-1">
-                <p className="truncate text-sm font-medium">{member.name}</p>
-                {member.username ? (
-                  <p className="truncate text-xs text-muted-foreground">@{member.username}</p>
-                ) : null}
-              </div>
-              <RoleMenu
-                label={member.name}
-                role={member.role}
-                disabled={busy}
-                onChange={(next) => void call("/people", "POST", { userId: member.userId, role: next })}
-                onRemove={() => void remove(member)}
-              />
-            </li>
-          ))}
-        </ul>
-      ) : null}
-    </section>
+    <SharePeople
+      people={(sharing?.members ?? []).map((member) => ({
+        ...member,
+        detail: member.username ? `@${member.username}` : null,
+      }))}
+      friends={friends}
+      roles={ROLES}
+      defaultRole="editor"
+      busy={busy}
+      ready={sharing !== null}
+      error={error}
+      onInvite={async (who, role) => (await call("/people", "POST", { ...who, role })) !== null}
+      onRoleChange={(person, role) => void call("/people", "POST", { userId: person.userId, role })}
+      onRemove={(person) => void remove(person)}
+    />
   );
 }
 
@@ -199,7 +134,7 @@ export function InviteLinkRow({ state: { sharing, busy, call } }: { state: Folde
       menu={
         link ? (
           <>
-            <RoleChoices role={link.role} onChange={(role) => void call("/join-link", "POST", { role })} />
+            <RoleChoices role={link.role} roles={ROLES} onChange={(role) => void call("/join-link", "POST", { role })} />
             <LinkMenuEnd
               onReplace={() => void save({ replace: true })}
               onTurnOff={() => void call("/join-link", "DELETE")}

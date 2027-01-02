@@ -13,37 +13,48 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import type { SharedFolderRole } from "@/lib/asset-folders";
 import { cn } from "@/lib/utils";
 
-/** The pieces the Share dialog is built from, so its rows all look and work alike. */
+/** The pieces every Share dialog is built from, so their rows look and work alike. */
 
-const ROLES: Record<SharedFolderRole, { label: string; detail: string }> = {
-  editor: { label: "Can edit", detail: "Add, organize and bin files. Uses your storage." },
-  viewer: { label: "Can view", detail: "See and download everything." },
-};
+export type ShareRole = "viewer" | "editor";
+/** What each role means for the thing being shared, in a few words. */
+export type RoleDetails = Record<ShareRole, string>;
+
+const LABELS: Record<ShareRole, string> = { editor: "Can edit", viewer: "Can view" };
+
+export const roleLabel = (role: ShareRole) => LABELS[role];
+
+/** A menu item's words: what it is, and under it what that means. */
+export function ChoiceText({ label, detail }: { label: string; detail?: string }) {
+  return (
+    <span>
+      <span className="block">{label}</span>
+      {detail ? <span className="block text-xs text-muted-foreground">{detail}</span> : null}
+    </span>
+  );
+}
 
 /** The two roles as menu choices. Goes inside a menu. */
 export function RoleChoices({
   role,
+  roles,
   onChange,
 }: {
-  role: SharedFolderRole;
-  onChange: (role: SharedFolderRole) => void;
+  role: ShareRole;
+  roles: RoleDetails;
+  onChange: (role: ShareRole) => void;
 }) {
   return (
     <DropdownMenuRadioGroup
       value={role}
-      onValueChange={(next: SharedFolderRole) => {
+      onValueChange={(next: ShareRole) => {
         if (next !== role) onChange(next);
       }}
     >
       {(["editor", "viewer"] as const).map((option) => (
         <DropdownMenuRadioItem key={option} value={option} closeOnClick className="py-1.5">
-          <span>
-            <span className="block">{ROLES[option].label}</span>
-            <span className="block text-xs text-muted-foreground">{ROLES[option].detail}</span>
-          </span>
+          <ChoiceText label={LABELS[option]} detail={roles[option]} />
         </DropdownMenuRadioItem>
       ))}
     </DropdownMenuRadioGroup>
@@ -54,15 +65,17 @@ export function RoleChoices({
 export function RoleMenu({
   label,
   role,
+  roles,
   disabled,
   onChange,
   onRemove,
 }: {
   /** The button's accessible name, before the role. */
   label: string;
-  role: SharedFolderRole;
+  role: ShareRole;
+  roles: RoleDetails;
   disabled?: boolean;
-  onChange: (role: SharedFolderRole) => void;
+  onChange: (role: ShareRole) => void;
   onRemove?: () => void;
 }) {
   return (
@@ -75,15 +88,15 @@ export function RoleMenu({
             size="sm"
             className="text-muted-foreground"
             disabled={disabled}
-            aria-label={`${label}: ${ROLES[role].label}`}
+            aria-label={`${label}: ${LABELS[role]}`}
           />
         }
       >
-        {ROLES[role].label}
+        {LABELS[role]}
         <ChevronDown data-icon="inline-end" />
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end">
-        <RoleChoices role={role} onChange={onChange} />
+        <RoleChoices role={role} roles={roles} onChange={onChange} />
         {onRemove ? (
           <>
             <DropdownMenuSeparator />
@@ -191,17 +204,16 @@ export function ShareLinkRow({
   );
 }
 
-/** The last two items of every link's menu. */
-export function LinkMenuEnd({ onReplace, onTurnOff }: { onReplace: () => void; onTurnOff: () => void }) {
+/** The end of every link's menu. */
+export function LinkMenuEnd({ onReplace, onTurnOff }: { onReplace?: () => void; onTurnOff: () => void }) {
   return (
     <>
       <DropdownMenuSeparator />
-      <DropdownMenuItem className="py-1.5" onClick={onReplace}>
-        <span>
-          <span className="block">Replace link</span>
-          <span className="block text-xs text-muted-foreground">The current one stops working.</span>
-        </span>
-      </DropdownMenuItem>
+      {onReplace ? (
+        <DropdownMenuItem className="py-1.5" onClick={onReplace}>
+          <ChoiceText label="Replace link" detail="The current one stops working." />
+        </DropdownMenuItem>
+      ) : null}
       <DropdownMenuItem variant="destructive" className="py-1.5" onClick={onTurnOff}>
         Turn off
       </DropdownMenuItem>

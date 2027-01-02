@@ -762,6 +762,7 @@ export async function listDocumentFolderCollaborators(
     userId: string;
     name: string | null;
     email: string | null;
+    image: string | null;
     role: "editor" | "viewer";
     folderName: string;
   }>(sql`
@@ -782,6 +783,7 @@ export async function listDocumentFolderCollaborators(
       u.id as "userId",
       u.name as "name",
       u.email as "email",
+      u.image as "image",
       fp.role as "role",
       c.name as "folderName"
     from chain c

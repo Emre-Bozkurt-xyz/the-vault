@@ -4,8 +4,8 @@ import { useEffect, useRef, useState } from "react";
 import { Eye, Globe2 } from "lucide-react";
 
 import { FolderPeople, InviteLinkRow, useFolderSharing } from "@/components/assets/FolderPeopleSection";
-import { LinkMenuEnd, ShareLinkRow } from "@/components/assets/ShareDialogParts";
-import { useCopyLink } from "@/components/assets/useCopyLink";
+import { ChoiceText, LinkMenuEnd, ShareLinkRow } from "@/components/share/ShareParts";
+import { useCopyLink } from "@/components/share/useCopyLink";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import {
   DropdownMenuCheckboxItem,
@@ -218,10 +218,7 @@ function ViewLinkRow({ target }: { target: ShareTarget }) {
                   void save({ allowDownload, expiresInDays: remainingDays(link.expiresAt) })
                 }
               >
-                <span>
-                  <span className="block">Allow downloads</span>
-                  <span className="block text-xs text-muted-foreground">Originals, with any location saved in them.</span>
-                </span>
+                <ChoiceText label="Allow downloads" detail="Originals, with any location saved in them." />
               </DropdownMenuCheckboxItem>
               <DropdownMenuSeparator />
               <DropdownMenuGroup>
